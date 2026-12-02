@@ -37,7 +37,7 @@ Data baris e-Faktur memakai penyusun data bawaan Odoo
     "version": "17.0.1.7.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
-    "website": "https://www.aksa.id",
+    "website": "https://www.pajak.mu",
     "license": "LGPL-3",
     "depends": ["account", "mail", "l10n_id_efaktur_coretax"],
     "external_dependencies": {"python": ["requests"]},
