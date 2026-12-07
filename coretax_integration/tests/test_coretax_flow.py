@@ -24,6 +24,17 @@ class TestCoretaxFlow(CoretaxTestCommon):
         self.assertEqual(item["diskon"], 10000.0, "diskon PajakMu dalam rupiah, bukan persen")
         self.assertEqual(len(item["kodeObjek"]), 6)
 
+    def test_payload_marks_service_line_as_jasa(self):
+        """TC-06: baris produk jasa dikirim sebagai JASA, bukan semuanya BARANG."""
+        service = self.env["product.product"].create({"name": "Jasa Konsultasi", "type": "service", "sale_ok": True})
+        taxes = [(6, 0, self.tax_sale_a.ids)]
+        move = self._invoice(invoice_line_ids=[
+            (0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 10000, "tax_ids": taxes}),
+            (0, 0, {"product_id": service.id, "quantity": 1, "price_unit": 20000, "tax_ids": taxes}),
+        ])
+        items = move._coretax_payload(CP_ID)["items"]
+        self.assertEqual([item["jenis"] for item in items], ["BARANG", "JASA"])
+
     def test_send_flow_auto_matches_partner_and_submits(self):
         move = self._invoice()
         self.assertTrue(move.coretax_can_send)
