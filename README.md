@@ -180,6 +180,8 @@ Versi 20.0.1.7.0 mengikuti persetujuan internal PajakMu: jawaban 202 `PENDING_AP
 `persetujuan`, dan event `faktur.approval_rejected` / `faktur.approval_withdrawn` (lihat **Persetujuan internal di
 PajakMu**).
 
+Versi 20.0.1.7.1 mengirim baris produk jasa ke PajakMu sebagai JASA (sebelumnya semua baris dikirim sebagai barang) dan memakai logo PajakMu yang baru. Ringkasan Coretax juga berjalan lagi di Odoo 20 (Owl 3).
+
 ## Pengujian
 
 ```bash
