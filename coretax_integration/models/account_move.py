@@ -165,6 +165,8 @@ class AccountMove(models.Model):
             unit = val.get("Unit") or line.product_uom_id.name or "UNIT"
             result.append({
                 "kodeObjek": (val.get("Code") or "000000")[:20],
+                # Opt bawaan Odoo: "A" barang, "B" jasa. Tanpa `jenis`, PajakMu menganggap semua baris BARANG.
+                "jenis": "JASA" if val.get("Opt") == "B" else "BARANG",
                 "nama": (val.get("Name") or line.name or _("Barang/Jasa"))[:300],
                 "satuan": unit[:30],
                 "hargaSatuan": float(val["Price"]),
