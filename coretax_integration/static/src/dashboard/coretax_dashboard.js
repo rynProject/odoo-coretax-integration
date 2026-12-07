@@ -1,9 +1,10 @@
 /** @odoo-module **/
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { Component, onWillStart, proxy, useProps } from "@odoo/owl";
 import { formatCurrency } from "@web/core/currency";
 import { deserializeDate, deserializeDateTime, formatDateTime } from "@web/core/l10n/dates";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
 // Ringkasan Coretax: satu layar untuk pengguna non-teknis - apa yang perlu
 // dikirim, apa yang sedang diproses DJP, dan apa yang perlu diperbaiki.
@@ -23,12 +24,13 @@ const STATE_TONE = {
 
 export class CoretaxDashboard extends Component {
     static template = "coretax_integration.Dashboard";
-    static props = ["*"];
+    // Owl 3 mengabaikan `static props` dan menolaknya; skema props lewat useProps.
+    props = useProps(standardActionServiceProps);
 
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        this.state = useState({ data: null, syncing: false });
+        this.state = proxy({ data: null, syncing: false });
         onWillStart(() => this.load());
     }
 
