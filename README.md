@@ -180,6 +180,8 @@ PajakMu**).
 
 Versi 16.0.1.7.1 mengirim baris produk jasa ke PajakMu sebagai JASA (sebelumnya semua baris dikirim sebagai barang) dan memakai logo PajakMu yang baru.
 
+Versi 16.0.1.7.2 memperbaiki tiga galat yang menggagalkan uji integrasi: (1) status lapor SPT Masa PPN dibaca dari `dilaporkan` yang berupa objek (sebelumnya `TypeError` pada setiap e-Faktur yang disetujui); (2) bukti potong dikirim dengan kode `jenisDok` PajakMu dan fasilitas sebagai `sertifikatInsentif` (SKB hanya untuk kode objek Pasal 22 dan 23), sebelumnya ditolak 422; (3) sinkron berkala tidak lagi ditolak 422 karena daftar tipe event, tetapi butuh PajakMu dari 8 Des 2026 (batas query `type` 200 menjadi 1000 karakter). Perbarui PajakMu lebih dulu; dengan PajakMu yang belum diperbarui, status tetap datang lewat webhook.
+
 ## Pengujian
 
 ```bash
