@@ -78,6 +78,48 @@ class TestApiPajakMu(PphTestCommon):
         self.connection._process_event(self._event("faktur.reported", FAKTUR_ID, status="APPROVED", dilaporkan="YA"))
         self.assertEqual((faktur.state, faktur.lapor_state), ("approved", "YA"))
 
+    def test_lapor_object_from_remote(self):
+        """`dilaporkan` PajakMu adalah objek {status, masa, tahun, reportedAt, jatuhTempo}; membacanya sebagai string
+        melempar TypeError (unhashable dict) pada setiap e-Faktur yang disetujui."""
+        faktur = self._approved_faktur()
+        lapor = {"status": "BELUM", "masa": 10, "tahun": 2026, "reportedAt": None, "jatuhTempo": "2026-11-30"}
+        faktur._apply_remote(faktur_body("APPROVED", dilaporkan=lapor))
+        self.assertEqual((faktur.state, faktur.lapor_state), ("approved", "BELUM"))
+        faktur._apply_remote(faktur_body("APPROVED", dilaporkan={**lapor, "status": "PEMBETULAN"}))
+        self.assertEqual(faktur.lapor_state, "PEMBETULAN")
+        faktur._apply_remote(faktur_body("APPROVED", dilaporkan=None))
+        self.assertFalse(faktur.lapor_state)
+        faktur._apply_remote(faktur_body("APPROVED", dilaporkan={"status": "TAK-DIKENAL"}))
+        self.assertFalse(faktur.lapor_state)
+
+    def test_faktur_reported_event_object(self):
+        faktur = self._approved_faktur()
+        lapor = {"status": "YA", "masa": 10, "tahun": 2026, "reportedAt": "2026-11-05T01:00:00.000Z",
+                 "jatuhTempo": "2026-11-30"}
+        self.connection._process_event(self._event("faktur.reported", FAKTUR_ID, status="APPROVED", dilaporkan=lapor,
+                                                   spt={"id": "x", "pembetulan": 0}))
+        self.assertEqual((faktur.state, faktur.lapor_state), ("approved", "YA"))
+
+    def test_faktur_reported_event_without_status_means_reported(self):
+        faktur = self._approved_faktur()
+        self.connection._process_event(self._event("faktur.reported", FAKTUR_ID, status="APPROVED"))
+        self.assertEqual(faktur.lapor_state, "YA")
+
+    def test_sync_refreshes_approved_with_lapor_object(self):
+        """Sinkron berkala mengambil ulang e-Faktur yang masih diproses; jawaban memuat `dilaporkan` berupa objek."""
+        faktur = self._approved_faktur()
+        faktur.write({"state": "processing", "last_sync": False})
+        lapor = {"status": "BELUM", "masa": 10, "tahun": 2026, "reportedAt": None, "jatuhTempo": "2026-11-30"}
+        _fake, patcher = self._patch({
+            ("GET", "/events"): (200, {"data": [], "next_after": 0, "has_more": False}),
+            ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("APPROVED", nomorFaktur="04002600000000001",
+                                                                dilaporkan=lapor)),
+        })
+        with patcher:
+            result = self.connection._sync()
+        self.assertEqual(result["refreshed"], 1)
+        self.assertEqual((faktur.state, faktur.lapor_state), ("approved", "BELUM"))
+
     def test_bupot_amended_event(self):
         bill = self._bill([(1_000_000, self.pph23, self.obj_teknik)])
         bupot = bill.coretax_bupot_ids
@@ -92,6 +134,8 @@ class TestApiPajakMu(PphTestCommon):
         types = fake.calls[0]["params"]["type"].split(",")
         for event_type in ("faktur.amended", "faktur.reported", "bupot.amended"):
             self.assertIn(event_type, types)
+        # Batas `type` di PajakMu 1000 karakter (200 sebelum 8 Des 2026: setiap sinkron ditolak 422).
+        self.assertLessEqual(len(fake.calls[0]["params"]["type"]), 1000)
 
 
 @tagged("post_install", "-at_install")

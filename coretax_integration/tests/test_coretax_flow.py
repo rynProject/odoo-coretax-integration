@@ -147,7 +147,11 @@ class TestCoretaxFlow(CoretaxTestCommon):
         sent = fake.calls[-1]["json"]
         self.assertEqual(sent["kodeObjek"], "24-104-01")
         self.assertEqual(sent["jumlahBruto"], 10_000_000)
-        self.assertEqual(sent["dokumenDasar"][0]["jenisDok"], "02")
+        # Kode PajakMu (enum dokReferensi), bukan kode angka Odoo; fasilitas = sertifikatInsentif ("9" = tanpa).
+        self.assertEqual(sent["dokumenDasar"][0]["jenisDok"], "COMMERCIALINVOICE")
+        self.assertEqual(sent["sertifikatInsentif"], "9")
+        for lama in ("fasilitas", "nomorFasilitas", "tarifFasilitas", "nomorSertifikat"):
+            self.assertNotIn(lama, sent)
 
     def test_bulk_partner_match_and_rejection_activity(self):
         move = self._invoice()
