@@ -3,6 +3,7 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
+from ..models.coretax_bupot import DOK_DASAR, DOK_DASAR_PAJAKMU
 from .common import CP_ID, PphTestCommon
 
 
@@ -79,6 +80,64 @@ class TestPphBupot(PphTestCommon):
             bupot.action_send_draft()
         sent = fake.calls[-1]["json"]
         self.assertEqual((sent["kodeObjek"], sent["jumlahBruto"]), ("24-104-01", 15_000_000))
+
+    def _send_payload(self, bupot):
+        self.partner_a.with_company(bupot.company_id).coretax_counterparty_id = CP_ID
+        fake, patcher = self._patch({
+            ("POST", "/bupot-unifikasi"): (201, {"id": "33333333-3333-4333-8333-333333333333", "status": "DRAFT"})})
+        with patcher:
+            bupot.action_send_draft()
+        return fake.calls[-1]["json"]
+
+    def test_payload_uses_pajakmu_codes_for_document_type(self):
+        """PajakMu menolak kode angka Odoo ("02") dengan 422: yang dikirim kode dokReferensi."""
+        self.assertEqual(set(DOK_DASAR_PAJAKMU), {kode for kode, _label in DOK_DASAR})
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        for kode, pajakmu in DOK_DASAR_PAJAKMU.items():
+            bupot.dok_jenis = kode
+            self.assertEqual(bupot._payload(CP_ID)["dokumenDasar"][0]["jenisDok"], pajakmu)
+
+    def test_payload_without_facility(self):
+        bill = self._bill([(10_000_000, self.pph23)])
+        sent = self._send_payload(self._teknik(bill))
+        self.assertEqual(sent["sertifikatInsentif"], "9")
+        self.assertEqual(sent["dokumenDasar"][0]["jenisDok"], "COMMERCIALINVOICE")
+        for key in ("fasilitas", "nomorFasilitas", "tarifFasilitas", "nomorSertifikat", "tarifSertifikat"):
+            self.assertNotIn(key, sent)
+
+    def test_payload_skb_pasal_23_sends_certificate(self):
+        """Kunci lama `fasilitas` diabaikan server tanpa galat: SKB hilang dan PPh dihitung penuh."""
+        bill = self._bill([(10_000_000, self.pph23_skb)])
+        bupot = self._teknik(bill)
+        bupot.nomor_fasilitas = "S-123/WPJ.19/2026"
+        sent = self._send_payload(bupot)
+        self.assertEqual((sent["sertifikatInsentif"], sent["nomorSertifikat"]), ("2", "S-123/WPJ.19/2026"))
+        self.assertNotIn("fasilitas", sent)
+
+    def test_payload_other_facilities(self):
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        for fasilitas, kode in (("DTP", "4"), ("PP23", "6"), ("LAINNYA", "8")):
+            bupot.write({"fasilitas": fasilitas, "nomor_fasilitas": "DOK-1"})
+            payload = bupot._payload(CP_ID)
+            self.assertEqual((payload["sertifikatInsentif"], payload["nomorSertifikat"]), (kode, "DOK-1"), fasilitas)
+            self.assertNotIn("tarifSertifikat", payload)
+        bupot.write({"fasilitas": "SKD", "nomor_fasilitas": "DGT-1", "tarif_fasilitas": 10.0})
+        payload = bupot._payload(CP_ID)
+        self.assertEqual((payload["sertifikatInsentif"], payload["tarifSertifikat"]), ("7", 10.0))
+
+    def test_skb_only_for_pasal_22_and_23(self):
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        bupot.write({"fasilitas": "SKB", "nomor_fasilitas": "SKB-1", "tarif": 0.0})
+        for pasal, kode in (("22", "1"), ("Pasal 23", "2")):
+            bupot.tax_object_id.pasal = pasal
+            self.assertEqual(bupot._payload(CP_ID)["sertifikatInsentif"], kode, pasal)
+            bupot._check_before_send()
+        bupot.tax_object_id.pasal = "4(2)"
+        with self.assertRaisesRegex(UserError, "hanya untuk kode objek PPh Pasal 22 atau 23"):
+            bupot._check_before_send()
 
     def test_send_blocked_while_bill_draft(self):
         bill = self._three_lines()

@@ -25,6 +25,16 @@ DOK_DASAR = [
     ("01", "Faktur Pajak"), ("02", "Invoice"), ("03", "Pengumuman"), ("04", "Surat Perjanjian"),
     ("05", "Bukti Pembayaran"), ("06", "Akta Perikatan"), ("07", "Akta RUPS"), ("08", "Surat Pernyataan"),
 ]
+# Kode jenis dokumen dasar Odoo (DOK_DASAR, tersimpan 01-08) -> `dokumenDasar[].jenisDok` PajakMu (enum dokReferensi
+# PajakExpress). Server menolak kode angka dengan 422 "Pilih jenis dokumen referensi".
+DOK_DASAR_PAJAKMU = {
+    "01": "TAXINVOICE", "02": "COMMERCIALINVOICE", "03": "ANNOUNCEMENT", "04": "CONTRACT",
+    "05": "PAYMENTPROOF", "06": "DEEDOFENGAGEMENT", "07": "DEEDOFGENERAL", "08": "STATEMENTLETTER",
+}
+# Fasilitas Odoo (FASILITAS) -> `sertifikatInsentif` PajakMu (kode sertifikat Coretax). SKB mengikuti pasal kode objek.
+# Server mengabaikan kunci `fasilitas`/`nomorFasilitas`/`tarifFasilitas` tanpa galat, sehingga fasilitas hilang diam-diam.
+SERTIFIKAT_PAJAKMU = {"NONE": "9", "DTP": "4", "PP23": "6", "SKD": "7", "LAINNYA": "8"}
+SKB_PER_PASAL = {"22": "1", "23": "2"}
 EDITABLE_STATES = ("new", "error")
 INACTIVE_STATES = ("rejected", "cancelled")
 # Journal item PPh tagihan dan nota kreditnya (tax_line_ids, pph_gl, pph_selisih dihitung dari sini).
@@ -203,21 +213,33 @@ class CoretaxBupot(models.Model):
         if self.tax_object_id and self.tax_object_id.jenis != self.jenis:
             self.tax_object_id = False
 
+    def _pasal_number(self):
+        """Angka pasal kode objek ("23", "4(2)" -> "4", "Pasal 22" -> "22"); kosong bila tidak terbaca."""
+        match = re.search(r"\d+", self.tax_object_id.pasal or "")
+        return match.group(0) if match else ""
+
+    def _sertifikat_insentif(self):
+        """Kode sertifikat Coretax untuk fasilitas ini; False bila fasilitas tidak bisa dikirim dari Odoo."""
+        self.ensure_one()
+        if self.fasilitas == "SKB":
+            return SKB_PER_PASAL.get(self._pasal_number(), False)
+        return SERTIFIKAT_PAJAKMU[self.fasilitas]
+
     def _payload(self, counterparty_id):
         self.ensure_one()
         payload = {
             "jenis": self.jenis, "counterpartyId": counterparty_id, "kodeObjek": self.tax_object_id.code,
             "tanggalPemotongan": fields.Date.to_string(self.tanggal_pemotongan),
             "jumlahBruto": int(round(self.jumlah_bruto)), "kiraNetto": self.kira_netto if self.jenis == "BPNR" else 100,
-            "fasilitas": self.fasilitas,
-            "dokumenDasar": [{"jenisDok": self.dok_jenis, "nomorDok": self.dok_nomor[:100],
-                              "tanggalDok": fields.Date.to_string(self.dok_tanggal)}],
+            "sertifikatInsentif": self._sertifikat_insentif() or SERTIFIKAT_PAJAKMU["NONE"],
+            "dokumenDasar": [{"jenisDok": DOK_DASAR_PAJAKMU.get(self.dok_jenis, "OTHER"),
+                              "nomorDok": self.dok_nomor[:100], "tanggalDok": fields.Date.to_string(self.dok_tanggal)}],
             "ajukan": bool(self.ajukan),
         }
         if self.fasilitas != "NONE":
-            payload["nomorFasilitas"] = self.nomor_fasilitas or ""
+            payload["nomorSertifikat"] = self.nomor_fasilitas or ""
         if self.fasilitas == "SKD":
-            payload["tarifFasilitas"] = self.tarif_fasilitas
+            payload["tarifSertifikat"] = self.tarif_fasilitas
         return payload
 
     def _check_before_send(self):
@@ -234,6 +256,10 @@ class CoretaxBupot(models.Model):
             problems.append(_("Isi nomor dokumen fasilitas (%s).", dict(FASILITAS)[self.fasilitas]))
         if self.fasilitas == "SKD" and not self.tarif_fasilitas:
             problems.append(_("Isi tarif P3B untuk fasilitas SKD."))
+        if self.fasilitas == "SKB" and not self._sertifikat_insentif():
+            problems.append(_("SKB dari Odoo hanya untuk kode objek PPh Pasal 22 atau 23 (kode objek ini Pasal %s). "
+                              "Pilih fasilitas lain atau buat bukti potongnya di PajakMu.",
+                              self.tax_object_id.pasal or "-"))
         if self.jenis == "BPNR" and not self.tax_object_id.code.startswith("27-"):
             problems.append(_("Penerima luar negeri (BPNR) memakai kode objek PPh 26 (27-xxx-xx)."))
         if self.jenis == "BPPU" and self.tax_object_id.code.startswith("27-"):
