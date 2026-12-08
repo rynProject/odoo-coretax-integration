@@ -32,6 +32,14 @@ REMOTE_STATES = {
 }
 # Status lapor SPT Masa PPN (turunan PajakMu, field `dilaporkan`).
 LAPOR_STATES = [("YA", "Sudah dilaporkan"), ("BELUM", "Belum dilaporkan"), ("PEMBETULAN", "Perlu pembetulan SPT")]
+
+
+def _lapor_state(value):
+    """Status lapor dari `dilaporkan` PajakMu. Bentuk aslinya objek `{status, masa, tahun, reportedAt, jatuhTempo}`
+    (GET /faktur dan event faktur.reported); string YA/BELUM/PEMBETULAN tetap dibaca. null atau nilai tak dikenal
+    = tidak berlaku (False). Tidak pernah melempar galat: objek dipakai sebagai kunci dict membuat TypeError."""
+    status = value.get("status") if isinstance(value, dict) else value
+    return status if isinstance(status, str) and status in dict(LAPOR_STATES) else False
 # Status yang masih "hidup" - faktur Odoo yang punya e-Faktur seperti ini tidak
 # dikirim ulang dan tidak boleh dikembalikan ke draft. "Menunggu persetujuan" ikut
 # mengunci: setelah disetujui, PajakMu mengirim isi lama ke DJP otomatis.
@@ -253,7 +261,7 @@ class CoretaxFaktur(models.Model):
         if "tanggalApproval" in data:
             vals["tanggal_approval"] = _parse_dt(data.get("tanggalApproval"))
         if "dilaporkan" in data:
-            vals["lapor_state"] = data.get("dilaporkan") if data.get("dilaporkan") in dict(LAPOR_STATES) else False
+            vals["lapor_state"] = _lapor_state(data.get("dilaporkan"))
         if "lastError" in data:
             vals["last_error"] = data.get("lastError") or False
         if state and state not in ATTENTION_STATES and "lastError" not in data:
@@ -270,9 +278,8 @@ class CoretaxFaktur(models.Model):
         vals = {"last_sync": fields.Datetime.now()}
         if event.get("type") == "faktur.reported":
             # status lapor SPT saja; status dokumen tidak berubah
-            lapor = data.get("dilaporkan") or "YA"
-            self.write({"last_sync": fields.Datetime.now(),
-                        "lapor_state": lapor if lapor in dict(LAPOR_STATES) else False})
+            lapor = data.get("dilaporkan")
+            self.write({"last_sync": fields.Datetime.now(), "lapor_state": _lapor_state(lapor) if lapor else "YA"})
             return
         if event.get("type") in ("faktur.approval_rejected", "faktur.approval_withdrawn"):
             self._apply_approval_event(event, connection)
