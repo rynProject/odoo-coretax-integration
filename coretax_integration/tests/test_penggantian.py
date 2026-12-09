@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
@@ -99,3 +100,43 @@ class TestPenggantian(CoretaxTestCommon):
         with patcher:
             self.connection._process_event(self._event("faktur.approved", "APPROVED", 203))
         self.assertEqual(move.coretax_replacement_state, "done")
+
+    # ── Ganti e-Faktur sekali klik ────────────────────────────────────
+    def test_replace_in_one_click_resets_to_draft(self):
+        move, old = self._approved_with_number()
+        action = old.action_replace()
+        self.assertTrue(old.replace_requested)
+        self.assertEqual(old.replacement_state, "open")
+        self.assertEqual(move.state, "draft")
+        self.assertEqual((action["res_model"], action["res_id"]), ("account.move", move.id))
+
+    def test_replace_rolls_back_when_reset_fails(self):
+        _move, old = self._approved_with_number()
+        with self.assertRaises(UserError), self.env.cr.savepoint(), patch.object(
+                type(self.env["account.move"]), "button_draft", side_effect=UserError("Periode dikunci")):
+            old.action_replace()
+        old.invalidate_recordset()
+        self.assertFalse(old.replace_requested)
+
+    def test_reposted_replacement_is_autosent(self):
+        self.connection.auto_mode = "send"
+        move, old = self._approved_with_number()
+        old.action_replace()
+        move.invoice_line_ids.price_unit = 60000
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            move.action_post()
+        posts = [c for c in fake.calls if c["method"] == "POST" and c["path"] == "/faktur"]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["json"]["fgPengganti"], "1")
+        self.assertEqual(posts[0]["json"]["nomorFakturDiganti"], OLD_NUMBER)
+
+    def test_move_button_delegates(self):
+        move, old = self._approved_with_number()
+        action = move.action_coretax_replace()
+        self.assertTrue(old.replace_requested)
+        self.assertEqual(move.state, "draft")
+        self.assertEqual(action["res_id"], move.id)
+        other = self._invoice()
+        with self.assertRaisesRegex(UserError, "belum punya e-Faktur"):
+            other.action_coretax_replace()
