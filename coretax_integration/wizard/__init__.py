@@ -11,3 +11,4 @@ from . import coretax_faktur_masukan_sync_wizard
 from . import coretax_faktur_masukan_wizard
 from . import coretax_dokumen_lain_credit_wizard
 from . import coretax_spt_sync_wizard
+from . import coretax_spt_tahunan_wizard
