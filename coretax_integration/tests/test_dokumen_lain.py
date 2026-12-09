@@ -467,3 +467,126 @@ class TestDokumenLainKirim(DokumenLainCommon):
         with self.assertRaises(UserError):
             doc.objek_ids[0].unlink()
         doc.write({"last_error": "boleh"})  # kolom status tetap bisa ditulis
+
+
+@tagged("post_install", "-at_install")
+class TestDokumenLainAksi(DokumenLainCommon):
+    """Batalkan dan unduh PDF dokumen lain yang sudah disetujui DJP."""
+
+    CANCEL = ("POST", f"/dokumen-lain/{DL_ID}/batal")
+    PDF = ("GET", f"/dokumen-lain/{DL_ID}/pdf")
+
+    def _approved(self, **vals):
+        doc = self._doc(**vals)
+        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        return doc
+
+    def _wizard(self, doc, alasan):
+        return self.env["coretax.dokumen.lain.cancel.wizard"].create({"dokumen_id": doc.id, "alasan": alasan})
+
+    def _pdf_routes(self, content=b"%PDF-1.7 isi", status=200, body=None):
+        from .common import FakeResponse
+        if body is not None:
+            return {self.PDF: (status, body)}
+        return {self.PDF: FakeResponse(status, raw=content, headers={"Content-Type": "application/pdf"})}
+
+    def test_cancel_requires_reason_and_sends_it(self):
+        doc = self._approved()
+        with self.assertRaises(UserError) as caught:
+            self._wizard(doc, "abc").action_confirm()
+        self.assertIn("minimal 5 karakter", str(caught.exception))
+        fake, patcher = self._patch({self.CANCEL: (202, {"id": DL_ID, "status": "CANCEL_REQUESTED"})})
+        with patcher:
+            result = self._wizard(doc, "  Salah nomor dokumen  ").action_confirm()
+        self.assertEqual(result, {"type": "ir.actions.act_window_close"})
+        self.assertEqual(fake.calls[0]["json"], {"alasan": "Salah nomor dokumen"})
+        self.assertTrue(fake.calls[0]["headers"]["Idempotency-Key"])
+        self.assertEqual((doc.state, doc.alasan_batal, doc.cancel_attempt), ("cancel_requested", "Salah nomor dokumen", 1))
+        self.assertTrue(any("Salah nomor dokumen" in (m.body or "") for m in doc.message_ids))
+
+    def test_cancel_failure_keeps_state_and_shows_message(self):
+        doc = self._approved()
+        _fake, patcher = self._patch({self.CANCEL: (409, {"error": {"code": "DL_STATUS", "message": "Status dokumen tidak mengizinkan"}})})
+        with patcher, self.assertRaises(UserError) as caught:
+            self._wizard(doc, "Salah nomor dokumen").action_confirm()
+        self.assertIn("Status dokumen tidak mengizinkan", str(caught.exception))
+        self.assertEqual((doc.state, doc.cancel_attempt), ("approved", 0))
+
+    def test_cancel_only_when_approved(self):
+        for state in ("draft", "submitted", "rejected", "cancel_requested", "cancelled"):
+            doc = self._doc(nomor_dokumen=f"PEB-{state}")
+            doc.write({"state": state, "aksatax_id": DL_ID})
+            with self.assertRaises(UserError, msg=state):
+                self._wizard(doc, "Salah nomor dokumen").action_confirm()
+        with self.assertRaises(UserError):
+            self._doc(nomor_dokumen="PEB-Y").action_open_cancel_wizard()
+
+    def test_open_cancel_wizard_action(self):
+        doc = self._approved()
+        action = doc.action_open_cancel_wizard()
+        self.assertEqual(action["res_model"], "coretax.dokumen.lain.cancel.wizard")
+        self.assertEqual(action["context"]["default_dokumen_id"], doc.id)
+        self.assertEqual(action["target"], "new")
+
+    def test_pdf_stored_once_and_overwritten(self):
+        doc = self._approved()
+        _fake, patcher = self._patch(self._pdf_routes(b"%PDF-1.7 satu"))
+        with patcher:
+            action = doc.action_download_pdf()
+        attachment = doc.pdf_attachment_id
+        self.assertEqual(attachment.name, "Dokumen Lain PEB-1.pdf")
+        self.assertEqual((attachment.res_model, attachment.res_id), ("coretax.dokumen.lain", doc.id))
+        self.assertEqual(action["url"], f"/web/content/{attachment.id}?download=true")
+        self.assertEqual(bytes(attachment.raw), b"%PDF-1.7 satu")
+        _fake, patcher = self._patch(self._pdf_routes(b"%PDF-1.7 dua"))
+        with patcher:
+            doc.action_download_pdf()
+        self.assertEqual(doc.pdf_attachment_id, attachment)
+        self.assertEqual(bytes(attachment.raw), b"%PDF-1.7 dua")
+        count = self.env["ir.attachment"].search_count([("res_model", "=", "coretax.dokumen.lain"), ("res_id", "=", doc.id)])
+        self.assertEqual(count, 1)
+
+    def test_pdf_not_available_message(self):
+        doc = self._approved()
+        routes = self._pdf_routes(status=409, body={"error": {"code": "PDF_NOT_AVAILABLE", "message": "x"}})
+        _fake, patcher = self._patch(routes)
+        with patcher, self.assertRaises(UserError) as caught:
+            doc.action_download_pdf()
+        self.assertIn("PDF belum tersedia dari Coretax, coba lagi sebentar lagi", str(caught.exception))
+        self.assertFalse(doc.pdf_attachment_id)
+
+    def test_pdf_rejects_non_pdf(self):
+        doc = self._approved()
+        _fake, patcher = self._patch(self._pdf_routes(b"<html>galat</html>"))
+        with patcher, self.assertRaises(UserError) as caught:
+            doc.action_download_pdf()
+        self.assertIn("bukan PDF", str(caught.exception))
+        self.assertFalse(doc.pdf_attachment_id)
+
+    def test_pdf_only_when_approved(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        with self.assertRaises(UserError):
+            doc.action_download_pdf()
+
+    def test_wizards_as_plain_coretax_user(self):
+        user = self._user("dl_plain", "coretax_integration.group_coretax_user", "base.group_user")
+        doc = self._approved()
+        fake, patcher = self._patch({
+            self.CANCEL: (202, {"id": DL_ID, "status": "CANCEL_REQUESTED"}),
+            **self._pdf_routes(b"%PDF-1.7 user")})
+        with patcher:
+            doc.with_user(user).action_download_pdf()
+            self._wizard(doc.with_user(user), "Salah nomor dokumen").with_user(user).action_confirm()
+        self.assertEqual(doc.state, "cancel_requested")
+        self.assertEqual(bytes(doc.pdf_attachment_id.raw), b"%PDF-1.7 user")
+
+    def test_view_buttons_visibility(self):
+        from lxml import etree
+        arch = self.env["coretax.dokumen.lain"].get_view(view_type="form")["arch"]
+        tree = etree.fromstring(arch)
+        buttons = {b.get("name"): b for b in tree.iter("button")}
+        self.assertEqual(buttons["action_send"].get("invisible"), "state != 'draft'")
+        self.assertEqual(buttons["action_open_cancel_wizard"].get("invisible"), "state != 'approved'")
+        self.assertEqual(buttons["action_download_pdf"].get("invisible"), "state != 'approved'")
+        self.assertIn("action_refresh", buttons)
