@@ -29,6 +29,7 @@ class AccountMove(models.Model):
                                         compute="_compute_coretax_faktur_id", store=True, index=True)
     coretax_state = fields.Selection(string="Status e-Faktur", related="coretax_faktur_id.state", store=True)
     coretax_nomor_faktur = fields.Char(related="coretax_faktur_id.nomor_faktur", string="Nomor Faktur Pajak")
+    coretax_pdf_state = fields.Selection(related="coretax_faktur_id.pdf_state", string="PDF Faktur Pajak")
     coretax_last_error = fields.Text(related="coretax_faktur_id.last_error", string="Keterangan e-Faktur")
     coretax_can_send = fields.Boolean(string="Bisa dikirim ke Coretax", compute="_compute_coretax_can_send")
     coretax_faktur_count = fields.Integer(compute="_compute_coretax_faktur_id", store=True)

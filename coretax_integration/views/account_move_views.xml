@@ -8,8 +8,9 @@
             <xpath expr="//header" position="inside">
                 <field name="coretax_can_send" invisible="1"/>
                 <field name="coretax_state" invisible="1"/>
-                <button name="action_coretax_send" attrs="{'invisible': [('coretax_can_send', '=', False)]}" type="object" string="Kirim e-Faktur" class="btn-primary"
-                        icon="fa-paper-plane"
+                <field name="coretax_pdf_state" invisible="1"/>
+                <button name="action_coretax_send" type="object" string="Kirim e-Faktur" class="btn-primary"
+                        icon="fa-paper-plane" invisible="not coretax_can_send"
                         groups="coretax_integration.group_coretax_user"
                         help="Kirim faktur ini ke DJP lewat PajakMu (Coretax)."/>
                 <button name="action_coretax_refresh" attrs="{'invisible': [('coretax_state', 'not in', ['submitted', 'processing', 'cancel_requested', 'draft', 'pending_approval', 'validated'])]}" type="object" string="Perbarui status e-Faktur" icon="fa-refresh"
@@ -71,7 +72,11 @@
                     <i title="Berhasil" class="fa fa-check-circle"/> e-Faktur disetujui DJP · Nomor Faktur Pajak
                     <field name="coretax_nomor_faktur" class="d-inline fw-bold" readonly="1"/>
                 </div>
-                <div attrs="{'invisible': [('coretax_state', 'not in', ['submitted', 'processing', 'cancel_requested'])]}" class="alert alert-info py-2" role="status"
+                <div class="alert alert-success py-2" role="status" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_pdf_state', '!=', 'ready')]}">
+                    <i title="PDF siap" class="fa fa-file-pdf-o"/> PDF Faktur Pajak siap diunduh (tombol Unduh PDF Faktur Pajak).
+                </div>
+                <div class="alert alert-info py-2" role="status"
+                     invisible="coretax_state not in ('submitted', 'processing', 'cancel_requested')"
                      groups="coretax_integration.group_coretax_user">
                     <i title="Sedang diproses" class="fa fa-hourglass-half"/> e-Faktur sedang diproses DJP. Status diperbarui otomatis.
                 </div>
