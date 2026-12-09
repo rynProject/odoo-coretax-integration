@@ -60,7 +60,7 @@ class CoretaxItemWizardLine(models.TransientModel):
 
     wizard_id = fields.Many2one("coretax.item.wizard", required=True, ondelete="cascade")
     move_line_id = fields.Many2one("account.move.line", string="Baris", required=True, ondelete="cascade")
-    name = fields.Text(related="move_line_id.name", string="Uraian")
+    name = fields.Char(related="move_line_id.name", string="Uraian")
     product_id = fields.Many2one(related="move_line_id.product_id", string="Produk")
     item_type = fields.Selection([("goods", "Barang"), ("service", "Jasa")], string="Jenis")
     product_code_id = fields.Many2one("l10n_id_efaktur_coretax.product.code", string="Kode barang/jasa")
