@@ -334,10 +334,10 @@ class AccountMove(models.Model):
 
     def action_coretax_replace(self):
         self.ensure_one()
-        faktur = self.sudo().coretax_faktur_id
-        if not faktur:
+        # tanpa sudo: reset ke draft memakai hak pengguna sendiri (hak tulis faktur dan aturan perusahaan tetap berlaku)
+        if not self.coretax_faktur_id:
             raise UserError(_("Faktur ini belum punya e-Faktur."))
-        return faktur.action_replace()
+        return self.coretax_faktur_id.action_replace()
 
     def action_coretax_request_replacement(self):
         self.ensure_one()

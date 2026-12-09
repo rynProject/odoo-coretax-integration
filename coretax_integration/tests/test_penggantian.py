@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
@@ -130,6 +130,46 @@ class TestPenggantian(CoretaxTestCommon):
         self.assertEqual(len(posts), 1)
         self.assertEqual(posts[0]["json"]["fgPengganti"], "1")
         self.assertEqual(posts[0]["json"]["nomorFakturDiganti"], OLD_NUMBER)
+
+    def _user(self, login, *group_xmlids):
+        groups = self.env["res.groups"]
+        for xmlid in group_xmlids:
+            groups |= self.env.ref(xmlid)
+        company = self.env.company
+        return self.env["res.users"].create({
+            "name": login, "login": login, "company_id": company.id, "company_ids": [(6, 0, company.ids)],
+            "group_ids": [(6, 0, groups.ids)]})
+
+    def test_replace_denied_without_write_access_to_invoice(self):
+        """Tombol Ganti e-Faktur tidak boleh mereset faktur dengan hak superuser."""
+        move, old = self._approved_with_number()
+        user = self._user("replace_reader", "account.group_account_readonly", "coretax_integration.group_coretax_user")
+        with self.assertRaises(AccessError):
+            move.with_user(user).action_coretax_replace()
+        self.env.invalidate_all()
+        self.assertEqual(move.state, "posted")
+        self.assertFalse(old.replace_requested)
+
+    def test_replace_works_for_accountant_with_coretax_group(self):
+        move, old = self._approved_with_number()
+        user = self._user("replace_accountant", "account.group_account_invoice", "coretax_integration.group_coretax_user")
+        action = move.with_user(user).action_coretax_replace()
+        self.env.invalidate_all()
+        self.assertEqual((move.state, old.replace_requested), ("draft", True))
+        self.assertEqual(action["res_id"], move.id)
+
+    def test_cancel_replacement_from_draft_does_not_autosend(self):
+        """Setelah Ganti e-Faktur sekali klik (faktur draft), Batalkan penggantian tidak boleh memicu kirim otomatis."""
+        self.connection.auto_mode = "send"
+        move, old = self._approved_with_number()
+        old.action_replace()
+        self.assertEqual(move.state, "draft")
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            old.action_cancel_replacement()
+        self.assertEqual((move.state, old.replace_requested), ("posted", False))
+        self.assertEqual([c for c in fake.calls if c["method"] == "POST"], [])
+        self.assertIn("Penggantian e-Faktur dibatalkan", " ".join(move.message_ids.mapped("body")))
 
     def test_move_button_delegates(self):
         move, old = self._approved_with_number()

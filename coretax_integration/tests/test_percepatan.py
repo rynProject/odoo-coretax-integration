@@ -127,6 +127,17 @@ class TestPercepatan(CoretaxTestCommon):
         self.connection._touch_webhook()
         self.assertTrue(self.connection.last_webhook_at)
 
+    def test_touch_webhook_is_throttled(self):
+        """Webhook tidak menulis baris koneksi tiap kiriman: bentrok dengan putaran sinkron yang sedang berjalan."""
+        self.connection._touch_webhook()
+        recent = fields.Datetime.now() - timedelta(minutes=1)
+        self.connection.last_webhook_at = recent
+        self.connection._touch_webhook()
+        self.assertEqual(self.connection.last_webhook_at, recent)
+        self.connection.last_webhook_at = fields.Datetime.now() - timedelta(minutes=10)
+        self.connection._touch_webhook()
+        self.assertGreater(self.connection.last_webhook_at, fields.Datetime.now() - timedelta(minutes=1))
+
     def test_client_refresh_faktur_request_shape(self):
         fake, patcher = self._patch({SEGARKAN: _queued()})
         with patcher:
