@@ -21,6 +21,7 @@ access_coretax_retur_user,coretax.retur user,coretax.retur,group_coretax_user,cr
 access_coretax_retur_manager,coretax.retur manager,coretax.retur,group_coretax_manager,crud,
 access_coretax_retur_wizard_user,coretax.retur.wizard user,coretax.retur.wizard,group_coretax_user,crud,
 access_coretax_retur_cancel_wizard_user,coretax.retur.cancel.wizard user,coretax.retur.cancel.wizard,group_coretax_user,crud,
+access_coretax_dokumen_lain_cancel_wizard_user,coretax.dokumen.lain.cancel.wizard user,coretax.dokumen.lain.cancel.wizard,group_coretax_user,crud,
 access_coretax_retur_line_user,coretax.retur.line user,coretax.retur.line,group_coretax_user,crud,
 access_coretax_retur_wizard_line_user,coretax.retur.wizard.line user,coretax.retur.wizard.line,group_coretax_user,crud,
 access_coretax_dokumen_lain_user,coretax.dokumen.lain user,coretax.dokumen.lain,group_coretax_user,crud,
