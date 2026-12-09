@@ -1,0 +1,58 @@
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
+
+
+class CoretaxItemWizard(models.TransientModel):
+    """Atur jenis (Barang/Jasa) dan kode barang/jasa e-Faktur pada faktur yang sudah diposting."""
+
+    _name = "coretax.item.wizard"
+    _description = "Atur barang/jasa e-Faktur"
+
+    move_id = fields.Many2one("account.move", string="Faktur", required=True, ondelete="cascade")
+    line_ids = fields.One2many("coretax.item.wizard.line", "wizard_id", string="Baris faktur")
+    from_send = fields.Boolean(default=lambda self: bool(self.env.context.get("coretax_from_send")))
+
+    @api.model
+    def default_get(self, fields_list):
+        res = super().default_get(fields_list)
+        move = self.env["account.move"].browse(res.get("move_id") or self.env.context.get("default_move_id"))
+        if move:
+            res["line_ids"] = [(0, 0, {
+                "move_line_id": line.id, "item_type": line.coretax_item_type,
+                "product_code_id": line.coretax_product_code_id.id,
+            }) for line in move.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)]
+        return res
+
+    def action_save(self):
+        self.ensure_one()
+        move = self.move_id
+        # e-Faktur yang masih berlaku di DJP mengunci isinya; perubahan lewat Ganti e-Faktur (penggantian terbuka lolos)
+        move._coretax_guard(_("diubah barang/jasanya"), allow_replacing=True)
+        changed = self.line_ids.filtered(
+            lambda l: (l.item_type, l.product_code_id) != (l.move_line_id.coretax_item_type, l.move_line_id.coretax_product_code_id))
+        # hanya dua field ini yang ditulis (sudo); keduanya di luar hash integritas jurnal. Galat membatalkan transaksi.
+        for wiz_line in changed:
+            line = wiz_line.move_line_id.sudo()
+            line.coretax_item_type, line.coretax_product_code_id = wiz_line.item_type, wiz_line.product_code_id
+            mismatch = line._coretax_item_mismatch()
+            if mismatch:
+                raise UserError(mismatch)
+        if changed:
+            move.message_post(body=_("Jenis dan kode barang/jasa e-Faktur diubah pada %s baris.", len(changed)))
+        if self.from_send:
+            return {"type": "ir.actions.act_window", "res_model": "coretax.send.wizard", "view_mode": "form",
+                    "target": "new", "name": _("Kirim e-Faktur ke Coretax"),
+                    "context": {"default_move_ids": [(6, 0, move.ids)]}}
+        return {"type": "ir.actions.act_window_close"}
+
+
+class CoretaxItemWizardLine(models.TransientModel):
+    _name = "coretax.item.wizard.line"
+    _description = "Baris atur barang/jasa e-Faktur"
+
+    wizard_id = fields.Many2one("coretax.item.wizard", required=True, ondelete="cascade")
+    move_line_id = fields.Many2one("account.move.line", string="Baris", required=True, ondelete="cascade")
+    name = fields.Text(related="move_line_id.name", string="Uraian")
+    product_id = fields.Many2one(related="move_line_id.product_id", string="Produk")
+    item_type = fields.Selection([("goods", "Barang"), ("service", "Jasa")], string="Jenis")
+    product_code_id = fields.Many2one("l10n_id_efaktur_coretax.product.code", string="Kode barang/jasa")

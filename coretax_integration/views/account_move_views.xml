@@ -14,6 +14,9 @@
                         icon="fa-paper-plane" invisible="not coretax_can_send"
                         groups="coretax_integration.group_coretax_user"
                         help="Kirim faktur ini ke DJP lewat PajakMu (Coretax)."/>
+                <button name="action_coretax_open_item_wizard" type="object" string="Atur barang/jasa e-Faktur" icon="fa-list-alt"
+                        invisible="not coretax_can_send" groups="coretax_integration.group_coretax_user"
+                        help="Pilih Barang atau Jasa dan kode barang/jasa Coretax tiap baris sebelum dikirim."/>
                 <button name="action_coretax_refresh" type="object" string="Perbarui status e-Faktur" icon="fa-refresh"
                         invisible="coretax_state not in ('submitted', 'processing', 'cancel_requested', 'draft', 'pending_approval', 'validated')"
                         groups="coretax_integration.group_coretax_user"/>

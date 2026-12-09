@@ -311,6 +311,15 @@ class AccountMove(models.Model):
         self.coretax_faktur_id.action_refresh()
         return True
 
+    def action_coretax_open_item_wizard(self):
+        """Atur jenis (Barang/Jasa) dan kode barang/jasa e-Faktur, termasuk pada faktur yang sudah diposting."""
+        self.ensure_one()
+        context = {"default_move_id": self.id}
+        if self.env.context.get("coretax_from_send"):
+            context["coretax_from_send"] = True
+        return {"type": "ir.actions.act_window", "res_model": "coretax.item.wizard", "view_mode": "form",
+                "target": "new", "name": _("Atur barang/jasa e-Faktur"), "context": context}
+
     def action_coretax_download_pdf(self):
         self.ensure_one()
         if not self.coretax_faktur_id:

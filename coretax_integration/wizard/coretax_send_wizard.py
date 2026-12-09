@@ -155,6 +155,11 @@ class CoretaxSendWizardLine(models.TransientModel):
         self.ensure_one()
         return self.move_id.commercial_partner_id.action_coretax_match()
 
+    def action_open_items(self):
+        """Atur jenis dan kode barang/jasa faktur ini; setelah disimpan kembali ke pemeriksaan kirim."""
+        self.ensure_one()
+        return self.move_id.with_context(coretax_from_send=True).action_coretax_open_item_wizard()
+
     def action_open_move(self):
         self.ensure_one()
         return {"type": "ir.actions.act_window", "res_model": "account.move", "res_id": self.move_id.id,
