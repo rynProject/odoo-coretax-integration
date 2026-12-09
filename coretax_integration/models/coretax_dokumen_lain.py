@@ -1,5 +1,6 @@
 import logging
 import re
+from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
@@ -115,6 +116,7 @@ class CoretaxDokumenLain(models.Model):
     version = fields.Integer(string="Versi", default=1, readonly=True, copy=False)
     send_attempt = fields.Integer(string="Percobaan kirim", default=0, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
+    submitted_at = fields.Datetime(string="Dikirim ke DJP", readonly=True, copy=False)
     kode_approval = fields.Char(string="Kode persetujuan", readonly=True, copy=False)
     alasan_batal = fields.Char(string="Alasan batal", readonly=True, copy=False)
     status_kredit = fields.Selection([("CREDITED", "Dikreditkan"), ("UNCREDITED", "Tidak dikreditkan"),
@@ -323,8 +325,9 @@ class CoretaxDokumenLain(models.Model):
             sent = client.send_dokumen_lain(self.aksatax_id, f"{base}-kirim-{self.send_attempt + 1}")
         except AksaTaxError as exc:
             return self._send_failed(exc, step, client)
+        now = fields.Datetime.now()
         self.write({"state": DL_STATES.get((sent.get("status") or "").upper(), "submitted"),
-                    "send_attempt": self.send_attempt + 1, "last_error": False, "last_sync": fields.Datetime.now()})
+                    "send_attempt": self.send_attempt + 1, "last_error": False, "last_sync": now, "submitted_at": now})
         self.message_post(body=_("Dokumen lain %s dikirim ke DJP.", self.nomor_dokumen))
         return self._notification(_("Dokumen lain %s dikirim ke DJP. Statusnya diperbarui otomatis.", self.nomor_dokumen))
 
@@ -362,6 +365,39 @@ class CoretaxDokumenLain(models.Model):
     def _remote_get(self, client):
         self.ensure_one()
         return client.get_dokumen_lain(self.aksatax_id)
+
+    def _refresh_interval(self):
+        """Jeda sebelum dokumen ini dicek ulang ke PajakMu: rapat saat baru dikirim, merenggang seiring umur."""
+        self.ensure_one()
+        age = fields.Datetime.now() - (self.submitted_at or self.create_date or fields.Datetime.now())
+        if age < timedelta(minutes=10):
+            return timedelta(seconds=60)
+        if age < timedelta(hours=1):
+            return timedelta(minutes=5)
+        return timedelta(minutes=15)
+
+    def _refresh_due(self):
+        self.ensure_one()
+        return not self.last_sync or fields.Datetime.now() - self.last_sync >= self._refresh_interval()
+
+    def _apply_event(self, event, connection):
+        """Event dokumen_lain.* (webhook / polling). Isi event ringkas, jadi dokumen dibaca ulang dari PajakMu; bila
+        pembacaan gagal, status dari event tetap dicatat dan rinciannya menyusul di putaran sinkron berikutnya."""
+        self.ensure_one()
+        data = event.get("data") or {}
+        try:
+            remote = self._remote_get(connection._client(self))
+        except AksaTaxError as exc:
+            if exc.code == "NOT_FOUND":
+                self._mark_not_found()
+                return
+            status = (data.get("status") or "").upper() or {
+                "dokumen_lain.approved": "APPROVED", "dokumen_lain.rejected": "REJECTED",
+                "dokumen_lain.cancelled": "CANCELLED"}.get(event.get("type"), "")
+            remote = {"status": status}
+            if data.get("alasan"):
+                remote["lastError"] = data["alasan"]
+        self._apply_remote(remote)
 
     def _apply_remote(self, data):
         """Isi dari bentuk `publicDokumenLain` PajakMu."""
