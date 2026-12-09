@@ -10,3 +10,4 @@ from . import test_retur
 from . import test_api_pajakmu
 from . import test_persetujuan
 from . import test_relink_nomor
+from . import test_pdf_siap
