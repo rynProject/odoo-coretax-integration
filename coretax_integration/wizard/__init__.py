@@ -9,3 +9,4 @@ from . import coretax_dokumen_lain_cancel_wizard
 from . import coretax_dokumen_lain_wizard
 from . import coretax_faktur_masukan_sync_wizard
 from . import coretax_faktur_masukan_wizard
+from . import coretax_dokumen_lain_credit_wizard

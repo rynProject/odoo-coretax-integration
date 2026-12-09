@@ -1,0 +1,142 @@
+from freezegun import freeze_time
+
+from odoo.exceptions import UserError
+from odoo.tests import tagged
+
+from .test_dokumen_lain import DL_ID, DokumenLainCommon, dl_body, dl_error
+
+DL2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+DL3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+LIST = ("GET", "/dokumen-lain")
+KREDIT = ("POST", f"/dokumen-lain/{DL_ID}/kredit")
+
+
+def masukan_body(did=DL2, **extra):
+    """Bentuk `publicDokumenLain` untuk dokumen lain masukan yang sudah disetujui."""
+    return {"id": did, "sisi": "MASUKAN", "status": "APPROVED", "kdTransaksi": "IMPOR", "detailTransaksi": "TD.00314",
+            "fgPengganti": "TD.00400", "nomorDokumen": f"PIB-{did[:2]}", "nomorDokumenDiganti": None,
+            "tanggalDokumen": "2026-10-04", "tanggalDokumenDiganti": None, "masaPajak": 10, "tahunPajak": 2026,
+            "referensi": None, "refDoc": "BL-1", "npwpLawan": "0000000000000000", "namaLawan": "Foreign Co",
+            "alamatLawan": "", "jumlahDpp": 2000000, "jumlahPpn": 240000, "jumlahPpnbm": 0, "objekFaktur": [],
+            "statusKredit": None, "masaKredit": None, "tahunKredit": None, "kreditProses": None, "alasanKredit": None,
+            "kodeApproval": "KA-9", "alasanBatal": None, "lastError": None, **extra}
+
+
+def listing(rows, page=1, limit=200):
+    return (200, {"data": rows, "total": len(rows), "page": page, "limit": limit})
+
+
+@tagged("post_install", "-at_install")
+class TestDokumenLainTarikMasukan(DokumenLainCommon):
+    """Dokumen lain masukan yang sudah ada di PajakMu (hasil tarikan DJP) ikut tampil di Odoo."""
+
+    def _pull(self, routes, **kwargs):
+        fake, patcher = self._patch(routes)
+        with patcher:
+            count = self.env["coretax.dokumen.lain"]._pull_masukan(self.connection, **kwargs)
+        return fake, count
+
+    def test_pull_creates_approved_masukan_documents(self):
+        fake, count = self._pull({LIST: listing([masukan_body(DL2), masukan_body(DL3)])}, masa=10, tahun=2026)
+        self.assertEqual(count, 2)
+        params = fake.calls[0]["params"]
+        self.assertEqual((params["sisi"], params["status"], params["masa"], params["tahun"], params["limit"]),
+                         ("MASUKAN", "APPROVED", 10, 2026, 200))
+        doc = self.env["coretax.dokumen.lain"].search([("aksatax_id", "=", DL2)])
+        self.assertEqual((doc.sisi, doc.state, doc.detail_transaksi, doc.nama_lawan, doc.jumlah_ppn, doc.kode_approval),
+                         ("masukan", "approved", "TD.00314", "Foreign Co", 240000, "KA-9"))
+        self.assertEqual((doc.masa_pajak, doc.tahun_pajak, doc.company_id), (10, 2026, self.connection.company_id))
+
+    def test_pull_updates_known_document_and_does_not_duplicate(self):
+        self._pull({LIST: listing([masukan_body(DL2)])}, masa=10, tahun=2026)
+        self._pull({LIST: listing([masukan_body(DL2, statusKredit="CREDITED", masaKredit=10, tahunKredit=2026)])}, masa=10, tahun=2026)
+        docs = self.env["coretax.dokumen.lain"].search([("aksatax_id", "=", DL2)])
+        self.assertEqual(len(docs), 1)
+        self.assertEqual((docs.status_kredit, docs.masa_kredit, docs.tahun_kredit), ("CREDITED", 10, 2026))
+
+    def test_pull_skips_keluaran_rows(self):
+        _fake, count = self._pull({LIST: listing([masukan_body(DL2, sisi="KELUARAN")])})
+        self.assertEqual(count, 0)
+        self.assertFalse(self.env["coretax.dokumen.lain"].search([("aksatax_id", "=", DL2)]))
+
+    def test_pull_old_pajakmu_message(self):
+        _fake, patcher = self._patch({})
+        with patcher, self.assertRaisesRegex(UserError, "PajakMu versi terbaru"):
+            self.env["coretax.dokumen.lain"]._pull_masukan(self.connection, masa=10, tahun=2026)
+
+    @freeze_time("2026-10-25")
+    def test_pull_wizard_defaults_and_reports_count(self):
+        wizard = self.env["coretax.dokumen.lain.pull.wizard"].create({})
+        self.assertEqual((wizard.masa, wizard.tahun), ("10", 2026))
+        _fake, patcher = self._patch({LIST: listing([masukan_body(DL2)])})
+        with patcher:
+            result = wizard.action_pull()
+        self.assertIn("1 dokumen lain masukan", result["params"]["message"])
+
+
+@tagged("post_install", "-at_install")
+class TestDokumenLainKredit(DokumenLainCommon):
+    """Keputusan pengkreditan dokumen lain masukan dari Odoo."""
+
+    def _approved(self, **vals):
+        doc = self._masukan(**vals)
+        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        return doc
+
+    def _wizard(self, doc, **vals):
+        return self.env["coretax.dokumen.lain.credit.wizard"].create({"dokumen_id": doc.id, **vals})
+
+    def _confirm(self, wizard, answer):
+        fake, patcher = self._patch({KREDIT: answer})
+        with patcher:
+            result = wizard.action_confirm()
+        return fake, result
+
+    def test_defaults_come_from_document_period(self):
+        doc = self._approved()
+        wizard = self._wizard(doc)
+        self.assertEqual((wizard.status, wizard.masa_kredit, wizard.tahun_kredit), ("CREDITED", "10", 2026))
+
+    def test_credit_posts_status_and_period_and_updates_document(self):
+        doc = self._approved()
+        body = masukan_body(DL_ID, statusKredit="CREDITED", masaKredit=11, tahunKredit=2026, kreditProses="PROSES")
+        fake, result = self._confirm(self._wizard(doc, masa_kredit="11", tahun_kredit=2026), (202, body))
+        post = fake.calls[0]
+        self.assertEqual(post["json"], {"status": "CREDITED", "masaKredit": 11, "tahunKredit": 2026})
+        self.assertTrue(post["headers"].get("Idempotency-Key"))
+        self.assertEqual((doc.status_kredit, doc.masa_kredit, doc.tahun_kredit, doc.kredit_proses), ("CREDITED", 11, 2026, "PROSES"))
+        self.assertEqual(result["type"], "ir.actions.act_window_close")
+
+    def test_uncredited_needs_reason_of_three_characters_and_sends_it(self):
+        doc = self._approved()
+        fake, patcher = self._patch({KREDIT: (202, masukan_body(DL_ID, statusKredit="UNCREDITED"))})
+        with patcher:
+            with self.assertRaisesRegex(UserError, "Alasan"):
+                self._wizard(doc, status="UNCREDITED", alasan="ab").action_confirm()
+            self.assertFalse(fake.calls)
+            self._wizard(doc, status="UNCREDITED", alasan="Bukan kegiatan usaha").action_confirm()
+        self.assertEqual(fake.calls[0]["json"]["alasan"], "Bukan kegiatan usaha")
+        self.assertEqual(doc.status_kredit, "UNCREDITED")
+
+    def test_only_approved_masukan_can_be_credited(self):
+        draft = self._masukan()
+        with self.assertRaisesRegex(UserError, "disetujui DJP"):
+            self._wizard(draft).action_confirm()
+        keluaran = self._doc()
+        keluaran.write({"state": "approved", "aksatax_id": DL_ID})
+        with self.assertRaisesRegex(UserError, "masukan"):
+            self._wizard(keluaran).action_confirm()
+
+    def test_pajakmu_refusal_is_shown(self):
+        doc = self._approved()
+        refusal = dl_error(422, "DL_BUKAN_PREPOPULATED", "Pengkreditan hanya untuk dokumen lain hasil tarikan DJP.")
+        _fake, patcher = self._patch({KREDIT: refusal})
+        with patcher, self.assertRaisesRegex(UserError, "hasil tarikan DJP"):
+            self._wizard(doc).action_confirm()
+
+    def test_open_wizard_button_only_for_approved_masukan(self):
+        doc = self._approved()
+        action = doc.action_open_credit_wizard()
+        self.assertEqual((action["res_model"], action["context"]["default_dokumen_id"]), ("coretax.dokumen.lain.credit.wizard", doc.id))
+        with self.assertRaises(UserError):
+            self._masukan(nomor_dokumen="PIB-2").action_open_credit_wizard()
