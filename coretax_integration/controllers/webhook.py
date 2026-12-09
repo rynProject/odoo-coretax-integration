@@ -1,7 +1,7 @@
 import json
 import logging
 
-from odoo import http
+from odoo import SUPERUSER_ID, http
 from odoo.http import request
 
 from ..tools.signature import verify_signature
@@ -25,7 +25,8 @@ class CoretaxWebhookController(http.Controller):
         raw = request.httprequest.get_data(cache=True)
         if not request.db:
             return request.make_json_response({"ok": False, "error": "no database"}, status=400)
-        env = request.env(su=True)
+        # Pengguna OdooBot, bukan pengguna kosong: catatan chatter (message_post) butuh pengguna sebagai penulis.
+        env = request.env(user=SUPERUSER_ID)
         connection = env["coretax.connection"].browse(connection_id).exists()
         if not connection or not connection.webhook_secret:
             return request.make_json_response({"ok": False, "error": "unknown endpoint"}, status=404)
