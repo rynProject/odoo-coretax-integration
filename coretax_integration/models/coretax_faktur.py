@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date, datetime, time, timezone
 
@@ -8,6 +9,8 @@ from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
+
+_logger = logging.getLogger(__name__)
 
 # Status dokumen PajakMu (packages/shared/src/enums.ts) -> status di Odoo.
 # "error" khusus Odoo: gagal membuat/mengirim ke PajakMu.
@@ -50,6 +53,15 @@ SENDABLE_STATES = ("draft", "validated")
 RECREATE_STATES = ("rejected", "cancelled", "error")
 # PDF resmi faktur pajak tersedia setelah disetujui DJP (juga untuk yang sudah diminta batal/diganti).
 PDF_STATES = ("approved", "cancel_requested", "cancelled", "replaced")
+# PDF Faktur Pajak disiapkan otomatis: PajakMu bisa menjawab 409 PDF_NOT_AVAILABLE tepat setelah disetujui, jadi dicoba
+# ulang dengan jeda (detik) 30, 60, 120, 300, 600, lalu tiap 30 menit, paling banyak 12 percobaan.
+PDF_RETRY_DELAYS = (30, 60, 120, 300, 600)
+PDF_RETRY_LONG = 1800
+PDF_MAX_ATTEMPTS = 12
+PDF_CRON_BATCH = 50
+# Galat sementara saat mengambil PDF: dicoba lagi. Galat lain (mis. NOT_FOUND) langsung gagal.
+PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED")
+PDF_STATE_LABELS = [("pending", "PDF disiapkan"), ("ready", "PDF siap diunduh"), ("failed", "PDF gagal disiapkan")]
 ATTENTION_STATES = ("rejected", "error")
 # Sudah sampai ke DJP: dari "menunggu persetujuan" ke sini berarti disetujui lalu dikirim PajakMu.
 SENT_STATES = ("submitted", "processing", "approved", "rejected")
@@ -138,6 +150,15 @@ class CoretaxFaktur(models.Model):
     lapor_state = fields.Selection(LAPOR_STATES, string="Lapor SPT Masa PPN", readonly=True, copy=False,
                                    help="Status lapor dari PajakMu: apakah faktur ini sudah termasuk SPT Masa PPN "
                                         "yang terlapor di Coretax.")
+    pdf_state = fields.Selection(PDF_STATE_LABELS, string="PDF Faktur Pajak", readonly=True, copy=False, index=True,
+                                 help="Odoo menyiapkan PDF resmi otomatis setelah e-Faktur disetujui DJP. "
+                                      "Kosong = belum berlaku.")
+    pdf_attachment_id = fields.Many2one("ir.attachment", string="Lampiran PDF", readonly=True, copy=False,
+                                        ondelete="set null")
+    pdf_ready_at = fields.Datetime(string="PDF siap pada", readonly=True, copy=False)
+    pdf_attempts = fields.Integer(string="Percobaan siapkan PDF", default=0, readonly=True, copy=False)
+    pdf_next_try = fields.Datetime(string="Percobaan PDF berikutnya", readonly=True, copy=False)
+    pdf_error = fields.Char(string="Keterangan PDF", readonly=True, copy=False)
     aksatax_url = fields.Char(string="Tautan PajakMu", compute="_compute_aksatax_url")
     log_count = fields.Integer(compute="_compute_log_count")
 
@@ -162,12 +183,15 @@ class CoretaxFaktur(models.Model):
         if state in ("cancel_requested", "cancelled") and "replace_requested" not in vals:
             # Pembatalan (juga dari PajakMu web) menutup penggantian yang masih dibuka.
             vals = {**vals, "replace_requested": False}
+        entering_pdf = self.filtered(lambda r: r.state not in PDF_STATES) if state in PDF_STATES else self.browse()
         left_approval = self.browse()
         if state and state != "pending_approval":
             left_approval = self.filtered(lambda r: r.state == "pending_approval")
             if "approval_step" not in vals:
                 vals = {**vals, "approval_step": False}
         result = super().write(vals)
+        if entering_pdf:
+            entering_pdf._schedule_pdf()
         for rec in left_approval:
             rec._notify_approval_result()
         if state == "approved":
@@ -489,18 +513,12 @@ class CoretaxFaktur(models.Model):
                 raise UserError(exc.full_message()) from exc
         return True
 
-    def action_download_pdf(self):
-        """Unduh PDF faktur pajak dari PajakMu, simpan sebagai lampiran faktur Odoo
-        (satu lampiran per nomor faktur, ditimpa bila diunduh ulang)."""
+    # ── PDF Faktur Pajak ──────────────────────────────────────────────
+    def _store_pdf(self, client):
+        """Ambil PDF resmi dari PajakMu dan simpan sebagai lampiran faktur Odoo (satu lampiran per nomor faktur,
+        ditimpa bila diambil ulang), lalu tandai `pdf_state = ready`. `AksaTaxError` dan `UserError` naik ke pemanggil."""
         self.ensure_one()
-        if self.state not in PDF_STATES or not self.aksatax_id:
-            raise UserError(_("PDF faktur pajak baru tersedia setelah e-Faktur disetujui DJP. "
-                              "Perbarui status e-Faktur lalu coba lagi."))
-        connection = self.env["coretax.connection"]._for_company(self.company_id)
-        try:
-            content = self._remote_pdf(connection._client(self))
-        except AksaTaxError as exc:
-            raise UserError(exc.full_message()) from exc
+        content = self._remote_pdf(client)
         if not content:
             raise UserError(_("PDF dari PajakMu kosong. Coba lagi nanti atau periksa dokumennya di PajakMu."))
         if not content.startswith(b"%PDF-"):
@@ -517,8 +535,140 @@ class CoretaxFaktur(models.Model):
             attachment = Attachment.create({
                 "name": name, "raw": content, "mimetype": "application/pdf",
                 "res_model": "account.move", "res_id": self.move_id.id})
+        self.write({"pdf_attachment_id": attachment.id, "pdf_state": "ready", "pdf_ready_at": fields.Datetime.now(),
+                    "pdf_error": False, "pdf_next_try": False})
+        return attachment
+
+    def _schedule_pdf(self):
+        """e-Faktur baru berhak PDF: tandai `pending` dan picu cron PDF segera (bukan mengambil PDF di sini, supaya
+        penerima webhook dan sinkronisasi tetap cepat)."""
+        scheduled = False
+        for rec in self:
+            connection = self.env["coretax.connection"]._for_company(rec.company_id, raise_if_missing=False)
+            if not rec.aksatax_id or rec.state not in PDF_STATES or not (connection and connection.auto_pdf):
+                continue
+            rec.write({"pdf_state": "pending", "pdf_attempts": 0, "pdf_next_try": fields.Datetime.now(),
+                       "pdf_error": False})
+            scheduled = True
+        if scheduled:
+            cron = self.env.ref("coretax_integration.ir_cron_coretax_pdf", raise_if_not_found=False)
+            if cron:
+                cron.sudo()._trigger()
+
+    def _pdf_retry(self, message):
+        """Percobaan PDF belum berhasil: jadwalkan lagi menurut jeda, atau `failed` setelah percobaan terakhir."""
+        self.ensure_one()
+        attempts = self.pdf_attempts + 1
+        if attempts >= PDF_MAX_ATTEMPTS:
+            self._pdf_fail(message, attempts=attempts)
+            return
+        delay = PDF_RETRY_DELAYS[attempts - 1] if attempts <= len(PDF_RETRY_DELAYS) else PDF_RETRY_LONG
+        self.write({"pdf_state": "pending", "pdf_attempts": attempts, "pdf_error": message,
+                    "pdf_next_try": fields.Datetime.add(fields.Datetime.now(), seconds=delay)})
+
+    def _pdf_fail(self, message, attempts=None):
+        self.ensure_one()
+        self.write({"pdf_state": "failed", "pdf_error": message, "pdf_next_try": False,
+                    "pdf_attempts": self.pdf_attempts if attempts is None else attempts})
+
+    def _prepare_pdf(self):
+        """Satu percobaan menyiapkan PDF: berhasil → `ready` + catatan + notifikasi; belum tersedia → coba lagi nanti;
+        galat lain → `failed`."""
+        self.ensure_one()
+        connection = self.env["coretax.connection"]._for_company(self.company_id)
+        try:
+            self._store_pdf(connection._client(self))
+        except AksaTaxError as exc:
+            if exc.code in PDF_TRANSIENT_CODES:
+                self._pdf_retry(exc.user_message)
+            else:
+                self._pdf_fail(exc.user_message)
+            return False
+        except UserError as exc:
+            self._pdf_fail(str(exc.args[0] if exc.args else exc))
+            return False
+        message = _("PDF Faktur Pajak %s siap diunduh.", self.nomor_faktur or self.display_name)
+        self.move_id.message_post(body=message)
+        self._notify_responsible(message)
+        return True
+
+    def _requeue_orphan_pdfs(self):
+        """PDF yang ditandai siap tetapi lampirannya sudah dihapus pengguna: siapkan ulang."""
+        orphans = self.filtered(lambda r: r.pdf_state == "ready" and not r.pdf_attachment_id)
+        orphans.write({"pdf_state": "pending", "pdf_attempts": 0, "pdf_next_try": fields.Datetime.now(),
+                       "pdf_error": False})
+
+    @api.model
+    def _cron_prepare_pdf(self):
+        self = self.sudo().with_context(active_test=False)
+        self.search([("pdf_state", "=", "ready"), ("pdf_attachment_id", "=", False)])._requeue_orphan_pdfs()
+        due = self.search([("pdf_state", "=", "pending"), ("pdf_next_try", "<=", fields.Datetime.now())],
+                          limit=PDF_CRON_BATCH, order="pdf_next_try asc, id asc")
+        for rec in due:
+            try:
+                with self.env.cr.savepoint():
+                    rec._prepare_pdf()
+            except Exception as exc:  # noqa: BLE001 - satu faktur bermasalah tidak menghentikan yang lain
+                _logger.exception("Menyiapkan PDF e-Faktur %s gagal", rec.id)
+                try:
+                    with self.env.cr.savepoint():
+                        rec._pdf_retry(_("Galat tak terduga: %s", exc))
+                except Exception:  # noqa: BLE001
+                    _logger.exception("Menjadwalkan ulang PDF e-Faktur %s gagal", rec.id)
+
+    def _notify_responsible(self, message, kind="success"):
+        """Notifikasi singkat ke penanggung jawab faktur (pengguna faktur, atau pembuatnya). Tidak pernah melempar galat."""
+        self.ensure_one()
+        move = self.move_id
+        user = move.invoice_user_id or move.create_uid
+        if not user or user == self.env.ref("base.user_root"):
+            return
+        try:
+            self.env["bus.bus"]._sendone(user.partner_id, "simple_notification", {
+                "title": _("e-Faktur %s", self.display_name), "message": message, "type": kind, "sticky": False})
+        except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
+            _logger.warning("Notifikasi e-Faktur %s gagal dikirim", self.id, exc_info=True)
+
+    def _fetch_pdf_for_user(self):
+        self.ensure_one()
+        if self.state not in PDF_STATES or not self.aksatax_id:
+            raise UserError(_("PDF faktur pajak baru tersedia setelah e-Faktur disetujui DJP. "
+                              "Perbarui status e-Faktur lalu coba lagi."))
+        connection = self.env["coretax.connection"]._for_company(self.company_id)
+        try:
+            return self._store_pdf(connection._client(self))
+        except AksaTaxError as exc:
+            raise UserError(exc.full_message()) from exc
+
+    def action_download_pdf(self):
+        """Unduh PDF faktur pajak. Bila Odoo sudah menyimpannya (`pdf_state = ready`), langsung dari lampiran tanpa
+        ke PajakMu; selain itu diambil dari PajakMu dan disimpan sebagai lampiran faktur Odoo."""
+        self.ensure_one()
+        attachment = self.pdf_attachment_id if self.pdf_state == "ready" else self.env["ir.attachment"]
+        if not attachment.exists():
+            attachment = self._fetch_pdf_for_user()
         return {"type": "ir.actions.act_url", "url": f"/web/content/{attachment.id}?download=true",
                 "target": "self"}
+
+    def action_refresh_pdf(self):
+        """Ambil ulang PDF dari PajakMu dan timpa lampiran yang ada."""
+        self.ensure_one()
+        self._fetch_pdf_for_user()
+        return {"type": "ir.actions.client", "tag": "display_notification",
+                "params": {"title": _("PDF diperbarui"), "message": _("PDF Faktur Pajak sudah diambil ulang dari PajakMu."),
+                           "type": "success"}}
+
+    def action_retry_pdf(self):
+        """Mulai lagi menyiapkan PDF yang gagal (percobaan dihitung dari awal)."""
+        for rec in self:
+            if rec.state not in PDF_STATES or not rec.aksatax_id:
+                raise UserError(_("PDF faktur pajak baru tersedia setelah e-Faktur disetujui DJP."))
+        self.write({"pdf_state": "pending", "pdf_attempts": 0, "pdf_next_try": fields.Datetime.now(),
+                    "pdf_error": False})
+        cron = self.env.ref("coretax_integration.ir_cron_coretax_pdf", raise_if_not_found=False)
+        if cron:
+            cron.sudo()._trigger()
+        return True
 
     def action_recreate(self):
         """Buat ulang e-Faktur dari faktur Odoo (setelah ditolak/dibatalkan/gagal)."""

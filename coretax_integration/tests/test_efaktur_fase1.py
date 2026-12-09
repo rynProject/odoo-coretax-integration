@@ -540,10 +540,12 @@ class TestEfakturFase1(CoretaxTestCommon):
     def test_download_pdf_creates_single_attachment(self):
         move, faktur = self._approved_faktur()
         faktur.nomor_faktur = "0400260000000001"
-        for content in (b"%PDF-1.7 satu", b"%PDF-1.7 dua"):
+        # unduhan pertama mengambil dari PajakMu; PDF yang sudah tersimpan baru diambil ulang lewat Perbarui PDF
+        for content, ambil in ((b"%PDF-1.7 satu", faktur.action_download_pdf), (b"%PDF-1.7 dua", faktur.action_refresh_pdf)):
             _fake, patcher = self._patch(self._pdf_route(content))
             with patcher:
-                action = faktur.action_download_pdf()
+                action = ambil()
+        action = faktur.action_download_pdf()
         att = self._attachments(move)
         self.assertEqual(len(att), 1)
         self.assertEqual(att.name, "Faktur Pajak 0400260000000001.pdf")
@@ -581,7 +583,7 @@ class TestEfakturFase1(CoretaxTestCommon):
         _fake, patcher = self._patch(self._pdf_route(b"<html>Gateway error</html>"))
         with patcher, self.assertRaisesRegex(
                 UserError, "Berkas dari PajakMu bukan PDF. Coba lagi nanti atau unduh dari PajakMu."):
-            faktur.action_download_pdf()
+            faktur.action_refresh_pdf()
         att = self._attachments(move)
         self.assertEqual(len(att), 1)
         self.assertEqual(bytes(att.raw), b"%PDF-1.7 lama")
@@ -621,7 +623,7 @@ class TestEfakturFase1(CoretaxTestCommon):
             faktur.action_download_pdf()
         _fake, patcher = self._patch(self._pdf_route(b""))
         with patcher, self.assertRaisesRegex(UserError, "kosong"):
-            faktur.action_download_pdf()
+            faktur.action_refresh_pdf()
         att = self._attachments(move)
         self.assertEqual(len(att), 1)
         self.assertEqual(bytes(att.raw), b"%PDF-1.7 lama")

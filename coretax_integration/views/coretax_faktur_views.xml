@@ -11,6 +11,7 @@
                 <filter name="attention" string="Perlu tindakan" domain="[('attention', '=', True)]"/>
                 <filter name="in_progress" string="Sedang diproses" domain="[('in_progress', '=', True)]"/>
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
+                <filter name="pdf_ready" string="PDF siap" domain="[('pdf_state', '=', 'ready')]"/>
                 <filter name="draft" string="Draft di PajakMu" domain="[('state', '=', 'draft')]"/>
                 <separator/>
                 <filter name="this_month" string="Bulan ini"
@@ -46,6 +47,8 @@
                 <field name="state" widget="badge" decoration-success="state == 'approved'"
                        decoration-danger="state in ('rejected', 'error')" decoration-info="state in ('submitted', 'processing')"
                        decoration-warning="state in ('draft', 'pending_approval', 'validated', 'cancel_requested')"/>
+                <field name="pdf_state" widget="badge" optional="show" decoration-success="pdf_state == 'ready'"
+                       decoration-warning="pdf_state == 'pending'" decoration-danger="pdf_state == 'failed'"/>
                 <field name="last_error" optional="show" string="Keterangan"/>
                 <field name="write_date" string="Diperbarui" optional="hide"/>
                 <field name="company_id" groups="base.group_multi_company" optional="hide"/>
@@ -108,6 +111,11 @@
                     <button name="action_download_pdf" type="object" string="Unduh PDF Faktur Pajak" icon="fa-download"
                             invisible="state not in ('approved', 'cancel_requested', 'cancelled', 'replaced') or not aksatax_id"
                             groups="coretax_integration.group_coretax_user"/>
+                    <button name="action_retry_pdf" type="object" string="Siapkan ulang PDF" icon="fa-repeat"
+                            invisible="pdf_state != 'failed'" groups="coretax_integration.group_coretax_user"/>
+                    <button name="action_refresh_pdf" type="object" string="Perbarui PDF" icon="fa-refresh"
+                            invisible="pdf_state != 'ready'" groups="coretax_integration.group_coretax_user"
+                            help="Ambil ulang PDF dari PajakMu dan timpa lampiran di faktur."/>
                     <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link"
                             invisible="not aksatax_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,processing,approved"/>
@@ -126,6 +134,7 @@
                     <field name="aksatax_id" invisible="1"/>
                     <field name="attention" invisible="1"/>
                     <field name="replace_requested" invisible="1"/>
+                    <field name="pdf_state" invisible="1"/>
 
                     <div class="alert alert-warning d-flex gap-2" role="status" invisible="not replace_requested">
                         <i title="Penggantian" class="fa fa-exchange fa-lg mt-1"/>
@@ -142,6 +151,19 @@
                             <strong>Disetujui DJP.</strong> Nomor Faktur Pajak <field name="nomor_faktur" class="d-inline fw-bold" readonly="1"/>.
                             <div class="small">Untuk membatalkan faktur pajak, pakai tombol Batalkan e-Faktur di atas.</div>
                         </div>
+                    </div>
+                    <div class="alert alert-success d-flex gap-2" role="status" invisible="pdf_state != 'ready'">
+                        <i title="PDF siap" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <div><strong>PDF Faktur Pajak siap diunduh.</strong> Sudah tersimpan di faktur Odoo; klik Unduh PDF Faktur Pajak.</div>
+                    </div>
+                    <div class="alert alert-info d-flex gap-2" role="status" invisible="pdf_state != 'pending'">
+                        <i title="PDF disiapkan" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <div><strong>PDF Faktur Pajak sedang disiapkan.</strong> Odoo mengambilnya otomatis begitu terbit di Coretax.</div>
+                    </div>
+                    <div class="alert alert-warning d-flex gap-2" role="status" invisible="pdf_state != 'failed'">
+                        <i title="PDF gagal" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <div><strong>PDF Faktur Pajak belum berhasil disiapkan.</strong> <field name="pdf_error" class="d-inline" readonly="1"/>
+                            Klik <b>Siapkan ulang PDF</b> untuk mencoba lagi.</div>
                     </div>
                     <div class="alert alert-info d-flex gap-2" role="status" invisible="state not in ('submitted', 'processing', 'cancel_requested')">
                         <i title="Sedang diproses" class="fa fa-hourglass-half fa-lg mt-1"/>
@@ -224,6 +246,8 @@
                                     <field name="submitted_at"/>
                                     <field name="approval_step" invisible="not approval_step"/>
                                     <field name="last_sync"/>
+                                    <field name="pdf_ready_at" invisible="not pdf_ready_at"/>
+                                    <field name="pdf_attempts" invisible="not pdf_attempts"/>
                                     <field name="company_id" groups="base.group_multi_company"/>
                                 </group>
                             </group>
