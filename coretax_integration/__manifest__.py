@@ -8,7 +8,7 @@ Menghubungkan Odoo dengan PajakMu (https://aksatax.id) melalui Public API-nya:
 
 * e-Faktur Keluaran: dari faktur pelanggan Odoo -> draft di PajakMu -> kirim ke
   DJP; Nomor Faktur Pajak, kode persetujuan, dan status DJP kembali ke Odoo
-  otomatis (polling setiap 5 menit atau webhook bertanda tangan HMAC).
+  otomatis (polling setiap menit atau webhook bertanda tangan HMAC).
 * Batalkan e-Faktur (dengan alasan), ganti e-Faktur (faktur pengganti dengan
   NSFP asli), dan unduh PDF faktur pajak resmi sebagai lampiran faktur.
 * Kode transaksi 07, 08, dan 10.
