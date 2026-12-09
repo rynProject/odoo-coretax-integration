@@ -313,6 +313,18 @@ class CoretaxConnection(models.Model):
         self.sudo().write({"event_cursor": cursor, "last_sync": fields.Datetime.now(), "state": "ok", "last_error": False})
         return {"events": processed, "refreshed": refreshed}
 
+    @api.model
+    def _apply_180_defaults(self):
+        """Migrasi 19.0.1.8.0. Cron sinkron ada di data `noupdate`, jadi interval barunya (1 menit) tidak ikut terbarui
+        saat upgrade; PDF otomatis diaktifkan untuk semua koneksi (termasuk yang diarsipkan)."""
+        cron = self.env.ref("coretax_integration.ir_cron_coretax_sync", raise_if_not_found=False)
+        if cron:
+            cron.sudo().write({"interval_number": 1, "interval_type": "minutes"})
+        self.sudo().with_context(active_test=False).search([]).write({"auto_pdf": True})
+        self.env["l10n_id_efaktur_coretax.product.code"]._coretax_fill_kind()
+        self.env["coretax.faktur"]._mark_existing_pdf_ready()
+        return True
+
     def _touch_webhook(self):
         self.sudo().write({"last_webhook_at": fields.Datetime.now()})
 

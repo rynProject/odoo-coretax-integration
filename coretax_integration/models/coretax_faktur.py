@@ -622,6 +622,21 @@ class CoretaxFaktur(models.Model):
                     "pdf_error": False, "pdf_next_try": False})
         return attachment
 
+    @api.model
+    def _mark_existing_pdf_ready(self):
+        """Upgrade: e-Faktur aktif yang sudah punya lampiran `Faktur Pajak {nomor}.pdf` di fakturnya langsung ditandai
+        "PDF siap". Yang belum punya lampiran tidak disentuh (PDF-nya diambil saat diunduh)."""
+        fakturs = self.sudo().search([("state", "in", list(PDF_STATES)), ("pdf_state", "=", False),
+                                      ("nomor_faktur", "!=", False)])
+        for faktur in fakturs:
+            attachment = self.env["ir.attachment"].sudo().search([
+                ("res_model", "=", "account.move"), ("res_id", "=", faktur.move_id.id),
+                ("name", "=", f"Faktur Pajak {faktur.nomor_faktur}.pdf")], limit=1, order="id desc")
+            if attachment:
+                faktur.write({"pdf_state": "ready", "pdf_attachment_id": attachment.id,
+                              "pdf_ready_at": attachment.create_date})
+        return True
+
     def _schedule_pdf(self):
         """e-Faktur baru berhak PDF: tandai `pending` dan picu cron PDF segera (bukan mengambil PDF di sini, supaya
         penerima webhook dan sinkronisasi tetap cepat)."""
