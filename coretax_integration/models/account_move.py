@@ -316,6 +316,13 @@ class AccountMove(models.Model):
             raise UserError(_("Faktur ini belum punya e-Faktur."))
         return self.coretax_faktur_id.action_open_cancel_wizard()
 
+    def action_coretax_replace(self):
+        self.ensure_one()
+        faktur = self.sudo().coretax_faktur_id
+        if not faktur:
+            raise UserError(_("Faktur ini belum punya e-Faktur."))
+        return faktur.action_replace()
+
     def action_coretax_request_replacement(self):
         self.ensure_one()
         if not self.coretax_faktur_id:

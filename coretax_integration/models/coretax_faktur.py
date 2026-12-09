@@ -554,6 +554,15 @@ class CoretaxFaktur(models.Model):
                 "Penggantian e-Faktur dibuka. Reset faktur ke draft, perbaiki, lalu kirim lagi sebagai faktur pengganti."))
         return True
 
+    def action_replace(self):
+        """Ganti e-Faktur sekali klik: buka penggantian lalu kembalikan faktur Odoo ke draft agar bisa diperbaiki.
+        Tanpa try/except: galat di langkah mana pun membatalkan seluruh transaksi, jadi penggantian tidak
+        tertinggal terbuka dengan faktur yang tetap terposting."""
+        self.ensure_one()
+        self.action_request_replacement()
+        self.move_id.button_draft()
+        return self.action_view_invoice()
+
     def action_cancel_replacement(self):
         for rec in self:
             if not rec.replace_requested:
