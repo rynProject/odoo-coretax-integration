@@ -134,8 +134,9 @@ class TestItemWizard(CoretaxTestCommon):
         move = self._move()
         wiz = self._wizard(move)
         wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_goods.id})
-        with self.assertRaisesRegex(UserError, "kode"):
+        with self.assertRaises(UserError) as caught:  # assertRaises memutar balik savepoint; assertRaisesRegex tidak di Odoo 19
             wiz.action_save()
+        self.assertIn("kode", str(caught.exception))
         self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
 
     def test_wizard_blocked_when_efaktur_running(self):
