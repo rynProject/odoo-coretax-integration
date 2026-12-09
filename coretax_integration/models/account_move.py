@@ -133,11 +133,15 @@ class AccountMove(models.Model):
                 issues.append(("warning", _("Pelanggan %s belum dicocokkan dengan data di PajakMu - Odoo akan mencarinya "
                                             "otomatis lewat NPWP saat mengirim.", partner.display_name)))
         lines = self.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
-        no_code = lines.filtered(lambda l: not l.product_id.l10n_id_product_code)
+        no_code = lines.filtered(lambda l: not (l.coretax_product_code_id or l.product_id.l10n_id_product_code))
         if no_code:
             issues.append(("warning", _("%s baris tanpa Kode Barang/Jasa Coretax (produk: %s) - akan memakai kode "
                                         "umum 000000.", len(no_code),
                                         ", ".join(no_code.mapped("product_id.display_name")[:3]) or _("tanpa produk"))))
+        for line in lines:
+            mismatch = line._coretax_item_mismatch()
+            if mismatch:
+                issues.append(("error", mismatch))
         if hasattr(self, "_validate_tax_groups"):
             for message in self._validate_tax_groups() or []:
                 issues.append(("error", message))
@@ -173,9 +177,11 @@ class AccountMove(models.Model):
         for line, val in zip(lines, vals.get("lines", [])):
             unit = val.get("Unit") or line.product_uom_id.name or "UNIT"
             result.append({
-                "kodeObjek": (val.get("Code") or "000000")[:20],
+                "kodeObjek": (line.coretax_product_code_id.code or val.get("Code") or "000000")[:20],
                 # Opt bawaan Odoo: "A" barang, "B" jasa. Tanpa `jenis`, PajakMu menganggap semua baris BARANG.
-                "jenis": "JASA" if val.get("Opt") == "B" else "BARANG",
+                # Pilihan pengguna pada baris (jenis, kode) menggantikan nilai bawaan dari produk.
+                "jenis": ("JASA" if line.coretax_item_type == "service" else "BARANG") if line.coretax_item_type
+                         else ("JASA" if val.get("Opt") == "B" else "BARANG"),
                 "nama": (val.get("Name") or line.name or _("Barang/Jasa"))[:300],
                 "satuan": unit[:30],
                 "hargaSatuan": float(val["Price"]),
