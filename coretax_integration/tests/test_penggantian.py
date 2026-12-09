@@ -1,0 +1,101 @@
+from unittest.mock import patch
+
+from odoo.tests import tagged
+
+from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
+
+NEW_ID = "00000000-0000-4000-8000-0000000000b2"
+OLD_NUMBER = "0400260000000001"
+NEW_NUMBER = "0400260000000002"
+
+
+@tagged("post_install", "-at_install", "post_install_l10n")
+class TestPenggantian(CoretaxTestCommon):
+    """Tanda status penggantian e-Faktur: dibuka, diproses DJP, selesai, ditolak."""
+
+    def _approved_with_number(self):
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        _fake, patcher = self._patch({
+            ("POST", "/faktur"): (201, faktur_body()),
+            ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+        faktur.write({"state": "approved", "aksatax_id": FAKTUR_ID, "nomor_faktur": OLD_NUMBER})
+        return move, faktur
+
+    def _routes(self, status="SUBMITTED", extra=None):
+        return {
+            ("POST", "/faktur"): (201, faktur_body(id=NEW_ID)),
+            ("POST", f"/faktur/{NEW_ID}/kirim"): (202, {"id": NEW_ID, "status": status}),
+            ("GET", f"/faktur/{NEW_ID}"): (200, faktur_body("APPROVED", id=NEW_ID, nomorFaktur=NEW_NUMBER)),
+            **(extra or {}),
+        }
+
+    def _event(self, kind, status, seq):
+        return {"id": f"evt_{seq}", "sequence": seq, "type": kind,
+                "object": {"type": "faktur", "id": NEW_ID}, "data": {"id": NEW_ID, "status": status}}
+
+    def _replacement_sent(self):
+        """Faktur asli disetujui, penggantian dibuka, faktur diperbaiki dan pengganti sudah dikirim (submitted)."""
+        move, old = self._approved_with_number()
+        old.action_request_replacement()
+        move.button_draft()
+        move.action_post()
+        _fake, patcher = self._patch(self._routes())
+        with patcher:
+            new = move._coretax_create_faktur(mode="send", connection=self.connection)
+        return move, old, new
+
+    def test_state_open_after_request(self):
+        _move, old = self._approved_with_number()
+        self.assertFalse(old.replacement_state)
+        old.action_request_replacement()
+        self.assertEqual(old.replacement_state, "open")
+        old.action_cancel_replacement()
+        self.assertFalse(old.replacement_state)
+
+    def test_state_processing_then_done(self):
+        _move, old, new = self._replacement_sent()
+        self.assertEqual(new.state, "submitted")
+        self.assertEqual(new.replacement_state, "processing")
+        self.assertEqual(old.replacement_state, "open")
+        _fake, patcher = self._patch(self._routes())
+        with patcher:
+            self.connection._process_event(self._event("faktur.approved", "APPROVED", 200))
+        self.assertEqual(new.replacement_state, "done")
+        self.assertEqual(old.replacement_state, "done")
+        self.assertTrue(new.replacement_done_at)
+
+    def test_state_failed_then_processing_on_resend(self):
+        move, _old, new = self._replacement_sent()
+        _fake, patcher = self._patch(self._routes(extra={("GET", f"/faktur/{NEW_ID}"): (
+            200, faktur_body("REJECTED", id=NEW_ID, lastError="Ditolak"))}))
+        with patcher:
+            self.connection._process_event(self._event("faktur.rejected", "REJECTED", 201))
+        self.assertEqual(new.state, "rejected")
+        self.assertEqual(new.replacement_state, "failed")
+        _fake, patcher = self._patch(self._routes())
+        with patcher:
+            resent = move._coretax_create_faktur(mode="send", connection=self.connection)
+        self.assertNotEqual(resent, new)
+        self.assertEqual(resent.replacement_state, "processing")
+
+    def test_done_posts_chatter_and_notifies(self):
+        move, _old, new = self._replacement_sent()
+        _fake, patcher = self._patch(self._routes())
+        with patcher, patch.object(type(self.env["coretax.faktur"]), "_notify_responsible") as notify:
+            self.connection._process_event(self._event("faktur.approved", "APPROVED", 202))
+        notify.assert_called_once()
+        body = " ".join(move.message_ids.mapped("body"))
+        self.assertIn("Penggantian selesai", body)
+        self.assertIn(OLD_NUMBER, body)
+
+    def test_move_related_state(self):
+        move, _old, _new = self._replacement_sent()
+        self.assertEqual(move.coretax_replacement_state, "processing")
+        _fake, patcher = self._patch(self._routes())
+        with patcher:
+            self.connection._process_event(self._event("faktur.approved", "APPROVED", 203))
+        self.assertEqual(move.coretax_replacement_state, "done")

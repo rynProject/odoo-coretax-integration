@@ -61,6 +61,8 @@ PDF_MAX_ATTEMPTS = 12
 PDF_CRON_BATCH = 50
 # Galat sementara saat mengambil PDF: dicoba lagi. Galat lain (mis. NOT_FOUND) langsung gagal.
 PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED")
+REPLACEMENT_STATES = [("open", "Penggantian dibuka"), ("processing", "Penggantian diproses DJP"),
+                      ("done", "Penggantian selesai"), ("failed", "Penggantian ditolak")]
 PDF_STATE_LABELS = [("pending", "PDF disiapkan"), ("ready", "PDF siap diunduh"), ("failed", "PDF gagal disiapkan")]
 ATTENTION_STATES = ("rejected", "error")
 # Sudah sampai ke DJP: dari "menunggu persetujuan" ke sini berarti disetujui lalu dikirim PajakMu.
@@ -150,6 +152,10 @@ class CoretaxFaktur(models.Model):
     lapor_state = fields.Selection(LAPOR_STATES, string="Lapor SPT Masa PPN", readonly=True, copy=False,
                                    help="Status lapor dari PajakMu: apakah faktur ini sudah termasuk SPT Masa PPN "
                                         "yang terlapor di Coretax.")
+    replacement_state = fields.Selection(
+        REPLACEMENT_STATES, string="Penggantian", compute="_compute_replacement_state", store=True, index=True,
+        help="Tahap penggantian: dibuka, diproses DJP, selesai, atau ditolak. Kosong = tidak ada penggantian.")
+    replacement_done_at = fields.Datetime(string="Penggantian selesai pada", readonly=True, copy=False)
     pdf_state = fields.Selection(PDF_STATE_LABELS, string="PDF Faktur Pajak", readonly=True, copy=False, index=True,
                                  help="Odoo menyiapkan PDF resmi otomatis setelah e-Faktur disetujui DJP. "
                                       "Kosong = belum berlaku.")
@@ -167,6 +173,27 @@ class CoretaxFaktur(models.Model):
         for rec in self:
             base = rec.nomor_faktur or rec.move_id.name or _("e-Faktur")
             rec.name = base if rec.version <= 1 or rec.nomor_faktur else f"{base} (v{rec.version})"
+
+    @api.depends("state", "replace_requested", "replaces_id")
+    def _compute_replacement_state(self):
+        for rec in self:
+            if rec.replaces_id:
+                # e-Faktur pengganti: tahap proses di DJP
+                if rec.state in ("approved", "replaced"):
+                    value = "done"
+                elif rec.state in ATTENTION_STATES:
+                    value = "failed"
+                elif rec.state in ("draft", "validated", "pending_approval", "submitted", "processing"):
+                    value = "processing"
+                else:
+                    value = False
+            elif rec.state == "replaced":
+                value = "done"
+            elif rec.state == "approved" and rec.replace_requested:
+                value = "open"
+            else:
+                value = False
+            rec.replacement_state = value
 
     @api.depends("state", "last_error", "send_mode")
     def _compute_flags(self):
@@ -199,9 +226,11 @@ class CoretaxFaktur(models.Model):
                 old = rec.replaces_id
                 if old and old.state == "approved":
                     old.write({"state": "replaced", "replaced_by_id": rec.id, "replace_requested": False})
-                    rec.move_id.message_post(body=_("e-Faktur %(old)s diganti oleh %(new)s.",
-                                                    old=old.nomor_faktur or old.display_name,
-                                                    new=rec.nomor_faktur or rec.display_name))
+                    rec.write({"replacement_done_at": fields.Datetime.now()})
+                    message = _("Penggantian selesai: e-Faktur %(old)s diganti oleh %(new)s.",
+                                old=old.nomor_faktur or old.display_name, new=rec.nomor_faktur or rec.display_name)
+                    rec.move_id.message_post(body=message)
+                    rec._notify_responsible(message)
             for rec in cancel_rejected:
                 reason = re.sub(r"^Pembatalan ditolak:\s*", "", rec.last_error or "").strip().rstrip(".")
                 rec.move_id.message_post(body=_("Pembatalan e-Faktur tidak berhasil: %s. e-Faktur tetap berlaku.",
@@ -624,7 +653,7 @@ class CoretaxFaktur(models.Model):
         if not user or user == self.env.ref("base.user_root"):
             return
         try:
-            self.env["bus.bus"]._sendone(user.partner_id, "simple_notification", {
+            self.env["bus.bus"]._sendone(user, "simple_notification", {
                 "title": _("e-Faktur %s", self.display_name), "message": message, "type": kind, "sticky": False})
         except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
             _logger.warning("Notifikasi e-Faktur %s gagal dikirim", self.id, exc_info=True)
