@@ -89,6 +89,16 @@ class TestDokumenLain(DokumenLainCommon):
         self.assertEqual(self._errors(self._doc()), [])
         self.assertEqual(self._errors(self._masukan()), [])
 
+    def test_masa_given_tahun_still_computed_from_date(self):
+        doc = self.env["coretax.dokumen.lain"].create({
+            "sisi": "masukan", "detail_transaksi": "TD.00314", "nomor_dokumen": "PIB-M", "tanggal_dokumen": "2026-10-05",
+            "masa_pajak": 9, "npwp_lawan": "0" * 16, "nama_lawan": "X"})
+        self.assertEqual((doc.masa_pajak, doc.tahun_pajak), (9, 2026))
+        other = self.env["coretax.dokumen.lain"].create({
+            "sisi": "masukan", "detail_transaksi": "TD.00314", "nomor_dokumen": "PIB-T", "tanggal_dokumen": "2026-10-05",
+            "tahun_pajak": 2025, "npwp_lawan": "0" * 16, "nama_lawan": "X"})
+        self.assertEqual((other.masa_pajak, other.tahun_pajak), (10, 2025))
+
     def test_totals_follow_objects(self):
         doc = self._doc(objek_ids=[self._objek(), self._objek(harga_satuan=250000, jumlah=1, diskon=10000, tarif_ppn=12, ppn=28800)])
         self.assertEqual(doc.jumlah_dpp, 1240000)
