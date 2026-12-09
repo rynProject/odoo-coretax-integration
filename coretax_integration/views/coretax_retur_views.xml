@@ -16,6 +16,9 @@
                 <filter name="in_progress" string="Diproses" domain="[('state', 'in', ('draft', 'pending_approval', 'submitted', 'cancel_requested'))]"/>
                 <filter name="attention" string="Perlu tindakan" domain="[('state', 'in', ('error', 'rejected'))]"/>
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
+                <filter name="approved_month" string="Disetujui bulan ini"
+                        domain="[('state', '=', 'approved'), ('tanggal_retur', '&gt;=', context_today().strftime('%Y-%m-01')),
+                                 ('tanggal_retur', '&lt;', (context_today() + relativedelta(months=1)).strftime('%Y-%m-01'))]"/>
                 <group>
                     <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
                     <filter name="group_sisi" string="Sisi" context="{'group_by': 'sisi'}"/>

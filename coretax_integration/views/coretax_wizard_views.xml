@@ -389,14 +389,18 @@
         <field name="arch" type="xml">
             <form string="Pengkreditan dokumen lain">
                 <div class="alert alert-warning" role="status">
-                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Hanya dokumen lain masukan hasil
-                    tarikan DJP yang bisa dikreditkan; PajakMu menolak yang lain dengan penjelasannya.
+                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Keputusan yang sudah dikonfirmasi
+                    tidak bisa ditarik kembali dari Odoo. Hanya dokumen lain masukan hasil tarikan DJP yang bisa
+                    dikreditkan; PajakMu menolak yang lain dengan penjelasannya.
+                </div>
+                <div class="alert alert-danger" role="alert" invisible="status != 'INVALID'">
+                    Tidak valid bersifat final: dokumen ditandai tidak valid di DJP dan keputusannya tidak bisa dibatalkan.
                 </div>
                 <group>
                     <field name="dokumen_id" readonly="1" options="{'no_open': True}"/>
                     <field name="status"/>
                     <field name="masa_kredit" required="1"/>
-                    <field name="tahun_kredit"/>
+                    <field name="tahun_kredit" options="{'enable_formatting': false}"/>
                     <field name="alasan" invisible="status != 'UNCREDITED'" required="status == 'UNCREDITED'"
                            placeholder="Contoh: Bukan untuk kegiatan usaha"/>
                 </group>
@@ -419,7 +423,7 @@
                 </div>
                 <group>
                     <field name="masa"/>
-                    <field name="tahun"/>
+                    <field name="tahun" options="{'enable_formatting': false}"/>
                 </group>
                 <footer>
                     <button name="action_pull" type="object" string="Tarik" class="btn-primary"/>

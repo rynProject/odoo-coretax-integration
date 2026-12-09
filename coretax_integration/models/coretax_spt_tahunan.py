@@ -145,11 +145,14 @@ class CoretaxSptTahunan(models.Model):
                 "params": {"title": _("SPT Tahunan Badan"), "message": message, "type": kind, "sticky": sticky,
                            "next": {"type": "ir.actions.client", "tag": "soft_reload"}}}
 
-    def _call(self, method, *args):
-        """Panggil PajakMu; galatnya (mis. penolakan 409/422) ditampilkan apa adanya."""
+    def _call(self, method, *args, timeout_message=None):
+        """Panggil PajakMu; galatnya (mis. penolakan 409/422) ditampilkan apa adanya. `timeout_message` menggantikan teks
+        waktu habis untuk panggilan yang mungkin masih berjalan di PajakMu."""
         try:
             return getattr(self._client(), method)(*args)
         except AksaTaxError as exc:
+            if exc.code == "TIMEOUT" and timeout_message:
+                raise UserError(timeout_message) from exc
             raise UserError(self._friendly(exc)) from exc
 
     def action_refresh(self):

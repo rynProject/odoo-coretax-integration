@@ -6,6 +6,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
+from ..tools.counts import SyncCount
 
 _logger = logging.getLogger(__name__)
 
@@ -617,7 +618,9 @@ class CoretaxDokumenLain(models.Model):
                 count += 1
             if len(rows) < PULL_PAGE:
                 break
-        return count
+        else:
+            return SyncCount(count, truncated=True)  # halaman terakhir masih penuh: daftarnya mungkin lebih panjang
+        return SyncCount(count)
 
     def action_open_credit_wizard(self):
         self.ensure_one()

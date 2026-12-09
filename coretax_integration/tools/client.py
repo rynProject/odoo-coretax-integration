@@ -25,6 +25,8 @@ _logger = logging.getLogger(__name__)
 API_PREFIX = "/api/v1/public"
 TIMEOUT = 25
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# Impor isian SPT Tahunan mengirim satu panggilan ke PJAP per lembar; batas biasa terlalu pendek.
+IMPORT_TIMEOUT = 180
 # Dicoba ulang sekali bila PajakMu sibuk/batas laju (aman: POST ber-Idempotency-Key).
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
@@ -108,7 +110,7 @@ class AksaTaxClient:
 
     # ── inti ──────────────────────────────────────────────────────────
     def request(self, method, path, params=None, payload=None, idempotency_key=None, operation="", raw=False,
-                files=None, form=None):
+                files=None, form=None, timeout=None):
         """`files` {bidang: (nama, isi, tipe)} + `form` {bidang: teks} = unggahan multipart; riwayat hanya mencatat nama dan
         ukuran berkasnya, tidak pernah isinya."""
         if not self.base_url or not self.api_key:
@@ -130,7 +132,7 @@ class AksaTaxClient:
         started = time.monotonic()
         response = None
         try:
-            response = self._send(method, url, params, payload, headers, files, form)
+            response = self._send(method, url, params, payload, headers, files, form, timeout)
         except requests.Timeout as exc:
             error = AksaTaxError("PajakMu tidak menjawab tepat waktu. Periksa koneksi internet server lalu coba lagi.",
                                  code="TIMEOUT", technical=str(exc))
@@ -161,17 +163,17 @@ class AksaTaxClient:
         self._log(method, path, operation, response, started, payload=logged, body=body)
         return body if body is not None else {}
 
-    def _send(self, method, url, params, payload, headers, files=None, form=None):
+    def _send(self, method, url, params, payload, headers, files=None, form=None, timeout=None):
         data = form if files is not None else (json.dumps(payload) if payload is not None else None)
         extra = {"files": files} if files is not None else {}
-        response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout, **extra)
+        response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=timeout or self.timeout, **extra)
         if response.status_code in RETRY_STATUSES:
             try:
                 wait = min(float(response.headers.get("Retry-After") or 1), RETRY_MAX_WAIT)
             except ValueError:
                 wait = 1
             time.sleep(wait)
-            response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout, **extra)
+            response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=timeout or self.timeout, **extra)
         return response
 
     def _error_from_response(self, response, body, request_id):
@@ -343,7 +345,7 @@ class AksaTaxClient:
     def import_spt_tahunan(self, spt_id, filename, content, versi_spt, idempotency_key):
         return self.request("POST", f"/spt-tahunan/{spt_id}/impor", idempotency_key=idempotency_key,
                             files={"file": (filename, content, XLSX_MIME)}, form={"versiSpt": str(versi_spt)},
-                            operation="Impor isian SPT Tahunan")
+                            operation="Impor isian SPT Tahunan", timeout=IMPORT_TIMEOUT)
 
     def spt_tahunan_document(self, spt_id, kind):
         """PDF `spt` atau `bpe`."""
