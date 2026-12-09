@@ -34,4 +34,5 @@ rule_coretax_faktur_company,e-Faktur Coretax: perusahaan sendiri,coretax.faktur,
 rule_coretax_bupot_company,Bukti Potong Coretax: perusahaan sendiri,coretax.bupot,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_retur_company,Nota Retur Coretax: perusahaan sendiri,coretax.retur,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_dokumen_lain_company,Dokumen Lain Coretax: perusahaan sendiri,coretax.dokumen.lain,,crud,"[('company_id', 'in', company_ids)]"
+rule_coretax_dokumen_lain_objek_company,Objek Dokumen Lain Coretax: perusahaan sendiri,coretax.dokumen.lain.objek,,crud,"[('dokumen_id.company_id', 'in', company_ids)]"
 rule_coretax_log_company,Riwayat PajakMu: perusahaan sendiri,coretax.log,,crud,"[('company_id', 'in', company_ids + [False])]"

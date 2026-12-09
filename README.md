@@ -202,6 +202,12 @@ PDF terbaru dari PajakMu.
   `openpyxl` di server Odoo**; tanpanya wizard meminta berkas disimpan sebagai CSV.
 - Nomor yang sudah ada (sisi, masa, tahun sama, bukan ditolak/dibatalkan) dilewati. Satu berkas paling banyak 2000
   baris. Hasilnya draf; centang **Langsung kirim ke DJP** untuk mengirim tiap draf yang berhasil.
+- Semua draf dibuat dulu, baru dikirim: paling banyak 25 dokumen sekali jalan, berhenti bila PajakMu membatasi
+  permintaan atau setelah 3 kegagalan beruntun. Sisanya tetap draf; kirim dari daftar dengan memilih barisnya lalu
+  **Kirim ke DJP**. Baris tanpa Tanggal Dokumen, dengan Kode Dokumen yang tidak dikenal, atau baris contoh templat yang
+  belum diubah ditolak. Nomor yang berulang tanpa kolom barang/jasa dilaporkan sebagai kembar, bukan digabung.
+- Bila jawaban pembuatan draf hilang (mis. koneksi putus) dan PajakMu sudah menyimpannya, kirim ulang memakai draf itu
+  (dikenali dari nomor dan referensi yang sama) alih-alih gagal "nomor sudah dipakai".
 
 ## Batasan saat ini (dari sisi PajakMu Public API)
 
@@ -244,6 +250,11 @@ Versi 20.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 20.0.1.10.0 juga memuat perbaikan impor Dokumen Lain dari tinjauan akhir: kirim massal berbatas (lihat
+**Impor Dokumen Lain**), Tanggal dan Kode Dokumen divalidasi per baris, nomor kembar tidak lagi digabung diam-diam,
+baris contoh templat ditolak, draf yatim di PajakMu diadopsi saat kirim ulang, dan objek Dokumen Lain mengikuti aturan
+perusahaan. Tombol **Kirim ke DJP** tersedia di daftar Dokumen Lain.
 
 Versi 20.0.1.10.0: Ringkasan memuat bagian **Fitur lain** (Dokumen Lain, Nota Retur, Bukti Potong, Lawan Transaksi) dengan jumlah per status dan jalan pintas ke daftar tersaring; Nota Retur dan Bukti Potong mendapat saringan pencarian baru (**Belum dikirim**, **Diproses**, **Ditolak DJP**). Tidak ada migrasi data dan tidak butuh PajakMu yang lebih baru.
 
