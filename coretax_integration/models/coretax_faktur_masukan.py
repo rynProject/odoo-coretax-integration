@@ -5,6 +5,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
+from ..tools.counts import SyncCount
 
 _logger = logging.getLogger(__name__)
 
@@ -141,4 +142,6 @@ class CoretaxFakturMasukan(models.Model):
             seen += len(result.get("data") or [])
             if len(result.get("data") or []) < PAGE_SIZE:
                 break
-        return seen
+        else:
+            return SyncCount(seen, truncated=True)  # halaman terakhir masih penuh: daftarnya mungkin lebih panjang
+        return SyncCount(seen)

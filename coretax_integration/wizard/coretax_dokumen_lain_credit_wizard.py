@@ -81,6 +81,10 @@ class CoretaxDokumenLainPullWizard(models.TransientModel):
         count = self.env["coretax.dokumen.lain"]._pull_masukan(
             connection, int(self.masa) if self.masa else None, self.tahun or None)
         action = self.env["ir.actions.act_window"]._for_xml_id("coretax_integration.action_coretax_dokumen_lain")
+        message = _("%s dokumen lain masukan dibaca dari PajakMu.", count)
+        if count.truncated:
+            message += " " + _("Daftarnya lebih panjang dari batas baca, jadi baru sebagian yang tampil. "
+                               "Tarik per masa (isi masanya) untuk melihat sisanya.")
         return {"type": "ir.actions.client", "tag": "display_notification",
-                "params": {"title": _("Dokumen Lain"), "type": "success", "next": action,
-                           "message": _("%s dokumen lain masukan dibaca dari PajakMu.", count)}}
+                "params": {"title": _("Dokumen Lain"), "type": "warning" if count.truncated else "success",
+                           "sticky": bool(count.truncated), "next": action, "message": message}}

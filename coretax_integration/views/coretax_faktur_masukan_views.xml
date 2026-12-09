@@ -16,7 +16,7 @@
                 <field name="nomor_faktur"/>
                 <field name="nama_penjual"/>
                 <field name="masa_pajak"/>
-                <field name="tahun_pajak" string="Tahun"/>
+                <field name="tahun_pajak" string="Tahun" options="{'enable_formatting': false}"/>
                 <field name="nilai_dpp" sum="Total DPP"/>
                 <field name="nilai_ppn" sum="Total PPN"/>
                 <field name="state" widget="badge" decoration-success="state == 'dikreditkan'"
@@ -52,7 +52,7 @@
                             <field name="kd_jenis_transaksi"/>
                             <field name="fg_pengganti"/>
                             <field name="masa_pajak"/>
-                            <field name="tahun_pajak"/>
+                            <field name="tahun_pajak" options="{'enable_formatting': false}"/>
                             <field name="sumber"/>
                         </group>
                         <group string="Penjual">
@@ -68,7 +68,7 @@
                         <group string="Pengkreditan">
                             <field name="is_creditable"/>
                             <field name="masa_kredit"/>
-                            <field name="tahun_kredit"/>
+                            <field name="tahun_kredit" options="{'enable_formatting': false}"/>
                             <field name="proses_status"/>
                             <field name="synced_at"/>
                         </group>
@@ -125,7 +125,7 @@
                 </div>
                 <group>
                     <field name="masa"/>
-                    <field name="tahun"/>
+                    <field name="tahun" options="{'enable_formatting': false}"/>
                 </group>
                 <footer>
                     <button name="action_sync" type="object" string="Segarkan" class="btn-primary"/>
@@ -141,8 +141,12 @@
         <field name="arch" type="xml">
             <form string="Keputusan pengkreditan">
                 <div class="alert alert-warning" role="status">
-                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Faktur yang sudah batal atau
-                    tidak valid dilewati.
+                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Keputusan yang sudah dikonfirmasi
+                    tidak bisa ditarik kembali dari Odoo. Faktur yang sudah batal atau tidak valid dilewati.
+                </div>
+                <div class="alert alert-danger" role="alert" invisible="mode != 'invalid'">
+                    Tidak valid bersifat final: faktur ditandai tidak valid di DJP dan keputusannya tidak bisa dibatalkan.
+                    Periksa lagi faktur yang dipilih sebelum melanjutkan.
                 </div>
                 <group>
                     <field name="mode" invisible="1"/>
@@ -151,7 +155,7 @@
                 </group>
                 <group invisible="mode != 'kredit'">
                     <field name="masa_kredit" required="mode == 'kredit'"/>
-                    <field name="tahun_kredit"/>
+                    <field name="tahun_kredit" options="{'enable_formatting': false}"/>
                 </group>
                 <group invisible="mode != 'tidak'">
                     <field name="alasan" required="mode == 'tidak'" placeholder="Contoh: Bukan untuk kegiatan usaha"/>

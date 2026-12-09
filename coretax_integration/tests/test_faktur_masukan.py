@@ -71,6 +71,38 @@ class TestFakturMasukan(CoretaxTestCommon):
             fake, count = self._sync({LIST: answer})
         self.assertEqual((count, len(fake.calls)), (3, 3))
 
+    def test_sync_tells_when_the_page_cap_cut_the_list(self):
+        def answer(params, _body):
+            return page([fm_body(f"{params['page']:08d}-0000-4000-8000-000000000000")], params["page"], 1)
+        with patch(f"{MODEL}.PAGE_SIZE", 1), patch(f"{MODEL}.MAX_PAGES", 3):
+            _fake, cut = self._sync({LIST: answer})
+        self.assertEqual((cut, cut.truncated), (3, True))
+        _fake, whole = self._sync({LIST: page([fm_body(FM1)])}, masa=10, tahun=2026)
+        self.assertEqual((whole, whole.truncated), (1, False))
+
+    def test_sync_wizard_warns_when_the_list_was_cut(self):
+        def answer(params, _body):
+            return page([fm_body(f"{params['page']:08d}-0000-4000-8000-000000000000")], params["page"], 1)
+        wizard = self.env["coretax.faktur.masukan.sync.wizard"].create({"tahun": 0})
+        fake, patcher = self._patch({LIST: answer})
+        with patcher, patch(f"{MODEL}.PAGE_SIZE", 1), patch(f"{MODEL}.MAX_PAGES", 2):
+            result = wizard.action_sync()
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("warning", True))
+        self.assertIn("2", result["params"]["message"])
+        self.assertIn("per masa", result["params"]["message"])
+
+    def test_sync_wizard_is_plain_success_when_whole(self):
+        wizard = self.env["coretax.faktur.masukan.sync.wizard"].create({"masa": "10", "tahun": 2026})
+        _fake, patcher = self._patch({LIST: page([fm_body(FM1)])})
+        with patcher:
+            result = wizard.action_sync()
+        self.assertEqual((result["params"]["type"], result["params"].get("sticky", False)), ("success", False))
+
+    def test_decision_wizard_warns_that_decisions_cannot_be_withdrawn(self):
+        arch = self.env["coretax.faktur.masukan.decision.wizard"].get_view(view_type="form")["arch"].lower()
+        self.assertIn("tidak bisa ditarik kembali", arch)
+        self.assertIn("tidak valid bersifat final", arch)
+
     def test_sync_keeps_rows_missing_from_pajakmu(self):
         self._sync({LIST: page([fm_body(FM1), fm_body(FM2)])}, masa=10, tahun=2026)
         self._sync({LIST: page([fm_body(FM1)])}, masa=10, tahun=2026)

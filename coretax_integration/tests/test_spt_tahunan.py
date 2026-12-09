@@ -207,6 +207,49 @@ class TestSptTahunan(CoretaxTestCommon):
         self.assertIn("Kolom Nilai harus angka", result["params"]["message"])
         self.assertIn("3 sel", result["params"]["message"])
 
+    def test_import_lists_the_sheets_that_were_not_sent(self):
+        spt = self._spt(stage="DRAF")
+        answer = (200, {"kiriman": 1, "versiSpt": 4, "ringkasan": ["induk 5 kunci", "L1A: dilewati, sektor usaha belum dipilih",
+                                                                    "L2: 3 sel tidak terbaca, dilewati"],
+                        "gagal": None, "tidakTerbaca": [{"lembar": "L2", "sel": 3}]})
+        _fake, result = self._import(spt, answer=answer)
+        message = result["params"]["message"]
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("warning", True))
+        self.assertIn("induk 5 kunci", message)
+        self.assertIn("L1A: dilewati, sektor usaha belum dipilih", message)
+        self.assertEqual(message.count("3 sel"), 1)  # sel tidak terbaca dihitung sekali
+
+    def test_import_that_sent_nothing_is_not_a_success(self):
+        spt = self._spt(stage="DRAF")
+        answer = (200, {"kiriman": 0, "versiSpt": 3, "ringkasan": [], "gagal": None, "tidakTerbaca": []})
+        _fake, result = self._import(spt, answer=answer)
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("warning", True))
+        self.assertIn("Tidak ada lembar", result["params"]["message"])
+
+    def test_failed_import_warns_that_reimporting_doubles_table_rows(self):
+        spt = self._spt(stage="DRAF")
+        answer = (200, {"kiriman": 1, "versiSpt": 4, "ringkasan": ["induk 5 kunci"],
+                        "gagal": {"lembar": "L4A", "pesan": "Kolom Nilai harus angka"}, "tidakTerbaca": []})
+        _fake, result = self._import(spt, answer=answer)
+        self.assertIn("dua kali", result["params"]["message"])
+
+    def test_import_waits_longer_than_a_normal_call(self):
+        spt = self._spt(stage="DRAF")
+        fake, _result = self._import(spt)
+        self.assertEqual(fake.calls[0]["timeout"], 180)
+
+    def test_import_timeout_says_it_may_still_be_running(self):
+        import base64
+        from unittest.mock import patch
+
+        import requests
+        spt = self._spt(stage="DRAF")
+        wizard = self.env["coretax.spt.tahunan.import.wizard"].create({
+            "spt_id": spt.id, "file": base64.b64encode(XLSX).decode(), "filename": "isian.xlsx"})
+        with patch("requests.Session.request", side_effect=requests.Timeout("lambat")), \
+                self.assertRaisesRegex(UserError, "mungkin masih berjalan"):
+            wizard.action_import()
+
     def test_import_rejects_bad_files_before_any_call(self):
         spt = self._spt(stage="DRAF")
         for content, filename, pattern in ((b"", "isian.xlsx", "Pilih berkas"), (b"%PDF-1.4", "isian.pdf", "xlsx"),
@@ -289,3 +332,32 @@ class TestSptTahunan(CoretaxTestCommon):
             "name": "tahunan", "login": "tahunan_user", "company_id": mine.company_id.id, "company_ids": [(6, 0, mine.company_id.ids)],
             "group_ids": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
         self.assertEqual(self.Spt.with_user(user).search([]), mine)
+
+
+@tagged("post_install", "-at_install")
+class TestYearDisplay(CoretaxTestCommon):
+    """Tahun dan versi tampil polos ("2026"), bukan dengan pemisah ribuan ("2.026")."""
+
+    FIELDS = {"tahun", "tahun_pajak", "tahun_kredit", "tahun_mulai", "versi_spt"}
+    MODELS = ("coretax.spt", "coretax.spt.tahunan", "coretax.faktur.masukan", "coretax.dokumen.lain",
+              "coretax.spt.sync.wizard", "coretax.spt.tahunan.create.wizard", "coretax.spt.tahunan.sync.wizard",
+              "coretax.faktur.masukan.sync.wizard", "coretax.faktur.masukan.decision.wizard",
+              "coretax.dokumen.lain.credit.wizard", "coretax.dokumen.lain.pull.wizard")
+
+    def test_year_fields_have_no_thousands_separator(self):
+        from lxml import etree
+        checked, bad = 0, []
+        for model in self.MODELS:
+            for view_type in ("form", "list"):
+                try:
+                    arch = self.env[model].get_view(view_type=view_type)["arch"]
+                except ValueError:
+                    continue
+                for node in etree.fromstring(arch).xpath("//field"):
+                    if node.get("name") not in self.FIELDS or node.get("invisible") == "True":
+                        continue
+                    checked += 1
+                    if "'enable_formatting': False" not in (node.get("options") or "").replace('"', "'").replace("false", "False"):
+                        bad.append(f"{model}/{view_type}: {node.get('name')}")
+        self.assertGreater(checked, 10)
+        self.assertEqual(bad, [])
