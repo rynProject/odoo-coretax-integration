@@ -300,6 +300,25 @@
             </form>
         </field>
     </record>
+    <record id="view_coretax_dokumen_lain_cancel_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.cancel.wizard.form</field>
+        <field name="model">coretax.dokumen.lain.cancel.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Batalkan dokumen lain">
+                <div class="alert alert-warning" role="status">
+                    Pembatalan diajukan ke DJP dan tidak bisa ditarik kembali. Tulis alasan yang jelas (minimal 5 karakter).
+                </div>
+                <group>
+                    <field name="dokumen_id" readonly="1" options="{'no_open': True}"/>
+                    <field name="alasan" placeholder="Contoh: Salah nomor dokumen"/>
+                </group>
+                <footer>
+                    <button name="action_confirm" type="object" string="Ajukan pembatalan" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
     <record id="view_coretax_retur_cancel_wizard_form" model="ir.ui.view">
         <field name="name">coretax.retur.cancel.wizard.form</field>
         <field name="model">coretax.retur.cancel.wizard</field>
