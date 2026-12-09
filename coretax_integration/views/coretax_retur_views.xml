@@ -12,6 +12,8 @@
                 <filter name="keluaran" string="Keluaran" domain="[('sisi', '=', 'keluaran')]"/>
                 <filter name="masukan" string="Masukan" domain="[('sisi', '=', 'masukan')]"/>
                 <separator/>
+                <filter name="todo" string="Belum dikirim" domain="[('state', '=', 'new')]"/>
+                <filter name="in_progress" string="Diproses" domain="[('state', 'in', ('draft', 'pending_approval', 'submitted', 'cancel_requested'))]"/>
                 <filter name="attention" string="Perlu tindakan" domain="[('state', 'in', ('error', 'rejected'))]"/>
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
                 <group>
