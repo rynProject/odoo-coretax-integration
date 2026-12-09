@@ -23,8 +23,11 @@
     <menuitem id="menu_coretax_retur" name="Nota Retur" parent="menu_coretax_efaktur" sequence="4"
               action="action_coretax_retur"/>
 
-    <menuitem id="menu_coretax_dokumen_lain" name="Dokumen Lain" parent="menu_coretax_root" sequence="15"
-              action="action_coretax_dokumen_lain"/>
+    <menuitem id="menu_coretax_dokumen_lain" name="Dokumen Lain" parent="menu_coretax_root" sequence="15"/>
+    <menuitem id="menu_coretax_dokumen_lain_list" name="Semua Dokumen Lain" parent="menu_coretax_dokumen_lain"
+              sequence="1" action="action_coretax_dokumen_lain"/>
+    <menuitem id="menu_coretax_dokumen_lain_import" name="Impor" parent="menu_coretax_dokumen_lain" sequence="2"
+              action="action_coretax_dokumen_lain_import"/>
 
     <menuitem id="menu_coretax_bupot" name="Bukti Potong" parent="menu_coretax_root" sequence="20"
               action="action_coretax_bupot"/>

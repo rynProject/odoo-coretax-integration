@@ -307,6 +307,63 @@
             </form>
         </field>
     </record>
+    <record id="view_coretax_dokumen_lain_import_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.import.wizard.form</field>
+        <field name="model">coretax.dokumen.lain.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Impor Dokumen Lain">
+                <field name="step" invisible="1"/>
+                <div invisible="step != 'upload'">
+                    <div class="alert alert-info" role="status">
+                        Unggah berkas CSV atau XLSX berkepala kolom sama dengan templat. Setiap nomor dokumen menjadi satu draf;
+                        baris dengan nomor sama (atau tanpa nomor) menjadi barang/jasa tambahan. Nomor yang sudah ada dilewati.
+                    </div>
+                    <group>
+                        <field name="file" filename="filename" required="step == 'upload'"/>
+                        <field name="filename" invisible="1"/>
+                        <field name="send_after"/>
+                    </group>
+                    <group string="Templat">
+                        <field name="sisi" string="Sisi templat CSV"/>
+                        <div colspan="2">
+                            <button name="action_download_template" type="object" string="Unduh templat XLSX" icon="fa-download"
+                                    class="btn-secondary me-2"/>
+                            <button name="action_download_template_csv" type="object" string="Unduh templat CSV" icon="fa-download"
+                                    class="btn-secondary"/>
+                        </div>
+                    </group>
+                </div>
+                <div invisible="step != 'result'">
+                    <div class="alert alert-success" role="status"><field name="summary" readonly="1"/></div>
+                    <field name="line_ids" readonly="1">
+                        <list decoration-danger="level == 'error'" decoration-warning="level == 'warning'"
+                              decoration-muted="level == 'skipped'" decoration-success="level == 'ok'">
+                            <field name="row"/>
+                            <field name="sheet" optional="hide"/>
+                            <field name="nomor_dokumen"/>
+                            <field name="level" widget="badge" decoration-success="level == 'ok'"
+                                   decoration-warning="level == 'warning'" decoration-danger="level == 'error'"/>
+                            <field name="message"/>
+                            <field name="dokumen_id" optional="hide"/>
+                        </list>
+                    </field>
+                </div>
+                <footer>
+                    <button name="action_import" type="object" string="Impor" class="btn-primary" invisible="step != 'upload'"/>
+                    <button name="action_open_documents" type="object" string="Lihat dokumen" class="btn-primary"
+                            invisible="step != 'result'"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_coretax_dokumen_lain_import" model="ir.actions.act_window">
+        <field name="name">Impor Dokumen Lain</field>
+        <field name="res_model">coretax.dokumen.lain.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
     <record id="view_coretax_dokumen_lain_cancel_wizard_form" model="ir.ui.view">
         <field name="name">coretax.dokumen.lain.cancel.wizard.form</field>
         <field name="model">coretax.dokumen.lain.cancel.wizard</field>
