@@ -341,6 +341,9 @@ class AksaTaxClient:
                             idempotency_key=f"odoo-segarkan-dl-{dokumen_id}-{uuid.uuid4().hex}",
                             operation="Periksa status dokumen lain ke DJP")
 
+    def dokumen_lain_pdf(self, dokumen_id):
+        return self.request("GET", f"/dokumen-lain/{dokumen_id}/pdf", operation="Unduh PDF dokumen lain", raw=True)
+
     def cancel_dokumen_lain(self, dokumen_id, alasan, idempotency_key):
         return self.request("POST", f"/dokumen-lain/{dokumen_id}/batal", payload={"alasan": alasan},
                             idempotency_key=idempotency_key, operation="Batalkan dokumen lain")
