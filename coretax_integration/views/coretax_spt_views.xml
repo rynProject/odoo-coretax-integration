@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_coretax_spt_list" model="ir.ui.view">
+        <field name="name">coretax.spt.list</field>
+        <field name="model">coretax.spt</field>
+        <field name="arch" type="xml">
+            <list string="SPT Masa" create="0" edit="0" delete="0" decoration-success="stage == 'REPORTED'"
+                  decoration-danger="stage == 'FAILED'" decoration-muted="stage == 'BELUM'">
+                <field name="name"/>
+                <field name="stage" widget="badge" decoration-success="stage == 'REPORTED'"
+                       decoration-danger="stage == 'FAILED'" decoration-info="stage in ('SUBMITTED', 'SIGNED')"
+                       decoration-warning="stage in ('DRAFT', 'POSTED')"/>
+                <field name="pembetulan"/>
+                <field name="nominal"/>
+                <field name="jumlah_dokumen"/>
+                <field name="bpe_nomor"/>
+                <field name="reported_at" optional="show"/>
+                <field name="pesan" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_form" model="ir.ui.view">
+        <field name="name">coretax.spt.form</field>
+        <field name="model">coretax.spt</field>
+        <field name="arch" type="xml">
+            <form string="SPT Masa" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_create" type="object" string="Buat konsep" class="btn-primary"
+                            invisible="aksatax_id"/>
+                    <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
+                    <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download"
+                            invisible="stage not in ('POSTED', 'SIGNED', 'SUBMITTED', 'REPORTED')"/>
+                    <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download"
+                            invisible="stage != 'REPORTED'"/>
+                    <field name="stage" widget="statusbar" statusbar_visible="BELUM,DRAFT,POSTED,SUBMITTED,REPORTED"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <div class="alert alert-info" role="status">
+                        Mengirim SPT ke DJP dilakukan di PajakMu (butuh passphrase penandatangan). Setelah dikirim,
+                        status dan BPE-nya muncul di sini.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="jenis"/>
+                            <field name="masa"/>
+                            <field name="tahun"/>
+                            <field name="pembetulan"/>
+                        </group>
+                        <group>
+                            <field name="nominal"/>
+                            <field name="jumlah_dokumen"/>
+                            <field name="bpe_nomor"/>
+                            <field name="reported_at"/>
+                            <field name="aksatax_id"/>
+                            <field name="last_sync"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                    </group>
+                    <field name="pesan" invisible="not pesan" readonly="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_search" model="ir.ui.view">
+        <field name="name">coretax.spt.search</field>
+        <field name="model">coretax.spt</field>
+        <field name="arch" type="xml">
+            <search string="Cari SPT Masa">
+                <field name="name"/>
+                <filter name="ppn" string="PPN" domain="[('jenis', '=', 'ppn')]"/>
+                <filter name="pph21" string="PPh 21/26" domain="[('jenis', '=', 'pph21')]"/>
+                <filter name="unifikasi" string="PPh Unifikasi" domain="[('jenis', '=', 'unifikasi')]"/>
+                <separator/>
+                <filter name="todo" string="Belum dibuat" domain="[('stage', '=', 'BELUM')]"/>
+                <filter name="in_progress" string="Konsep / diproses"
+                        domain="[('stage', 'in', ('DRAFT', 'POSTED', 'SIGNED', 'SUBMITTED'))]"/>
+                <filter name="reported" string="Dilaporkan" domain="[('stage', '=', 'REPORTED')]"/>
+                <filter name="open" string="Belum dilaporkan" domain="[('stage', '!=', 'REPORTED')]"/>
+                <filter name="failed" string="Gagal" domain="[('stage', '=', 'FAILED')]"/>
+                <group>
+                    <filter name="group_stage" string="Tahap" context="{'group_by': 'stage'}"/>
+                    <filter name="group_jenis" string="Jenis" context="{'group_by': 'jenis'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_coretax_spt" model="ir.actions.act_window">
+        <field name="name">SPT Masa</field>
+        <field name="res_model">coretax.spt</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_coretax_spt_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada SPT Masa</p>
+            <p>Pilih <b>Baca dari PajakMu</b> dan tentukan masanya untuk melihat status SPT PPN, PPh 21/26, dan Unifikasi.</p>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_sync_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.sync.wizard.form</field>
+        <field name="model">coretax.spt.sync.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Baca SPT Masa">
+                <div class="alert alert-info" role="status">
+                    Membaca status SPT Masa PPN, PPh 21/26, dan PPh Unifikasi masa ini dari PajakMu. Bawaannya masa
+                    sebelumnya, yang biasanya sedang dilaporkan.
+                </div>
+                <group>
+                    <field name="masa"/>
+                    <field name="tahun"/>
+                </group>
+                <footer>
+                    <button name="action_sync" type="object" string="Baca" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_spt_sync" model="ir.actions.act_window">
+        <field name="name">Baca SPT Masa</field>
+        <field name="res_model">coretax.spt.sync.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>
