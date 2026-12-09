@@ -69,6 +69,7 @@ Data baris e-Faktur memakai penyusun data bawaan Odoo
         "views/coretax_bupot_views.xml",
         "views/coretax_retur_views.xml",
         "views/coretax_dokumen_lain_views.xml",
+        "views/coretax_faktur_masukan_views.xml",
         "views/coretax_log_views.xml",
         "views/coretax_wizard_views.xml",
         "views/account_move_views.xml",
