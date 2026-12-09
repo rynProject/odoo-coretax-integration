@@ -59,7 +59,7 @@ class CoretaxSpt(models.Model):
     remote_updated_at = fields.Datetime(string="Diperbarui di PajakMu")
     last_sync = fields.Datetime(string="Terakhir dibaca")
 
-    _period_uniq = models.Constraint("unique(company_id, jenis, masa, tahun)", "SPT ini sudah ada untuk masa tersebut.")
+    _sql_constraints = [("period_uniq", "unique(company_id, jenis, masa, tahun)", "SPT ini sudah ada untuk masa tersebut.")]
 
     @api.depends("jenis", "masa", "tahun")
     def _compute_name(self):
