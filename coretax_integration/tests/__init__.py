@@ -13,3 +13,4 @@ from . import test_relink_nomor
 from . import test_pdf_siap
 from . import test_penggantian
 from . import test_percepatan
+from . import test_barang_jasa

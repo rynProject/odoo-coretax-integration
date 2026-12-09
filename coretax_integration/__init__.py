@@ -30,4 +30,6 @@ def _coretax_load_pph(env):
 
 
 def _coretax_post_init(cr, registry):
-    _coretax_load_pph(api.Environment(cr, SUPERUSER_ID, {}))
+    env = api.Environment(cr, SUPERUSER_ID, {})
+    env["l10n_id_efaktur_coretax.product.code"]._coretax_fill_kind()
+    _coretax_load_pph(env)
