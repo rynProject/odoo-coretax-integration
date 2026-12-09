@@ -4,7 +4,7 @@
         <field name="name">coretax.spt.list</field>
         <field name="model">coretax.spt</field>
         <field name="arch" type="xml">
-            <list string="SPT Masa" create="0" edit="0" delete="0" decoration-success="stage == 'REPORTED'"
+            <tree string="SPT Masa" create="0" edit="0" delete="0" decoration-success="stage == 'REPORTED'"
                   decoration-danger="stage == 'FAILED'" decoration-muted="stage == 'BELUM'">
                 <field name="name"/>
                 <field name="stage" widget="badge" decoration-success="stage == 'REPORTED'"
@@ -17,7 +17,7 @@
                 <field name="reported_at" optional="show"/>
                 <field name="pesan" optional="show"/>
                 <field name="currency_id" column_invisible="1"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -92,7 +92,7 @@
     <record id="action_coretax_spt" model="ir.actions.act_window">
         <field name="name">SPT Masa</field>
         <field name="res_model">coretax.spt</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_coretax_spt_search"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada SPT Masa</p>

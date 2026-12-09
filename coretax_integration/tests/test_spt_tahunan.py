@@ -348,7 +348,7 @@ class TestYearDisplay(CoretaxTestCommon):
         from lxml import etree
         checked, bad = 0, []
         for model in self.MODELS:
-            for view_type in ("form", "list"):
+            for view_type in ("form", "tree"):
                 try:
                     arch = self.env[model].get_view(view_type=view_type)["arch"]
                 except ValueError:

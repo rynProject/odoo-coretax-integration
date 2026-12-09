@@ -32,7 +32,7 @@
         <field name="name">coretax.dokumen.lain.list</field>
         <field name="model">coretax.dokumen.lain</field>
         <field name="arch" type="xml">
-            <list string="Dokumen Lain" decoration-danger="state == 'rejected' or last_error"
+            <tree string="Dokumen Lain" decoration-danger="state == 'rejected' or last_error"
                   decoration-success="state == 'approved'" decoration-muted="state == 'cancelled'">
                 <header>
                     <button name="action_send_selected" type="object" string="Kirim ke DJP"
@@ -50,7 +50,7 @@
                        decoration-warning="state == 'draft'"/>
                 <field name="last_error" optional="hide" string="Keterangan"/>
                 <field name="currency_id" column_invisible="1"/>
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -73,6 +73,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
                 </header>
                 <sheet>
+                    <field name="company_id" invisible="1"/>
                     <div class="alert alert-danger" role="alert" invisible="not last_error">
                         <field name="last_error" readonly="1"/>
                     </div>
@@ -112,7 +113,7 @@
                         <page string="Barang/jasa" name="objek"
                               invisible="sisi != 'keluaran' or detail_transaksi not in ('TD.00312', 'TD.00313')">
                             <field name="objek_ids" readonly="state != 'draft'">
-                                <list editable="bottom">
+                                <tree editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="brg_jasa"/>
                                     <field name="kd_brg_jasa_id"/>
@@ -126,7 +127,7 @@
                                     <field name="tarif_ppnbm" optional="hide"/>
                                     <field name="ppnbm" optional="hide"/>
                                     <field name="dpp" sum="Total DPP"/>
-                                </list>
+                                </tree>
                             </field>
                         </page>
                         <page string="PajakMu" name="pajakmu" invisible="not aksatax_id">
@@ -151,7 +152,7 @@
     <record id="action_coretax_dokumen_lain" model="ir.actions.act_window">
         <field name="name">Dokumen Lain</field>
         <field name="res_model">coretax.dokumen.lain</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_coretax_dokumen_lain_search"/>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada dokumen lain</p>
