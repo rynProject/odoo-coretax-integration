@@ -71,6 +71,11 @@
                 </button>
             </xpath>
             <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='tax_ids']" position="after">
+                <field name="coretax_item_type" string="Jenis (Coretax)" optional="show"
+                       column_invisible="parent.move_type != 'out_invoice'"/>
+                <field name="coretax_product_code_id" string="Kode barang/jasa (Coretax)" optional="show"
+                       domain="[('coretax_kind', '=', coretax_item_type)] if coretax_item_type else []"
+                       options="{'no_create': True}" column_invisible="parent.move_type != 'out_invoice'"/>
                 <field name="coretax_tax_object_id" string="Kode objek" optional="show" options="{'no_create': True}"
                        column_invisible="parent.move_type not in ('in_invoice', 'in_receipt', 'in_refund')"/>
             </xpath>

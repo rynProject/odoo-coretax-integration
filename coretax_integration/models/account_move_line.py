@@ -12,11 +12,22 @@ class AccountMoveLine(models.Model):
         help="Kode objek pajak PPh baris ini. Terisi otomatis dari pajak PPh pada baris; "
              "dapat diganti bila kode objek berbeda.")
 
+    coretax_item_type = fields.Selection(
+        [("goods", "Barang"), ("service", "Jasa")], string="Jenis (Coretax)",
+        compute="_compute_coretax_item", store=True, readonly=False, copy=True,
+        help="Jenis baris di e-Faktur. Terisi dari produk; dapat diganti. Kosong = ikut produk.")
+    coretax_product_code_id = fields.Many2one(
+        "l10n_id_efaktur_coretax.product.code", string="Kode barang/jasa (Coretax)",
+        compute="_compute_coretax_item", store=True, readonly=False, copy=True, index="btree_not_null",
+        help="Kode barang/jasa baris di e-Faktur. Terisi dari produk; dapat diganti. Kosong = ikut produk.")
+
     def _auto_init(self):
         # kolom dibuat langsung (kosong) agar upgrade tidak menghitung ulang seluruh journal item;
-        # pajak PPh belum ada sebelum versi ini, jadi baris lama memang kosong.
-        if not column_exists(self.env.cr, "account_move_line", "coretax_tax_object_id"):
-            create_column(self.env.cr, "account_move_line", "coretax_tax_object_id", "int4")
+        # baris lama memang kosong dan memakai produknya.
+        for name, kind in (("coretax_tax_object_id", "int4"), ("coretax_item_type", "varchar"),
+                           ("coretax_product_code_id", "int4")):
+            if not column_exists(self.env.cr, "account_move_line", name):
+                create_column(self.env.cr, "account_move_line", name, kind)
         return super()._auto_init()
 
     def copy_data(self, default=None):
@@ -24,9 +35,33 @@ class AccountMoveLine(models.Model):
         # agar compute mengisinya dari pajak.
         vals_list = super().copy_data(default)
         for vals in vals_list:
-            if "coretax_tax_object_id" in vals and not vals["coretax_tax_object_id"]:
-                del vals["coretax_tax_object_id"]
+            for name in ("coretax_tax_object_id", "coretax_item_type", "coretax_product_code_id"):
+                if name in vals and not vals[name]:
+                    del vals[name]
         return vals_list
+
+    @api.depends("product_id")
+    def _compute_coretax_item(self):
+        for line in self:
+            if line.display_type == "product" and line.move_id.move_type == "out_invoice" and line.product_id:
+                line.coretax_item_type = "service" if line.product_id.type == "service" else "goods"
+                line.coretax_product_code_id = line.product_id.l10n_id_product_code
+            else:
+                # baris lain (atau tanpa produk) menyimpan pilihan yang sudah ada
+                line.coretax_item_type = line.coretax_item_type
+                line.coretax_product_code_id = line.coretax_product_code_id
+
+    def _coretax_item_mismatch(self):
+        """Pesan galat bila kode barang/jasa pilihan tidak sejenis dengan jenis baris, selain itu False."""
+        self.ensure_one()
+        kind = self.coretax_product_code_id.coretax_kind
+        if not (self.coretax_item_type and kind and kind != self.coretax_item_type):
+            return False
+        labels = {"goods": _("barang"), "service": _("jasa")}
+        return _("Baris '%(baris)s': kode %(kode)s adalah kode %(jenis_kode)s, tetapi jenis baris dipilih %(jenis_baris)s. "
+                 "Samakan jenis atau ganti kodenya.",
+                 baris=self.name or self.display_name, kode=self.coretax_product_code_id.code,
+                 jenis_kode=labels[kind], jenis_baris=labels[self.coretax_item_type])
 
     @api.depends("tax_ids")
     def _compute_coretax_tax_object_id(self):
