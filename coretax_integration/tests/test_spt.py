@@ -157,5 +157,5 @@ class TestSptMasa(CoretaxTestCommon):
         mine = self._spt()
         user = self.env["res.users"].create({
             "name": "spt", "login": "spt_user", "company_id": mine.company_id.id, "company_ids": [(6, 0, mine.company_id.ids)],
-            "group_ids": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
+            "groups_id": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
         self.assertEqual(self.Spt.with_user(user).search([]), mine)

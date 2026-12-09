@@ -175,8 +175,8 @@ class TestItemWizard(CoretaxTestCommon):
         company = move.company_id
         groups = self.env.ref("account.group_account_invoice") | self.env.ref("coretax_integration.group_coretax_user")
         user = self.env["res.users"].create({
-            "name": "Operator Faktur", "login": "itemuser", "company_id": company.id,
-            "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+            "name": "Operator Faktur", "login": "itemuser", "email": "itemuser@example.com", "company_id": company.id,
+            "company_ids": [(6, 0, company.ids)], "groups_id": [(6, 0, groups.ids)]})
         wiz = self._wizard(move, user=user)
         wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
         wiz.action_save()

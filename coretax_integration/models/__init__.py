@@ -14,3 +14,4 @@ from . import account_tax
 from . import account_move_line
 from . import product_code
 from . import template_id
+from . import ir_cron

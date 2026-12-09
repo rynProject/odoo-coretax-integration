@@ -46,8 +46,8 @@ class DokumenLainCommon(CoretaxTestCommon):
             groups |= self.env.ref(xmlid)
         company = company or self.env.company
         return self.env["res.users"].create({
-            "name": login, "login": login, "company_id": company.id, "company_ids": [(6, 0, company.ids)],
-            "group_ids": [(6, 0, groups.ids)]})
+            "name": login, "login": login, "email": f"{login}@example.com", "company_id": company.id, "company_ids": [(6, 0, company.ids)],
+            "groups_id": [(6, 0, groups.ids)]})
 
 
 @tagged("post_install", "-at_install")
