@@ -241,6 +241,49 @@ class CoretaxFaktur(models.Model):
         uuid = self.env["ir.config_parameter"].sudo().get_str("database.uuid", "odoo")
         return f"odoo-{uuid}-move-{self.move_id.id}-v{self.version}"
 
+    # ── id PajakMu yang sudah tidak ada ───────────────────────────────
+    def _relink_by_nomor(self, client):
+        """`aksatax_id` tidak ditemukan lagi di PajakMu (404): data dibuat ulang di PajakMu, mis. lewat Tarik dari
+        DJP, sehingga fakturnya berid baru. Cari ulang lewat nomor Faktur Pajak dan tautkan ke id yang berlaku.
+        Mengembalikan True bila `aksatax_id` diganti; False bila nomor belum ada, tidak ditemukan, atau id itu sudah
+        dipakai e-Faktur Odoo lain (tidak ditautkan diam-diam)."""
+        self.ensure_one()
+        if not self.nomor_faktur:
+            return False
+        found = client.find_faktur_by_nomor(self.nomor_faktur)
+        if not found or found["id"] == self.aksatax_id:
+            return False
+        taken = self.sudo().with_context(active_test=False).search_count([
+            ("aksatax_id", "=", found["id"]), ("company_id", "=", self.company_id.id), ("id", "!=", self.id)])
+        if taken:
+            return False
+        old_id = self.aksatax_id
+        self.write({"aksatax_id": found["id"]})
+        self.move_id.message_post(body=_(
+            "ID e-Faktur %(nomor)s di PajakMu diperbarui karena dokumennya dibuat ulang di PajakMu "
+            "(ID lama %(lama)s, ID baru %(baru)s).", nomor=self.nomor_faktur, lama=old_id, baru=found["id"]))
+        return True
+
+    def _remote_get(self, client):
+        """GET e-Faktur dari PajakMu; id yang sudah tidak ada dicari ulang lewat nomor faktur."""
+        self.ensure_one()
+        try:
+            return client.get_faktur(self.aksatax_id)
+        except AksaTaxError as exc:
+            if exc.code != "NOT_FOUND" or not self._relink_by_nomor(client):
+                raise
+        return client.get_faktur(self.aksatax_id)
+
+    def _remote_pdf(self, client):
+        """PDF e-Faktur dari PajakMu; id yang sudah tidak ada dicari ulang lewat nomor faktur."""
+        self.ensure_one()
+        try:
+            return client.faktur_pdf(self.aksatax_id)
+        except AksaTaxError as exc:
+            if exc.code != "NOT_FOUND" or not self._relink_by_nomor(client):
+                raise
+        return client.faktur_pdf(self.aksatax_id)
+
     # ── pembaruan dari PajakMu ────────────────────────────────────────
     def _apply_remote(self, data):
         """Isi dokumen dari bentuk `publicFaktur` PajakMu."""
@@ -303,7 +346,7 @@ class CoretaxFaktur(models.Model):
         self.write(vals)
         if state in ("approved", "rejected", "cancelled"):
             try:
-                self._apply_remote(connection._client(self).get_faktur(self.aksatax_id))
+                self._apply_remote(self._remote_get(connection._client(self)))
             except AksaTaxError:
                 pass  # status sudah tercatat dari event; rincian menyusul saat sinkronisasi berikutnya
         if state == "rejected":
@@ -322,7 +365,7 @@ class CoretaxFaktur(models.Model):
         data event dipakai bila PajakMu tidak bisa dibaca. Pesan di faktur Odoo ditulis oleh write()."""
         self.ensure_one()
         try:
-            remote = connection._client(self).get_faktur(self.aksatax_id)
+            remote = self._remote_get(connection._client(self))
         except AksaTaxError:
             if self.state not in ("pending_approval", "draft"):
                 return  # event lama untuk e-Faktur yang sudah dikirim; status menyusul saat sinkronisasi
@@ -441,7 +484,7 @@ class CoretaxFaktur(models.Model):
         for rec in self.filtered("aksatax_id"):
             connection = self.env["coretax.connection"]._for_company(rec.company_id)
             try:
-                rec._apply_remote(connection._client(rec).get_faktur(rec.aksatax_id))
+                rec._apply_remote(rec._remote_get(connection._client(rec)))
             except AksaTaxError as exc:
                 raise UserError(exc.full_message()) from exc
         return True
@@ -455,7 +498,7 @@ class CoretaxFaktur(models.Model):
                               "Perbarui status e-Faktur lalu coba lagi."))
         connection = self.env["coretax.connection"]._for_company(self.company_id)
         try:
-            content = connection._client(self).faktur_pdf(self.aksatax_id)
+            content = self._remote_pdf(connection._client(self))
         except AksaTaxError as exc:
             raise UserError(exc.full_message()) from exc
         if not content:
