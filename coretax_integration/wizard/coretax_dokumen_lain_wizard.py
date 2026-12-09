@@ -7,6 +7,7 @@ from decimal import Decimal
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 
+from ..models import coretax_dokumen_lain as dokumen_lain_model
 from ..models.coretax_dokumen_lain import (
     DL_DETAIL,
     DL_FG_PENGGANTI,
@@ -82,6 +83,8 @@ SAMPLE_MASUKAN = [
      "detail_transaksi": "TD.00314", "npwp_lawan": "0000000000000000", "nama_lawan": "Foreign Co",
      "jumlah_dpp": 2000000, "jumlah_ppn": 240000, "ref_doc": "BL-77", "fg_pengganti": "Tidak"},
 ]
+# Baris contoh templat (nomor, nama lawan): ditolak bila diimpor apa adanya, supaya contoh tidak jadi dokumen sungguhan.
+SAMPLE_ROWS = {(rows[0]["nomor_dokumen"], rows[0]["nama_lawan"]) for rows in (SAMPLE_KELUARAN, SAMPLE_MASUKAN)}
 INSTRUCTIONS = [
     "Templat impor Dokumen Lain",
     "Isi sheet Keluaran untuk ekspor dan penyerahan, sheet Masukan untuk impor. Jenis transaksi diturunkan dari Detail "
@@ -91,8 +94,10 @@ INSTRUCTIONS = [
     "Jumlah DPP, PPN, dan PPnBM boleh dikosongkan bila ada barang/jasa: dihitung dari harga satuan x jumlah - diskon.",
     "Tanggal: DD/MM/YYYY. NPWP Lawan 16 digit (0000000000000000 untuk luar negeri); NPWP 15 digit otomatis ditambah "
     "nol di depan.",
-    "Hasilnya draf. Periksa lalu kirim ke DJP, atau centang Langsung kirim ke DJP saat impor. Nomor dokumen yang sudah "
-    "ada dilewati.",
+    "Hapus baris contoh (PEB-2026-001 dan PIB-2026-001) sebelum mengisi; baris contoh yang tidak diubah ditolak saat "
+    "impor.",
+    "Hasilnya draf. Periksa lalu kirim ke DJP, atau centang Langsung kirim ke DJP saat impor (paling banyak %s dokumen "
+    "sekali jalan; sisanya dikirim dari daftar). Nomor dokumen yang sudah ada dilewati." % dokumen_lain_model.SEND_BATCH,
 ]
 
 
@@ -374,8 +379,9 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                                                           first=existing["row"]))
                     if has_object:
                         existing["objek"].append((row["_row"], values))
-                    last = existing
-                    continue
+                        last = existing
+                        continue
+                    # Tanpa kolom barang/jasa, nomor yang berulang adalah dokumen kembar, bukan lanjutan.
                 candidate = {"row": row["_row"], "sheet": sheet, "nomor": number, "side": side, "values": values,
                              "objek": [(row["_row"], values)] if has_object else [], "errors": [], "warnings": []}
                 if existing:
@@ -475,10 +481,18 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             text = _text(values.get(key))
             if text:
                 vals[key] = text.upper() if key in ("kode_dokumen", "dokumen_transaksi", "keterangan_tambahan") else text
+        kode = vals.get("kode_dokumen")
+        if kode and kode not in dict(DL_KODE_DOKUMEN):
+            errors.append(_('Kode Dokumen "%s" tidak dikenal (OSD.00701 sampai OSD.00705).', kode))
         for key in ("tanggal_dokumen", "tanggal_dokumen_diganti"):
             parsed = self._date(values, key, errors)
             if parsed:
                 vals[key] = parsed
+        if not _text(values.get("tanggal_dokumen")) and not isinstance(values.get("tanggal_dokumen"), (date, datetime)):
+            errors.append(_("Tanggal Dokumen wajib diisi."))
+        if (candidate["nomor"], _text(values.get("nama_lawan"))) in SAMPLE_ROWS:
+            errors.append(_('"%s" adalah baris contoh templat. Ganti dengan dokumen sebenarnya atau hapus barisnya.',
+                            candidate["nomor"]))
         month = _text(values.get("masa_pajak"))
         match = re.fullmatch(r"(\d{1,2})(?:[/.-](\d{4}))?", month)
         if month and not match:
@@ -541,7 +555,7 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         self.ensure_one()
         candidates = self._candidates(self._read_file())
         Doc = self.env["coretax.dokumen.lain"]
-        lines, created = [], Doc
+        lines, created, notes = [], Doc, {}
         for candidate in candidates:
             line = {"wizard_id": self.id, "row": candidate["row"], "sheet": candidate["sheet"], "nomor_dokumen": candidate["nomor"]}
             lines.append(line)
@@ -566,14 +580,14 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                 line.update(level="error", message=message)
                 continue
             created |= doc
-            texts = list(candidate["warnings"])
-            level = "warning" if texts else "ok"
-            if self.send_after:
-                level, sent_message = self._send_created(doc, level)
-                texts.append(sent_message)
-            else:
-                texts.append(_("Draf dibuat."))
-            line.update(level=level, dokumen_id=doc.id, message="\n".join(texts))
+            notes[doc.id] = list(candidate["warnings"])
+            line.update(level="warning" if candidate["warnings"] else "ok", dokumen_id=doc.id,
+                        message="\n".join(notes[doc.id] + [_("Draf dibuat.")]))
+        if self.send_after and created:
+            # Semua draf dibuat dulu, lalu dikirim berbatas: kegagalan atau batas waktu saat mengirim tidak boleh membuat
+            # draf hilang sementara dokumennya sudah ada di DJP.
+            self._record_sent(created._send_many(), {line["dokumen_id"]: line for line in lines if line.get("dokumen_id")},
+                              notes)
         self.env["coretax.dokumen.lain.import.line"].create(lines)
         counts = {level: sum(1 for line in lines if line["level"] == level) for level in ("ok", "warning", "error", "skipped")}
         self.write({"step": "result", "summary": _(
@@ -594,17 +608,18 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             return None, str(exc)
         except UserError as exc:
             return None, exc.args[0] if exc.args else str(exc)
+        except ValueError as exc:
+            return None, _("Isian tidak sah: %s", exc)
 
-    def _send_created(self, doc, level):
-        """Kirim draf yang baru dibuat lewat alur kirim biasa, dalam savepoint: gagal satu tidak menghentikan yang lain."""
-        try:
-            with self.env.cr.savepoint():
-                doc.action_send()
-        except UserError as exc:
-            return "warning", _("Draf dibuat, belum terkirim: %s", exc.args[0] if exc.args else exc)
-        if doc.state == "draft":
-            return "warning", _("Draf dibuat, belum terkirim: %s", doc.last_error or _("tanpa keterangan"))
-        return level, _("Dibuat dan dikirim ke DJP.")
+    @staticmethod
+    def _record_sent(results, line_by_doc, notes):
+        """Catat hasil kirim massal di baris laporan. Draf yang belum terkirim tetap ada di Odoo dan dikirim dari daftar."""
+        for doc, status, message in results:
+            line = line_by_doc[doc.id]
+            if status == "sent":
+                line["message"] = "\n".join(notes[doc.id] + [_("Dibuat dan dikirim ke DJP.")])
+            else:
+                line.update(level="warning", message="\n".join(notes[doc.id] + [_("Draf dibuat, belum terkirim: %s", message)]))
 
     def _reopen(self):
         return {"type": "ir.actions.act_window", "res_model": self._name, "res_id": self.id, "view_mode": "form",
