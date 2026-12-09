@@ -55,14 +55,14 @@
                         <group>
                             <field name="jns_spt"/>
                             <field name="masa_pajak"/>
-                            <field name="tahun_pajak"/>
+                            <field name="tahun_pajak" options="{'enable_formatting': false}"/>
                             <field name="fg_but"/>
                             <field name="pembetulan"/>
                             <field name="batas_lapor"/>
                         </group>
                         <group>
                             <field name="kurang_bayar"/>
-                            <field name="versi_spt"/>
+                            <field name="versi_spt" options="{'enable_formatting': false}"/>
                             <field name="status_spt"/>
                             <field name="dasar_status"/>
                             <field name="ntte"/>
@@ -122,7 +122,7 @@
                 <group>
                     <field name="jns_spt"/>
                     <field name="bulan_awal"/>
-                    <field name="tahun_mulai"/>
+                    <field name="tahun_mulai" options="{'enable_formatting': false}"/>
                     <field name="fg_but"/>
                 </group>
                 <footer>
@@ -173,7 +173,7 @@
                     untuk semua tahun pajak.
                 </div>
                 <group>
-                    <field name="tahun"/>
+                    <field name="tahun" options="{'enable_formatting': false}"/>
                 </group>
                 <footer>
                     <button name="action_sync" type="object" string="Baca" class="btn-primary"/>

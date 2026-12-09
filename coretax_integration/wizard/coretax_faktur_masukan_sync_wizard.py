@@ -30,6 +30,10 @@ class CoretaxFakturMasukanSyncWizard(models.TransientModel):
         count = self.env["coretax.faktur.masukan"]._sync_period(
             connection, int(self.masa) if self.masa else None, self.tahun or None)
         action = self.env["ir.actions.act_window"]._for_xml_id("coretax_integration.action_coretax_faktur_masukan")
+        message = _("%s faktur masukan dibaca dari PajakMu.", count)
+        if count.truncated:
+            message += " " + _("Daftarnya lebih panjang dari batas baca, jadi baru sebagian yang tampil. "
+                               "Segarkan per masa (isi masanya) untuk melihat sisanya.")
         return {"type": "ir.actions.client", "tag": "display_notification",
-                "params": {"title": _("Faktur Masukan"), "type": "success", "next": action,
-                           "message": _("%s faktur masukan dibaca dari PajakMu.", count)}}
+                "params": {"title": _("Faktur Masukan"), "type": "warning" if count.truncated else "success",
+                           "sticky": bool(count.truncated), "next": action, "message": message}}

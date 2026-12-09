@@ -892,7 +892,7 @@ class CoretaxFaktur(models.Model):
                 ("draft", _("Draft"), "warning", [("state", "=", "draft")], "draft"),
                 ("in_progress", _("Diproses DJP"), "info", [("state", "in", ["submitted", "cancel_requested"])], "submitted"),
                 ("approved_month", _("Disetujui bulan ini"), "success",
-                 [("state", "=", "approved")] + month_domain("tanggal_dokumen"), "approved"),
+                 [("state", "=", "approved")] + month_domain("tanggal_dokumen"), "approved_month"),
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
             ], ["|", ("state", "=", "rejected"), "&", ("state", "=", "draft"), ("last_error", "!=", False)],
             links=[(_("Impor"), "fa-upload", "coretax_integration.action_coretax_dokumen_lain_import")])
@@ -902,7 +902,7 @@ class CoretaxFaktur(models.Model):
                 ("in_progress", _("Diproses"), "info",
                  [("state", "in", ["draft", "pending_approval", "submitted", "cancel_requested"])], "in_progress"),
                 ("approved_month", _("Disetujui bulan ini"), "success",
-                 [("state", "=", "approved")] + month_domain("tanggal_retur"), "approved"),
+                 [("state", "=", "approved")] + month_domain("tanggal_retur"), "approved_month"),
                 ("attention", _("Perlu tindakan"), "danger", [("state", "in", ["error", "rejected"])], "attention"),
             ], [("state", "in", ["error", "rejected"])])
         bupot = section(
@@ -912,7 +912,7 @@ class CoretaxFaktur(models.Model):
                 ("in_progress", _("Diproses"), "info", [("state", "in", [
                     "draft", "pending_approval", "validated", "submitted", "processing", "cancel_requested"])], "in_progress"),
                 ("approved_month", _("Disetujui bulan ini"), "success",
-                 [("state", "=", "approved")] + month_domain("tanggal_pemotongan"), "approved"),
+                 [("state", "=", "approved")] + month_domain("tanggal_pemotongan"), "approved_month"),
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
             ], [("state", "in", ["error", "rejected"])])
         faktur_masukan = section(

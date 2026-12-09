@@ -15,6 +15,9 @@
                 <filter name="draft" string="Draft" domain="[('state', '=', 'draft')]"/>
                 <filter name="submitted" string="Diproses" domain="[('state', 'in', ('submitted', 'cancel_requested'))]"/>
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
+                <filter name="approved_month" string="Disetujui bulan ini"
+                        domain="[('state', '=', 'approved'), ('tanggal_dokumen', '&gt;=', context_today().strftime('%Y-%m-01')),
+                                 ('tanggal_dokumen', '&lt;', (context_today() + relativedelta(months=1)).strftime('%Y-%m-01'))]"/>
                 <filter name="rejected" string="Ditolak DJP" domain="[('state', '=', 'rejected')]"/>
                 <group>
                     <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
@@ -87,7 +90,7 @@
                             <field name="nomor_dokumen" readonly="state != 'draft'"/>
                             <field name="tanggal_dokumen" readonly="state != 'draft'"/>
                             <field name="masa_pajak" readonly="state != 'draft'"/>
-                            <field name="tahun_pajak" readonly="state != 'draft'"/>
+                            <field name="tahun_pajak" readonly="state != 'draft'" options="{'enable_formatting': false}"/>
                             <field name="referensi" readonly="state != 'draft'"/>
                             <field name="fg_pengganti" readonly="state != 'draft'"/>
                             <field name="nomor_dokumen_diganti" readonly="state != 'draft'" invisible="fg_pengganti != 'TD.00401'"/>
