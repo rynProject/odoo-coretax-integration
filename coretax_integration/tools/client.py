@@ -361,6 +361,11 @@ class AksaTaxClient:
     def dokumen_lain_pdf(self, dokumen_id):
         return self.request("GET", f"/dokumen-lain/{dokumen_id}/pdf", operation="Unduh PDF dokumen lain", raw=True)
 
+    def credit_dokumen_lain(self, dokumen_id, payload, idempotency_key):
+        """Keputusan pengkreditan dokumen lain masukan (diantrekan ke DJP); jawabannya `publicDokumenLain`."""
+        return self.request("POST", f"/dokumen-lain/{dokumen_id}/kredit", payload=payload,
+                            idempotency_key=idempotency_key, operation="Kreditkan dokumen lain")
+
     def cancel_dokumen_lain(self, dokumen_id, alasan, idempotency_key):
         return self.request("POST", f"/dokumen-lain/{dokumen_id}/batal", payload={"alasan": alasan},
                             idempotency_key=idempotency_key, operation="Batalkan dokumen lain")
