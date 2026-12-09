@@ -108,3 +108,21 @@ class TestLawanTransaksi(CoretaxTestCommon):
             faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
         self.assertEqual(faktur.state, "submitted")
         self.assertEqual(self.partner_a.with_company(move.company_id).coretax_counterparty_id, CP_BARU)
+
+    # ── mencocokkan ───────────────────────────────────────────────────
+    def test_match_wizard_opens_saved_so_choose_works(self):
+        """Hasil pencarian saat wizard dibuka harus berupa baris tersimpan:
+        tombol "Pilih ini" pada baris x2many yang belum tersimpan hanya
+        memunculkan "Please save your changes first"."""
+        self.partner_a.write({"coretax_counterparty_id": False, "coretax_counterparty_name": False})
+        row = {"id": CP_BARU, "nama": "PT Pelanggan", "npwp": "1234567890123457", "jenisId": "NPWP",
+               "vswpStatus": "AKTIF"}
+        _fake, patcher = self._patch({("GET", "/lawan-transaksi"): (200, {"data": [row]})})
+        with patcher:
+            action = self.partner_a.action_coretax_match()
+        self.assertTrue(action.get("res_id"), "wizard harus sudah tersimpan saat dibuka")
+        wizard = self.env["coretax.partner.match.wizard"].browse(action["res_id"])
+        self.assertEqual(wizard.line_ids.mapped("counterparty_id"), [CP_BARU])
+        self.assertTrue(wizard.line_ids.same_id)
+        wizard.line_ids.action_choose()
+        self.assertEqual(self.partner_a.coretax_counterparty_id, CP_BARU)
