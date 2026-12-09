@@ -11,11 +11,12 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 |---|---|
 | Kirim e-Faktur | Dari faktur pelanggan (tombol **Kirim e-Faktur**), tombol **Kirim** per baris, atau banyak sekaligus (centang di **e-Faktur › Siap dikirim**). Pilihannya: langsung kirim ke DJP, atau simpan sebagai draft di PajakMu untuk disetujui di sana. |
 | Pemeriksaan sebelum kirim | Sebelum mengirim, setiap faktur diperiksa: NPWP/NIK pelanggan, kode transaksi, kode barang/jasa, mata uang IDR, kelompok pajak, tanggal. Pesannya ditulis dalam bahasa yang mudah dipahami. |
-| Status otomatis | Odoo menanyakan kabar terbaru ke PajakMu setiap 5 menit. Bisa juga memakai webhook bertanda tangan HMAC supaya lebih cepat (header `X-PajakMu-*` atau `AksaTax-*`). Status, nomor faktur pajak, status lapor SPT Masa PPN, dan penggantian faktur/bukti potong yang dibuat di PajakMu tampil di Odoo. |
+| Status otomatis | Odoo menanyakan kabar terbaru ke PajakMu setiap menit; tiap e-Faktur dicek ulang menurut umurnya (60 detik di 10 menit pertama, lalu 5 menit, lalu 15 menit) dan yang sedang diproses DJP "disenggol" lewat PajakMu agar DJP diperiksa saat itu juga. Bisa juga memakai webhook bertanda tangan HMAC supaya lebih cepat (header `X-PajakMu-*` atau `AksaTax-*`). Status, nomor faktur pajak, status lapor SPT Masa PPN, dan penggantian faktur/bukti potong yang dibuat di PajakMu tampil di Odoo. |
 | Perlu tindakan | e-Faktur yang ditolak DJP atau gagal dikirim dikumpulkan di satu daftar, lengkap dengan alasannya dan tombol **Buat ulang e-Faktur**. Penanggung jawab faktur juga menerima **aktivitas** "Perbaiki e-Faktur" di Odoo. |
 | Batal e-Faktur | Tombol **Batalkan e-Faktur** di faktur yang sudah disetujui meminta alasan (minimal 5 karakter). Status menjadi **Proses batal**, lalu **Dibatalkan**. Ditahan selama e-Faktur masih punya nota retur aktif. |
-| Ganti e-Faktur | Tombol **Ganti e-Faktur** membuka faktur untuk diedit; pengiriman berikutnya berupa faktur pengganti dengan NSFP asli. Setelah disetujui, e-Faktur lama berstatus **Diganti**. |
-| PDF faktur pajak | Tombol **Unduh PDF Faktur Pajak** menyimpan PDF resmi sebagai satu lampiran di faktur, diperbarui setiap kali diunduh. |
+| Ganti e-Faktur | Satu klik pada **Ganti e-Faktur**: penggantian dibuka dan faktur Odoo langsung kembali ke draft. Setelah diperbaiki dan diposting ulang, faktur pengganti dikirim dengan NSFP asli. Tanda status penggantian tampil di e-Faktur dan faktur Odoo: **dibuka**, **diproses DJP**, **selesai** (e-Faktur lama berstatus **Diganti**, pengguna menerima notifikasi), atau **ditolak**. |
+| PDF faktur pajak | Begitu e-Faktur disetujui, Odoo menyiapkan PDF resminya otomatis (dicoba ulang sampai Coretax selesai mencetaknya) dan menyimpannya sebagai satu lampiran di faktur. Tanda **PDF siap** tampil di e-Faktur dan faktur Odoo, pengguna menerima notifikasi, dan **Unduh PDF Faktur Pajak** langsung mengunduh tanpa menunggu. **Perbarui PDF** mengambil ulang dari PajakMu; **Siapkan ulang PDF** bila gagal. Bisa dimatikan di Pengaturan › Koneksi PajakMu. |
+| Barang/jasa per baris | Kolom **Jenis (Coretax)** (Barang/Jasa) dan **Kode barang/jasa (Coretax)** pada baris faktur pelanggan, terisi dari produk dan bisa diganti; pilihan kode menurut jenisnya. Untuk faktur yang sudah diposting, tombol **Atur barang/jasa e-Faktur** (juga dari pemeriksaan kirim) membuka wizard pengaturannya. Jenis dan kode yang tidak sejenis ditolak sebelum kirim. |
 | Kode transaksi 07/08/10 | e-Faktur bisa dikirim dengan kode 07 dan 08 (keterangan tambahan dari tab Info Lainnya; 07: 1-31, 08: 1-10) dan kode 10. |
 | Nota retur | Dari nota kredit vendor yang sudah diposting, tombol **Kirim nota retur** mencari faktur masukannya di PajakMu dan menampilkan barang/jasa dari DJP beserta sisanya. Nilai retur per barang/jasa terisi dari nota kredit dan bisa diubah. Status kembali otomatis; **Batalkan nota retur** meminta alasan. Nota kredit terkunci selama nota retur aktif. Retur atas faktur keluaran dibuat pembeli di Coretax. |
 | Lawan transaksi | Pelanggan dan vendor ditautkan ke *Lawan Transaksi* PajakMu lewat NPWP (**Cocokkan semua**, wizard **Cocokkan dengan PajakMu**, atau otomatis saat mengirim). Yang belum ada bisa **didaftarkan dari Odoo** di **Data Master › Lawan Transaksi** (satu per satu atau massal); NPWP yang ternyata sudah terdaftar langsung ditautkan. Lawan transaksi yang sudah cocok bisa diperbarui lewat tombol **Perbarui di PajakMu** (di kontak, atau aksi daftar). Bila diaktifkan, kontak baru juga didaftarkan otomatis saat mengirim e-Faktur/bukti potong. |
@@ -93,7 +94,7 @@ Faktur Odoo (posted, ber-PPN)
 PajakMu → PJAP → DJP
    │  hasil: event faktur.approved / faktur.rejected / faktur.cancelled
    ▼
-Odoo (polling /api/v1/public/events setiap 5 menit, atau webhook)
+Odoo (polling /api/v1/public/events setiap menit, atau webhook)
    → status, Nomor Faktur Pajak, kode persetujuan, alasan penolakan
 ```
 
@@ -127,15 +128,22 @@ Tombol **Batalkan e-Faktur** membuka wizard alasan (minimal 5 karakter). Status 
 
 ### Ganti e-Faktur (faktur pengganti)
 
-Tombol **Ganti e-Faktur** membuka faktur untuk diedit. Saat dikirim lagi, Odoo mengirim faktur pengganti
+Tombol **Ganti e-Faktur** (sekali klik, dengan konfirmasi) membuka penggantian dan mengembalikan faktur ke draft. Saat dikirim lagi, Odoo mengirim faktur pengganti
 (`fgPengganti`) dengan NSFP asli. Setelah disetujui, status e-Faktur lama menjadi **Diganti**. Dari Odoo, satu
 e-Faktur bisa diganti satu kali; penggantian kedua dilakukan di PajakMu/DJP. Faktur tidak bisa dibatalkan selama
 penggantian berjalan.
 
+Status penggantian (`Penggantian` di daftar e-Faktur): **Penggantian dibuka** (belum dikirim), **Penggantian diproses
+DJP** (pengganti sudah dikirim), **Penggantian selesai** (pengganti disetujui; chatter dan notifikasi memberi tahu),
+dan **Penggantian ditolak** (alasannya tampil; perbaiki lalu kirim lagi).
+
 ### PDF faktur pajak
 
-Tombol **Unduh PDF Faktur Pajak** menyimpan PDF resmi sebagai satu lampiran di faktur dan memperbaruinya setiap
-kali diunduh.
+Begitu e-Faktur disetujui DJP, Odoo mengambil PDF resminya di latar belakang (cron setiap menit) dan menyimpannya
+sebagai satu lampiran di faktur, lalu menandai **PDF siap**. Coretax kadang belum selesai mencetak; Odoo mencoba lagi
+dengan jeda yang makin panjang dan berhenti setelah beberapa kali (tanda **PDF gagal**, tombol **Siapkan ulang PDF**).
+**Unduh PDF Faktur Pajak** memakai lampiran yang sudah ada, sehingga langsung; **Perbarui PDF** menimpanya dengan
+PDF terbaru dari PajakMu.
 
 ### Nota retur
 
@@ -183,6 +191,8 @@ Versi 18.0.1.7.1 mengirim baris produk jasa ke PajakMu sebagai JASA (sebelumnya 
 Versi 18.0.1.7.2 memperbaiki tiga galat yang menggagalkan uji integrasi: (1) status lapor SPT Masa PPN dibaca dari `dilaporkan` yang berupa objek (sebelumnya `TypeError` pada setiap e-Faktur yang disetujui); (2) bukti potong dikirim dengan kode `jenisDok` PajakMu dan fasilitas sebagai `sertifikatInsentif` (SKB hanya untuk kode objek Pasal 22 dan 23), sebelumnya ditolak 422; (3) sinkron berkala tidak lagi ditolak 422 karena daftar tipe event, tetapi butuh PajakMu dari 8 Des 2026 (batas query `type` 200 menjadi 1000 karakter). Perbarui PajakMu lebih dulu; dengan PajakMu yang belum diperbarui, status tetap datang lewat webhook.
 
 Versi 18.0.1.7.3: (1) bila id e-Faktur yang tersimpan di Odoo sudah tidak ada di PajakMu (404, mis. data dibuat ulang lewat Tarik dari DJP sehingga id-nya baru), Odoo mencari ulang e-Faktur itu lewat nomor Faktur Pajak (`GET /faktur?nomorFaktur=`), menautkan ID PajakMu yang baru, lalu melanjutkan unduh PDF, perbarui status, dan sinkron berkala. Perubahan ID dicatat di chatter faktur Odoo. Pencarian hanya untuk e-Faktur yang sudah bernomor dan tidak menautkan ID yang sudah dipakai e-Faktur Odoo lain. Butuh PajakMu dari 9 Des 2026 (filter `nomorFaktur`); PajakMu yang lebih lama mengabaikan filter, dan Odoo hanya memakai baris yang nomornya sama. (2) Tombol **Pilih ini** pada hasil pencarian lawan transaksi (Cocokkan dengan PajakMu) tidak lagi memunculkan "Please save your changes first": wizard pencocokan dibuat dan dicari di server lalu dibuka sebagai record tersimpan.
+
+Versi 18.0.1.8.0: (1) PDF Faktur Pajak disiapkan otomatis setelah e-Faktur disetujui, dengan tanda **PDF siap** dan notifikasi; (2) tanda status penggantian e-Faktur (dibuka, diproses DJP, selesai, ditolak); (3) sinkron status berjalan setiap menit dengan jeda menurut umur dokumen, dan e-Faktur yang sedang diproses DJP \"disenggol\" lewat `POST /faktur/{id}/segarkan` agar DJP diperiksa saat itu juga; (4) **Ganti e-Faktur** sekali klik; (5) pilihan Barang/Jasa dan kode barang/jasa per baris faktur, plus wizard **Atur barang/jasa e-Faktur** untuk faktur yang sudah diposting. Urutan upgrade: perbarui PajakMu lebih dulu (percepatan penuh butuh PajakMu yang punya `POST /faktur/{id}/segarkan`; tanpa itu Odoo tetap berjalan dan hanya memakai cek berkala), baru upgrade modul ini. Migrasi mengubah interval cron sinkron menjadi 1 menit, mengaktifkan **Simpan PDF Faktur Pajak otomatis** pada semua koneksi (matikan di Pengaturan › Koneksi PajakMu bila tidak diinginkan), dan menandai PDF yang sudah pernah tersimpan di faktur sebagai siap.
 
 ## Pengujian
 
