@@ -224,6 +224,21 @@ class AksaTaxClient:
     def get_faktur(self, faktur_id):
         return self.request("GET", f"/faktur/{faktur_id}", operation="Ambil e-Faktur")
 
+    def find_faktur_by_nomor(self, nomor):
+        """e-Faktur PajakMu dengan nomor Faktur Pajak ini (data faktur dari ``GET /faktur``), atau None.
+        Dipakai bila id yang tersimpan tidak ada lagi (data dibuat ulang di PajakMu, mis. lewat Tarik dari DJP,
+        sehingga id-nya baru). PajakMu lama mengabaikan filter ``nomorFaktur`` dan menjawab daftar biasa, jadi
+        hasilnya selalu disaring lagi menurut nomor di sini."""
+        digits = re.sub(r"\D", "", nomor or "")
+        if not digits:
+            return None
+        rows = self.request("GET", "/faktur", params={"nomorFaktur": digits, "limit": 100},
+                            operation="Cari e-Faktur menurut nomor").get("data") or []
+        for row in rows:
+            if re.sub(r"\D", "", row.get("nomorFaktur") or "") == digits and row.get("id"):
+                return row
+        return None
+
     def send_faktur(self, faktur_id, idempotency_key):
         return self.request("POST", f"/faktur/{faktur_id}/kirim", payload={}, idempotency_key=idempotency_key,
                             operation="Kirim e-Faktur ke DJP")
