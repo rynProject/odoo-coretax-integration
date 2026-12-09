@@ -44,6 +44,9 @@ TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEM
 OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
                        "lebih dulu.")
 NOT_FOUND_MESSAGE = "Dokumen lain tidak ditemukan di PajakMu. Kirim ulang dari Odoo."
+# Tarik dokumen lain masukan yang sudah ada di PajakMu: halaman terbesar yang diizinkan dan batas halaman per putaran.
+PULL_PAGE = 200
+PULL_MAX_PAGES = 25
 # Kirim massal (impor "Langsung kirim", "Kirim terpilih"): satu permintaan Odoo dibatasi waktunya, dan PajakMu membatasi
 # 120 permintaan per menit (2 per dokumen). Sisanya tetap draf dan dikirim dari daftar.
 SEND_BATCH = 25
@@ -132,6 +135,9 @@ class CoretaxDokumenLain(models.Model):
     alasan_batal = fields.Char(string="Alasan batal", readonly=True, copy=False)
     status_kredit = fields.Selection([("CREDITED", "Dikreditkan"), ("UNCREDITED", "Tidak dikreditkan"),
                                       ("INVALID", "Invalid")], string="Pengkreditan", readonly=True, copy=False)
+    kredit_proses = fields.Selection([("PROSES", "Dikonfirmasi ke DJP"), ("GAGAL", "Gagal dikonfirmasi")],
+                                     string="Konfirmasi pengkreditan", readonly=True, copy=False)
+    alasan_kredit = fields.Char(string="Alasan tidak dikreditkan", readonly=True, copy=False)
     masa_kredit = fields.Integer(string="Masa kredit", readonly=True, copy=False)
     tahun_kredit = fields.Integer(string="Tahun kredit", readonly=True, copy=False)
     pdf_attachment_id = fields.Many2one("ir.attachment", string="PDF Coretax", readonly=True, copy=False,
@@ -508,7 +514,8 @@ class CoretaxDokumenLain(models.Model):
             vals["aksatax_id"] = data["id"]
         for key, name in (("kodeApproval", "kode_approval"), ("alasanBatal", "alasan_batal"),
                           ("statusKredit", "status_kredit"), ("masaKredit", "masa_kredit"),
-                          ("tahunKredit", "tahun_kredit")):
+                          ("tahunKredit", "tahun_kredit"), ("kreditProses", "kredit_proses"),
+                          ("alasanKredit", "alasan_kredit")):
             if key in data:
                 vals[name] = data.get(key) or False
         if "lastError" in data:
@@ -557,6 +564,70 @@ class CoretaxDokumenLain(models.Model):
                 "title": _("Dokumen Lain %s", self.display_name), "message": message, "type": kind, "sticky": False})
         except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
             _logger.warning("Notifikasi dokumen lain %s gagal dikirim", self.id, exc_info=True)
+
+    # ── tarik masukan dan kredit ──────────────────────────────────────
+    @api.model
+    def _masukan_vals(self, row, company):
+        """Isian dokumen lain masukan (sudah disetujui) dari bentuk `publicDokumenLain` PajakMu."""
+        def date(key):
+            return fields.Date.to_date((row.get(key) or "")[:10] or False)
+
+        return {
+            "company_id": company.id, "aksatax_id": row["id"], "sisi": "masukan", "state": "approved",
+            "detail_transaksi": row.get("detailTransaksi"), "nomor_dokumen": row.get("nomorDokumen"),
+            "tanggal_dokumen": date("tanggalDokumen"), "masa_pajak": row.get("masaPajak"),
+            "tahun_pajak": row.get("tahunPajak"), "fg_pengganti": row.get("fgPengganti") or "TD.00400",
+            "nomor_dokumen_diganti": row.get("nomorDokumenDiganti"), "tanggal_dokumen_diganti": date("tanggalDokumenDiganti"),
+            "referensi": row.get("referensi"), "ref_doc": row.get("refDoc"), "npwp_lawan": row.get("npwpLawan"),
+            "nama_lawan": row.get("namaLawan"), "jumlah_dpp": row.get("jumlahDpp") or 0,
+            "jumlah_ppn": row.get("jumlahPpn") or 0, "jumlah_ppnbm": row.get("jumlahPpnbm") or 0,
+            "kode_approval": row.get("kodeApproval"), "status_kredit": row.get("statusKredit") or False,
+            "masa_kredit": row.get("masaKredit") or 0, "tahun_kredit": row.get("tahunKredit") or 0,
+            "kredit_proses": row.get("kreditProses") or False, "alasan_kredit": row.get("alasanKredit"),
+            "last_sync": fields.Datetime.now(),
+        }
+
+    @api.model
+    def _pull_masukan(self, connection, masa=None, tahun=None):
+        """Tarik dokumen lain masukan yang sudah disetujui dari PajakMu (hasil tarikan DJP atau dibuat di PajakMu): yang
+        belum ada dibuat di Odoo, yang sudah ada diperbarui (status pengkreditan). Hasil: jumlah dokumen yang dibaca."""
+        company = connection.company_id
+        client = connection._client()
+        filters = {"sisi": "MASUKAN", "status": "APPROVED",
+                   **{key: value for key, value in (("masa", masa), ("tahun", tahun)) if value}}
+        known = {rec.aksatax_id: rec for rec in self.sudo().search(
+            [("company_id", "=", company.id), ("aksatax_id", "!=", False)])}
+        count = 0
+        for number in range(1, PULL_MAX_PAGES + 1):
+            try:
+                result = client.list_dokumen_lain(limit=PULL_PAGE, page=number, **filters)
+            except AksaTaxError as exc:
+                if exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
+                    raise UserError(_(OLD_PAJAKMU_MESSAGE)) from exc
+                raise UserError(exc.full_message()) from exc
+            rows = result.get("data") or []
+            for row in rows:
+                if (row.get("sisi") or "").upper() != "MASUKAN" or not row.get("id"):
+                    continue
+                rec = known.get(row["id"])
+                if rec:
+                    rec._apply_remote(row)
+                else:
+                    known[row["id"]] = self.sudo().create(self._masukan_vals(row, company))
+                count += 1
+            if len(rows) < PULL_PAGE:
+                break
+        return count
+
+    def action_open_credit_wizard(self):
+        self.ensure_one()
+        if self.sisi != "masukan" or self.state != "approved":
+            raise UserError(_("Pengkreditan hanya untuk dokumen lain masukan yang sudah disetujui DJP."))
+        return {
+            "type": "ir.actions.act_window", "name": _("Pengkreditan dokumen lain"),
+            "res_model": "coretax.dokumen.lain.credit.wizard", "view_mode": "form", "target": "new",
+            "context": {"default_dokumen_id": self.id},
+        }
 
     # ── batalkan dan PDF ──────────────────────────────────────────────
     def action_open_cancel_wizard(self):

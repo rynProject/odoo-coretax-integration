@@ -376,6 +376,59 @@
             </form>
         </field>
     </record>
+    <record id="view_coretax_dokumen_lain_credit_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.credit.wizard.form</field>
+        <field name="model">coretax.dokumen.lain.credit.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Pengkreditan dokumen lain">
+                <div class="alert alert-warning" role="status">
+                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Hanya dokumen lain masukan hasil
+                    tarikan DJP yang bisa dikreditkan; PajakMu menolak yang lain dengan penjelasannya.
+                </div>
+                <group>
+                    <field name="dokumen_id" readonly="1" options="{'no_open': True}"/>
+                    <field name="status"/>
+                    <field name="masa_kredit" required="1"/>
+                    <field name="tahun_kredit"/>
+                    <field name="alasan" invisible="status != 'UNCREDITED'" required="status == 'UNCREDITED'"
+                           placeholder="Contoh: Bukan untuk kegiatan usaha"/>
+                </group>
+                <footer>
+                    <button name="action_confirm" type="object" string="Simpan keputusan" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_dokumen_lain_pull_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.pull.wizard.form</field>
+        <field name="model">coretax.dokumen.lain.pull.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Tarik dokumen lain masukan">
+                <div class="alert alert-info" role="status">
+                    Membaca dokumen lain masukan yang sudah disetujui di PajakMu (hasil tarikan DJP) supaya bisa
+                    dikreditkan dari Odoo. Kosongkan masa untuk membaca semua masa.
+                </div>
+                <group>
+                    <field name="masa"/>
+                    <field name="tahun"/>
+                </group>
+                <footer>
+                    <button name="action_pull" type="object" string="Tarik" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_dokumen_lain_pull" model="ir.actions.act_window">
+        <field name="name">Tarik dokumen lain masukan</field>
+        <field name="res_model">coretax.dokumen.lain.pull.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
     <record id="view_coretax_retur_cancel_wizard_form" model="ir.ui.view">
         <field name="name">coretax.retur.cancel.wizard.form</field>
         <field name="model">coretax.retur.cancel.wizard</field>
