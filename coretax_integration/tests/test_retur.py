@@ -4,9 +4,10 @@ from odoo import fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
-from .common import FAKTUR_ID, CoretaxTestCommon, faktur_body
+from .common import FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
 
 RETUR_ID = "33333333-3333-4333-8333-333333333333"
+RETUR2_ID = "55555555-5555-4555-8555-555555555555"
 FM_ID = "44444444-4444-4444-8444-444444444444"
 # Nomor faktur vendor di tagihan uji: 040.002-26.00000099 (16 digit lama) -> NSFP 0022600000099.
 FM_NOMOR = "04000022600000099"
@@ -597,6 +598,18 @@ class TestRetur(CoretaxTestCommon):
             self.connection._sync()
         self.assertEqual(retur.state, "error")
         self.assertFalse(retur.aksatax_id)
+
+    def test_refresh_pending_rate_limited_stops_before_next_retur(self):
+        now = fields.Datetime.now()
+        self._out_retur(state="draft", aksatax_id=RETUR_ID, last_sync=now - timedelta(hours=2))
+        self._in_retur(state="draft", aksatax_id=RETUR2_ID, last_sync=now - timedelta(hours=1))
+        limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
+        fake, patcher = self._patch({("GET", f"/nota-retur/{RETUR_ID}"): limited,
+                                     ("GET", f"/nota-retur/{RETUR2_ID}"): (200, {"id": RETUR2_ID, "status": "DRAFT"})})
+        with patcher:
+            count = self.connection._refresh_pending(self.connection._client())
+        self.assertEqual(count, 0)
+        self.assertNotIn(f"/nota-retur/{RETUR2_ID}", [c["path"] for c in fake.calls])
 
     def test_cancel_rejected_posts_chatter(self):
         retur = self._out_retur(state="cancel_requested", aksatax_id=RETUR_ID)

@@ -6,7 +6,9 @@ from odoo.tests import tagged
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
 
 NOMOR = "04002600000000001"
+OTHER_ID = "44444444-4444-4444-8444-444444444444"
 PDF_PATH = f"/faktur/{FAKTUR_ID}/pdf"
+OTHER_PDF_PATH = f"/faktur/{OTHER_ID}/pdf"
 NOT_AVAILABLE = (409, {"error": {"code": "PDF_NOT_AVAILABLE", "message": "PDF faktur dari Coretax belum tersedia"}})
 
 
@@ -17,6 +19,13 @@ def _pdf_ok(content=b"%PDF-1.7 x"):
 @tagged("post_install", "-at_install", "post_install_l10n")
 class TestPdfSiap(CoretaxTestCommon):
     """PDF Faktur Pajak disiapkan otomatis setelah e-Faktur disetujui, dengan tanda `pdf_state`."""
+
+    def setUp(self):
+        super().setUp()
+        # cron PDF menyimpan per dokumen lewat ir.cron._commit_progress; commit dilarang di dalam uji
+        patcher = patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=float("inf"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _submitted(self):
         move = self._invoice()
@@ -71,6 +80,38 @@ class TestPdfSiap(CoretaxTestCommon):
         self.assertEqual(bytes(faktur.pdf_attachment_id.raw), b"%PDF-1.7 x")
         self.assertTrue(faktur.pdf_ready_at)
         self.assertIn("siap diunduh", " ".join(move.message_ids.mapped("body")))
+
+    def _second_pending(self):
+        move, faktur = self._pending()
+        faktur.write({"aksatax_id": OTHER_ID, "nomor_faktur": "0400260000000002"})
+        return move, faktur
+
+    def test_cron_commits_per_record_and_stops_when_time_runs_out(self):
+        _m1, first = self._pending()
+        _m2, second = self._second_pending()
+        routes = {**_pdf_ok(), ("GET", OTHER_PDF_PATH): FakeResponse(200, raw=b"%PDF-1.7 y")}
+        cron = type(self.env["ir.cron"])
+        _fake, patcher = self._patch(routes)
+        with patcher, patch.object(cron, "_commit_progress", return_value=0.0) as commit:
+            self.env["coretax.faktur"]._cron_prepare_pdf()
+        self.assertEqual(commit.call_count, 1)
+        self.assertEqual((first.pdf_state, second.pdf_state, second.pdf_attempts), ("ready", "pending", 0))
+        _fake, patcher = self._patch(routes)
+        with patcher, patch.object(cron, "_commit_progress", return_value=1000.0) as commit:
+            self.env["coretax.faktur"]._cron_prepare_pdf()
+        self.assertEqual(commit.call_count, 1)
+        self.assertEqual(second.pdf_state, "ready")
+
+    def test_rate_limited_stops_round_without_burning_attempts(self):
+        _m1, first = self._pending()
+        _m2, second = self._second_pending()
+        limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
+        fake, patcher = self._patch({("GET", PDF_PATH): limited, ("GET", OTHER_PDF_PATH): FakeResponse(200, raw=b"%PDF-1.7 y")})
+        with patcher:
+            self.env["coretax.faktur"]._cron_prepare_pdf()
+        self.assertEqual((first.pdf_state, first.pdf_attempts), ("pending", 0))
+        self.assertEqual((second.pdf_state, second.pdf_attempts), ("pending", 0))
+        self.assertNotIn(OTHER_PDF_PATH, [c["path"] for c in fake.calls])
 
     def test_not_available_retries_with_backoff(self):
         _move, faktur = self._pending()
