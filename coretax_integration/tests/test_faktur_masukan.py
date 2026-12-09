@@ -115,3 +115,137 @@ class TestFakturMasukan(CoretaxTestCommon):
             "name": "fm", "login": "fm_user", "company_id": mine.company_id.id, "company_ids": [(6, 0, mine.company_id.ids)],
             "group_ids": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
         self.assertEqual(self.FM.with_user(user).search([]), mine)
+
+
+KREDIT = ("POST", "/faktur-masukan/kredit")
+TIDAK = ("POST", "/faktur-masukan/tidak-dikreditkan")
+INVALID = ("POST", "/faktur-masukan/tidak-valid")
+
+
+def ok(updated=1, skipped=None, pembetulan=None):
+    return (202, {"updated": updated, "skipped": skipped or [], "pembetulan": pembetulan or []})
+
+
+@tagged("post_install", "-at_install")
+class TestFakturMasukanKeputusan(CoretaxTestCommon):
+    """Keputusan pengkreditan dari Odoo: kreditkan, tidak dikreditkan, tidak valid; hasil dibaca ulang dari PajakMu."""
+
+    @property
+    def FM(self):
+        return self.env["coretax.faktur.masukan"]
+
+    def _rows(self, *states):
+        ids = (FM1, FM2, FM3)
+        return self.FM.sudo().create([
+            {"company_id": self.connection.company_id.id, "aksatax_id": ids[i], "nomor_faktur": f"N{i}", "state": state,
+             "masa_pajak": 10, "tahun_pajak": 2026} for i, state in enumerate(states)])
+
+    def _wizard(self, mode, rows, **vals):
+        return self.env["coretax.faktur.masukan.decision.wizard"].create(
+            {"mode": mode, "masukan_ids": [(6, 0, rows.ids)], **vals})
+
+    def _confirm(self, wizard, routes):
+        fake, patcher = self._patch({LIST: page([]), **routes})
+        with patcher:
+            result = wizard.action_confirm()
+        return fake, result
+
+    def test_credit_sends_ids_and_period_then_resyncs(self):
+        rows = self._rows("prepopulated", "prepopulated")
+        wizard = self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026)
+        fake, result = self._confirm(wizard, {KREDIT: ok(2), LIST: page([
+            fm_body(FM1, "DIKREDITKAN", masaKredit=10, tahunKredit=2026), fm_body(FM2, "DIKREDITKAN", masaKredit=10, tahunKredit=2026)])})
+        post = next(c for c in fake.calls if c["method"] == "POST")
+        self.assertEqual(post["json"], {"ids": [FM1, FM2], "masaKredit": 10, "tahunKredit": 2026})
+        self.assertTrue(post["headers"].get("Idempotency-Key"))
+        get = next(c for c in fake.calls if c["method"] == "GET")
+        self.assertEqual((get["params"]["masa"], get["params"]["tahun"]), (10, 2026))
+        self.assertEqual(rows.mapped("state"), ["dikreditkan", "dikreditkan"])
+        self.assertEqual(result["params"]["type"], "success")
+        self.assertIn("2 faktur masukan", result["params"]["message"])
+
+    def test_skipped_rows_are_reported_not_counted_as_done(self):
+        rows = self._rows("prepopulated", "prepopulated")
+        skipped = [{"id": FM2, "nomorFaktur": "N1", "alasan": "Masih diproses ke DJP"}]
+        _fake, result = self._confirm(self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026), {KREDIT: ok(1, skipped)})
+        self.assertEqual(result["params"]["type"], "warning")
+        self.assertIn("1 faktur masukan", result["params"]["message"])
+        self.assertIn("N1: Masih diproses ke DJP", result["params"]["message"])
+
+    def test_pembetulan_notice(self):
+        rows = self._rows("prepopulated")
+        pembetulan = [{"id": FM1, "nomorFaktur": "N0", "menunggu": {"masa": 9, "tahun": 2026}, "dilepas": None, "dipulihkan": False}]
+        _fake, result = self._confirm(self._wizard("kredit", rows, masa_kredit="9", tahun_kredit=2026), {KREDIT: ok(1, None, pembetulan)})
+        self.assertEqual(result["params"]["type"], "warning")
+        self.assertIn("pembetulan SPT Masa PPN", result["params"]["message"])
+
+    def test_default_period_comes_from_first_row(self):
+        rows = self._rows("prepopulated")
+        rows.sudo().write({"masa_pajak": 7, "tahun_pajak": 2026})
+        wizard = self.env["coretax.faktur.masukan.decision.wizard"].with_context(
+            default_mode="kredit", default_masukan_ids=[(6, 0, rows.ids)]).create({})
+        self.assertEqual((wizard.masa_kredit, wizard.tahun_kredit), ("7", 2026))
+
+    def test_uncredit_requires_reason_of_three_characters(self):
+        rows = self._rows("prepopulated")
+        fake, patcher = self._patch({TIDAK: ok()})
+        with patcher, self.assertRaisesRegex(UserError, "Alasan"):
+            self._wizard("tidak", rows, alasan="ab").action_confirm()
+        self.assertFalse(fake.calls)
+
+    def test_uncredit_sends_reason(self):
+        rows = self._rows("prepopulated")
+        fake, _result = self._confirm(self._wizard("tidak", rows, alasan="Bukan untuk kegiatan usaha"), {TIDAK: ok()})
+        post = next(c for c in fake.calls if c["method"] == "POST")
+        self.assertEqual(post["json"], {"ids": [FM1], "alasan": "Bukan untuk kegiatan usaha"})
+
+    def test_invalid_requires_reason_and_ten_character_note(self):
+        rows = self._rows("prepopulated")
+        fake, patcher = self._patch({INVALID: ok()})
+        with patcher:
+            with self.assertRaisesRegex(UserError, "Alasan"):
+                self._wizard("invalid", rows, keterangan="Tidak ada transaksi sama sekali").action_confirm()
+            with self.assertRaisesRegex(UserError, "10 karakter"):
+                self._wizard("invalid", rows, alasan_invalid="Tidak ada transaksi (faktur fiktif)", keterangan="singkat").action_confirm()
+        self.assertFalse(fake.calls)
+
+    def test_invalid_sends_payload(self):
+        rows = self._rows("prepopulated")
+        wizard = self._wizard("invalid", rows, alasan_invalid="Transaksi tidak sesuai faktur (TBTS)", keterangan="Barang tidak pernah diterima")
+        fake, _result = self._confirm(wizard, {INVALID: ok()})
+        post = next(c for c in fake.calls if c["method"] == "POST")
+        self.assertEqual(post["json"], {"ids": [FM1], "alasan": "Transaksi tidak sesuai faktur (TBTS)",
+                                        "keterangan": "Barang tidak pernah diterima"})
+
+    def test_void_rows_are_not_sent(self):
+        rows = self._rows("prepopulated", "batal")
+        fake, _result = self._confirm(self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026), {KREDIT: ok()})
+        post = next(c for c in fake.calls if c["method"] == "POST")
+        self.assertEqual(post["json"]["ids"], [FM1])
+        only_void = rows.filtered(lambda r: r.state == "batal")
+        _fake, patcher = self._patch({KREDIT: ok()})
+        with patcher, self.assertRaisesRegex(UserError, "tidak bisa diputuskan"):
+            self._wizard("kredit", only_void, masa_kredit="10", tahun_kredit=2026).action_confirm()
+
+    def test_list_buttons_open_wizard_with_mode(self):
+        rows = self._rows("prepopulated")
+        for method, mode in (("action_decide_kredit", "kredit"), ("action_decide_tidak", "tidak"), ("action_decide_invalid", "invalid")):
+            action = getattr(rows, method)()
+            self.assertEqual(action["res_model"], "coretax.faktur.masukan.decision.wizard")
+            self.assertEqual(action["context"]["default_mode"], mode)
+            self.assertEqual(action["context"]["default_masukan_ids"], [(6, 0, rows.ids)])
+
+    def test_api_error_is_shown_and_nothing_is_resynced(self):
+        rows = self._rows("prepopulated")
+        denied = (403, {"error": {"code": "FORBIDDEN", "message": "Scope faktur:kredit tidak dimiliki"}})
+        fake, patcher = self._patch({KREDIT: denied})
+        with patcher, self.assertRaises(UserError):
+            self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026).action_confirm()
+        self.assertEqual([c["method"] for c in fake.calls], ["POST"])
+
+    def test_missing_connection_is_explained(self):
+        rows = self._rows("prepopulated")
+        wizard = self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026)
+        self.connection.unlink()
+        with self.assertRaisesRegex(UserError, "Koneksi PajakMu"):
+            wizard.action_confirm()
