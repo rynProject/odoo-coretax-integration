@@ -54,6 +54,7 @@
                         <group>
                             <field name="sync_method" widget="radio"/>
                             <field name="last_sync"/>
+                            <field name="auto_pdf"/>
                         </group>
                         <group invisible="sync_method != 'webhook'">
                             <field name="webhook_url" widget="CopyClipboardChar"/>

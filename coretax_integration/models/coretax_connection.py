@@ -76,6 +76,10 @@ class CoretaxConnection(models.Model):
         ("draft", "Otomatis simpan sebagai draft di PajakMu saat faktur diposting"),
         ("send", "Otomatis kirim ke DJP saat faktur diposting"),
     ], string="Saat faktur pelanggan diposting", default="manual", required=True, tracking=True)
+    auto_pdf = fields.Boolean(
+        string="Simpan PDF Faktur Pajak otomatis setelah disetujui", default=True,
+        help="Setelah e-Faktur disetujui DJP, Odoo mengambil PDF resminya dari PajakMu di latar belakang dan "
+             "menyimpannya di faktur, jadi tombol unduh langsung siap.")
     default_send_mode = fields.Selection([
         ("send", "Langsung kirim ke DJP"),
         ("draft", "Simpan sebagai draft di PajakMu (disetujui di PajakMu)"),

@@ -8,6 +8,7 @@
             <xpath expr="//header" position="inside">
                 <field name="coretax_can_send" invisible="1"/>
                 <field name="coretax_state" invisible="1"/>
+                <field name="coretax_pdf_state" invisible="1"/>
                 <button name="action_coretax_send" type="object" string="Kirim e-Faktur" class="btn-primary"
                         icon="fa-paper-plane" invisible="not coretax_can_send"
                         groups="coretax_integration.group_coretax_user"
@@ -77,6 +78,10 @@
                      groups="coretax_integration.group_coretax_user">
                     <i title="Berhasil" class="fa fa-check-circle"/> e-Faktur disetujui DJP · Nomor Faktur Pajak
                     <field name="coretax_nomor_faktur" class="d-inline fw-bold" readonly="1"/>
+                </div>
+                <div class="alert alert-success py-2" role="status" invisible="coretax_pdf_state != 'ready'"
+                     groups="coretax_integration.group_coretax_user">
+                    <i title="PDF siap" class="fa fa-file-pdf-o"/> PDF Faktur Pajak siap diunduh (tombol Unduh PDF Faktur Pajak).
                 </div>
                 <div class="alert alert-info py-2" role="status"
                      invisible="coretax_state not in ('submitted', 'processing', 'cancel_requested')"
