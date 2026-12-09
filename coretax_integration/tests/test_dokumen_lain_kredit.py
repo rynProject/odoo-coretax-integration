@@ -54,6 +54,29 @@ class TestDokumenLainTarikMasukan(DokumenLainCommon):
         self.assertEqual(len(docs), 1)
         self.assertEqual((docs.status_kredit, docs.masa_kredit, docs.tahun_kredit), ("CREDITED", 10, 2026))
 
+    def test_pull_tells_when_the_page_cap_cut_the_list(self):
+        from unittest.mock import patch
+
+        def answer(params, _body):
+            return listing([masukan_body(f"{params['page']:08d}-0000-4000-8000-000000000000")], params["page"], 1)
+        with patch("odoo.addons.coretax_integration.models.coretax_dokumen_lain.PULL_PAGE", 1), \
+                patch("odoo.addons.coretax_integration.models.coretax_dokumen_lain.PULL_MAX_PAGES", 2):
+            _fake, cut = self._pull({LIST: answer})
+            wizard = self.env["coretax.dokumen.lain.pull.wizard"].create({"tahun": 0})
+            _fake2, patcher = self._patch({LIST: answer})
+            with patcher:
+                result = wizard.action_pull()
+        self.assertEqual((cut, cut.truncated), (2, True))
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("warning", True))
+        self.assertIn("per masa", result["params"]["message"])
+        _fake, whole = self._pull({LIST: listing([masukan_body(DL2)])}, masa=10, tahun=2026)
+        self.assertEqual((whole, whole.truncated), (1, False))
+
+    def test_credit_wizard_warns_that_decisions_cannot_be_withdrawn(self):
+        arch = self.env["coretax.dokumen.lain.credit.wizard"].get_view(view_type="form")["arch"].lower()
+        self.assertIn("tidak bisa ditarik kembali", arch)
+        self.assertIn("tidak valid bersifat final", arch)
+
     def test_pull_skips_keluaran_rows(self):
         _fake, count = self._pull({LIST: listing([masukan_body(DL2, sisi="KELUARAN")])})
         self.assertEqual(count, 0)

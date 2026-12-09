@@ -83,22 +83,35 @@ class CoretaxSptTahunanImportWizard(models.TransientModel):
         if reason:
             raise UserError(_("Isian SPT ini belum bisa diubah: %s.", reason))
         raw = self._read_file()
-        result = spt._call("import_spt_tahunan", spt.aksatax_id, self.filename, raw, spt.versi_spt or 0,
-                           f"odoo-spt-tahunan-impor-{uuid.uuid4().hex}")
+        result = spt._call(
+            "import_spt_tahunan", spt.aksatax_id, self.filename, raw, spt.versi_spt or 0,
+            f"odoo-spt-tahunan-impor-{uuid.uuid4().hex}",
+            timeout_message=_("PajakMu belum menjawab. Impor mungkin masih berjalan di PajakMu. Periksa isian SPT di "
+                              "PajakMu dulu: mengimpor ulang berkas yang sama menambah baris tabelnya dua kali."))
         # Versi isian berganti oleh impor: baca ulang supaya impor berikutnya tidak memakai versi usang.
         try:
             spt._apply_spt((spt._call("get_spt_tahunan", spt.aksatax_id) or {}).get("spt") or {})
         except UserError:
             pass
         failed = result.get("gagal")
+        sent_count = result.get("kiriman", 0)
         unreadable = sum(item.get("sel", 0) for item in result.get("tidakTerbaca") or [])
-        message = _("%s lembar dikirim ke PajakMu.", result.get("kiriman", 0))
+        lines = result.get("ringkasan") or []
+        # Catatan "sel tidak terbaca" dihitung dari `tidakTerbaca`; sisanya yang berisi "dilewati" adalah lembar yang tidak dikirim.
+        skipped = [line for line in lines if "dilewati" in line and "sel tidak terbaca" not in line]
+        sent = [line for line in lines if "dilewati" not in line]
+        message = _("%s lembar dikirim ke PajakMu", sent_count) + (f" ({'; '.join(sent)})" if sent else "") + "."
+        if not sent_count and not failed:
+            message += " " + _("Tidak ada lembar yang berisi data. Pakai templat dari SPT ini dan jangan ubah nama lembarnya.")
+        if skipped:
+            message += " " + _("Tidak dikirim: %s.", "; ".join(skipped))
         if failed:
-            message += " " + _("Berhenti di lembar %s: %s. Lembar sebelumnya sudah tersimpan; perbaiki lalu impor lagi.",
-                               failed.get("lembar"), failed.get("pesan"))
+            message += " " + _("Berhenti di lembar %s: %s. Lembar sebelumnya sudah tersimpan di PajakMu. Mengimpor ulang "
+                               "berkas yang sama menambah baris tabelnya dua kali: kosongkan lembar yang sudah tersimpan "
+                               "di berkas, lalu impor lagi.", failed.get("lembar"), failed.get("pesan"))
         if unreadable:
             message += " " + _("%s sel dilewati karena tidak terbaca sesuai jenis kolomnya.", unreadable)
-        warn = bool(failed or unreadable)
+        warn = bool(failed or unreadable or skipped or not sent_count)
         return {"type": "ir.actions.client", "tag": "display_notification",
                 "params": {"title": _("Impor isian SPT Tahunan"), "message": message,
                            "type": "warning" if warn else "success", "sticky": warn,

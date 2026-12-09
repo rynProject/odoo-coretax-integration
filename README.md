@@ -242,6 +242,8 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
 - **Faktur Masukan › Segarkan dari PajakMu**: membaca faktur masukan hasil tarikan DJP yang tersimpan di PajakMu untuk satu
   masa (kosongkan masa untuk semuanya). Event `faktur_masukan.prepopulated` menyegarkan masanya otomatis. Daftar ini hanya
   baca; baris yang hilang dari PajakMu tidak dihapus.
+  Daftar yang lebih panjang dari batas baca (5.000 faktur, 5.000 dokumen lain) dipotong: Odoo memberi peringatan, lalu
+  segarkan per masa untuk sisanya.
 - Pilih faktur di daftar lalu **Kreditkan** (pilih masa dan tahun kredit), **Tidak dikreditkan** (alasan minimal 3
   karakter), atau **Tidak valid** (alasan dan keterangan minimal 10 karakter). PajakMu menyimpan keputusan lalu
   mengonfirmasinya ke DJP lewat antrean; faktur yang dilewati PajakMu ditampilkan beserta alasannya, dan keputusan yang
@@ -264,6 +266,10 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
   berurutan ke PajakMu; bila satu lembar gagal, lembar sesudahnya tidak dikirim dan yang sebelumnya tetap tersimpan;
   pesan lembar yang gagal dan jumlah sel yang dilewati ditampilkan. Isian tidak bisa diubah saat konsep belum dimuat,
   setelah SPT dikirim, atau saat data DJP berubah dan sumber datanya belum dipilih di PajakMu.
+- Baris tabel yang diimpor ditambahkan sebagai baris baru: mengimpor ulang berkas yang sama menambah barisnya dua kali.
+  Setelah impor gagal di tengah jalan atau waktu habis (batas tunggu impor 180 detik), periksa isian SPT di PajakMu dulu,
+  lalu kosongkan lembar yang sudah tersimpan di berkas sebelum mengimpor lagi. Lembar yang dilewati dan sel yang tidak
+  terbaca ditampilkan sebagai peringatan; impor tanpa lembar berisi data juga diperingatkan.
 - Riwayat Sinkronisasi hanya mencatat nama dan ukuran berkas impor, tidak pernah isinya.
 - Tahap SPT Tahunan tidak punya event webhook: gunakan **Segarkan** atau **Baca dari PajakMu**. **Unduh SPT** dan **Unduh
   BPE** mengambil PDF dari DJP lewat PajakMu (BPE setelah dilaporkan).
