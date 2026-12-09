@@ -22,6 +22,8 @@ Menghubungkan Odoo dengan PajakMu (https://aksatax.id) melalui Public API-nya:
 * PPh pada tagihan vendor: pajak PPh (mis. PPh 23, PPh 4 ayat 2) per kode objek
   dengan akun terpisah, serta bukti potong otomatis per kode objek saat
   tagihan diposting, tetap sinkron saat tagihan dibatalkan atau dibuatkan nota kredit.
+* Dokumen Lain (ekspor, penyerahan, impor): isi atau impor dari CSV/XLSX, kirim
+  ke DJP, status otomatis, batalkan dengan alasan, dan PDF resmi.
 * Pencocokan pelanggan/vendor dengan Lawan Transaksi PajakMu (per perusahaan),
   termasuk memperbarui lawan transaksi yang sudah cocok.
 * API key per entitas atau tingkat grup (NPWP entitas dipilih per koneksi).
@@ -36,10 +38,17 @@ Versi 20.0.1.8.0: PDF Faktur Pajak disiapkan otomatis setelah disetujui
 dan "disenggol" ke DJP lewat PajakMu, Ganti e-Faktur sekali klik, serta
 pilihan Barang/Jasa dan kode barang/jasa per baris faktur.
 
+Versi 20.0.1.9.0: Dokumen Lain (dokumen yang dipersamakan faktur pajak) untuk
+ekspor, penyerahan, dan impor. Isi di Odoo atau impor dari CSV/XLSX (templat
+sama dengan impor PajakMu), periksa, lalu kirim ke DJP lewat PajakMu. Status
+kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
+bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
+memuat /dokumen-lain; perbarui PajakMu lebih dulu.
+
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "20.0.1.8.0",
+    "version": "20.0.1.9.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
