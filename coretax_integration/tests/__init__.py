@@ -19,3 +19,4 @@ from . import test_dokumen_lain
 from . import test_dokumen_lain_sync
 from . import test_dokumen_lain_import
 from . import test_ringkasan_fitur
+from . import test_faktur_masukan

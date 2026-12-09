@@ -311,6 +311,23 @@ class AksaTaxClient:
         return self.request("GET", f"/nota-retur/faktur-masukan/{faktur_masukan_id}/items",
                             operation="Ambil barang/jasa faktur masukan")
 
+    # Faktur Masukan: daftar hasil tarikan DJP yang tersimpan di PajakMu dan keputusan pengkreditan (diantrekan ke DJP).
+    def list_faktur_masukan(self, limit=100, **filters):
+        return self.request("GET", "/faktur-masukan", params={"limit": limit, **filters}, operation="Daftar faktur masukan")
+
+    def credit_faktur_masukan(self, ids, masa, tahun, idempotency_key):
+        return self.request("POST", "/faktur-masukan/kredit", payload={"ids": ids, "masaKredit": masa, "tahunKredit": tahun},
+                            idempotency_key=idempotency_key, operation="Kreditkan faktur masukan")
+
+    def uncredit_faktur_masukan(self, ids, alasan, idempotency_key):
+        return self.request("POST", "/faktur-masukan/tidak-dikreditkan", payload={"ids": ids, "alasan": alasan},
+                            idempotency_key=idempotency_key, operation="Tandai faktur masukan tidak dikreditkan")
+
+    def invalid_faktur_masukan(self, ids, alasan, keterangan, idempotency_key):
+        return self.request("POST", "/faktur-masukan/tidak-valid",
+                            payload={"ids": ids, "alasan": alasan, "keterangan": keterangan},
+                            idempotency_key=idempotency_key, operation="Tandai faktur masukan tidak valid")
+
     # Dokumen Lain (dipersamakan faktur pajak). PajakMu lama menjawab 404 NOT_FOUND untuk semua rute ini.
     def list_dokumen_lain(self, limit=25, **filters):
         return self.request("GET", "/dokumen-lain", params={"limit": limit, **filters}, operation="Daftar dokumen lain")

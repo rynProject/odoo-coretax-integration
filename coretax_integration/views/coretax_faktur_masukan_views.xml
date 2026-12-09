@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_coretax_faktur_masukan_list" model="ir.ui.view">
+        <field name="name">coretax.faktur.masukan.list</field>
+        <field name="model">coretax.faktur.masukan</field>
+        <field name="arch" type="xml">
+            <list string="Faktur Masukan" create="0" edit="0" delete="0"
+                  decoration-muted="state in ('batal', 'invalid')" decoration-success="state == 'dikreditkan'"
+                  decoration-warning="state == 'prepopulated'">
+                <field name="tanggal_faktur"/>
+                <field name="nomor_faktur"/>
+                <field name="nama_penjual"/>
+                <field name="masa_pajak"/>
+                <field name="tahun_pajak" string="Tahun"/>
+                <field name="nilai_dpp" sum="Total DPP"/>
+                <field name="nilai_ppn" sum="Total PPN"/>
+                <field name="state" widget="badge" decoration-success="state == 'dikreditkan'"
+                       decoration-warning="state == 'prepopulated'" decoration-danger="state == 'invalid'"
+                       decoration-muted="state in ('batal', 'tidak_dikreditkan')"/>
+                <field name="masa_kredit" optional="show"/>
+                <field name="proses_status" optional="hide"/>
+                <field name="last_error" optional="hide"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_coretax_faktur_masukan_form" model="ir.ui.view">
+        <field name="name">coretax.faktur.masukan.form</field>
+        <field name="model">coretax.faktur.masukan</field>
+        <field name="arch" type="xml">
+            <form string="Faktur Masukan" create="0" edit="0" delete="0">
+                <header>
+                    <field name="state" widget="statusbar" statusbar_visible="prepopulated,dikreditkan"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="nomor_faktur"/></h1></div>
+                    <group>
+                        <group string="Faktur">
+                            <field name="tanggal_faktur"/>
+                            <field name="kd_jenis_transaksi"/>
+                            <field name="fg_pengganti"/>
+                            <field name="masa_pajak"/>
+                            <field name="tahun_pajak"/>
+                            <field name="sumber"/>
+                        </group>
+                        <group string="Penjual">
+                            <field name="nama_penjual"/>
+                            <field name="npwp_penjual"/>
+                        </group>
+                        <group string="Nilai">
+                            <field name="nilai_dpp"/>
+                            <field name="nilai_ppn"/>
+                            <field name="nilai_ppnbm"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                        <group string="Pengkreditan">
+                            <field name="is_creditable"/>
+                            <field name="masa_kredit"/>
+                            <field name="tahun_kredit"/>
+                            <field name="proses_status"/>
+                            <field name="synced_at"/>
+                        </group>
+                    </group>
+                    <field name="last_error" invisible="not last_error" readonly="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_faktur_masukan_search" model="ir.ui.view">
+        <field name="name">coretax.faktur.masukan.search</field>
+        <field name="model">coretax.faktur.masukan</field>
+        <field name="arch" type="xml">
+            <search string="Cari faktur masukan">
+                <field name="nomor_faktur"/>
+                <field name="nama_penjual"/>
+                <field name="npwp_penjual"/>
+                <filter name="todo" string="Belum diputuskan" domain="[('state', '=', 'prepopulated')]"/>
+                <filter name="credited" string="Dikreditkan" domain="[('state', '=', 'dikreditkan')]"/>
+                <filter name="uncredited" string="Tidak dikreditkan" domain="[('state', '=', 'tidak_dikreditkan')]"/>
+                <filter name="void" string="Batal / tidak valid" domain="[('state', 'in', ('batal', 'invalid'))]"/>
+                <separator/>
+                <filter name="attention" string="Gagal dikonfirmasi ke DJP" domain="[('last_error', '!=', False)]"/>
+                <group>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_masa" string="Masa" context="{'group_by': 'masa_pajak'}"/>
+                    <filter name="group_seller" string="Penjual" context="{'group_by': 'nama_penjual'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_coretax_faktur_masukan" model="ir.actions.act_window">
+        <field name="name">Faktur Masukan</field>
+        <field name="res_model">coretax.faktur.masukan</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_coretax_faktur_masukan_search"/>
+        <field name="context">{'search_default_todo': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada faktur masukan</p>
+            <p>PajakMu menarik faktur masukan dari DJP. Pilih <b>Segarkan dari PajakMu</b> untuk membaca hasilnya di sini.</p>
+        </field>
+    </record>
+
+    <record id="view_coretax_faktur_masukan_sync_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.faktur.masukan.sync.wizard.form</field>
+        <field name="model">coretax.faktur.masukan.sync.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Segarkan faktur masukan">
+                <div class="alert alert-info" role="status">
+                    PajakMu menarik faktur masukan dari DJP sendiri (terjadwal pukul 06.00 WIB). Di sini Odoo membaca
+                    hasilnya dari PajakMu. Kosongkan masa untuk membaca semua masa.
+                </div>
+                <group>
+                    <field name="masa"/>
+                    <field name="tahun"/>
+                </group>
+                <footer>
+                    <button name="action_sync" type="object" string="Segarkan" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_faktur_masukan_sync" model="ir.actions.act_window">
+        <field name="name">Segarkan faktur masukan</field>
+        <field name="res_model">coretax.faktur.masukan.sync.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>
