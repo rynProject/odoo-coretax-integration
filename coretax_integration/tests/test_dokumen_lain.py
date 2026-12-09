@@ -249,3 +249,221 @@ class TestDokumenLain(DokumenLainCommon):
         self.assertEqual(len(refresh_keys), 2)
         self.assertNotEqual(refresh_keys[0], refresh_keys[1])
         self.assertNotIn("Idempotency-Key", fake.calls[2]["headers"])  # PUT idempoten
+
+
+def dl_body(status="DRAFT", **extra):
+    """Bentuk `publicDokumenLain` PajakMu."""
+    return {"id": DL_ID, "sisi": "KELUARAN", "status": status, "nomorDokumen": "PEB-1", "referensi": "odoo-1",
+            "kodeApproval": None, "statusKredit": None, "masaKredit": None, "tahunKredit": None, "alasanBatal": None,
+            "lastError": None, **extra}
+
+
+def dl_error(status, code, message, **extra):
+    return (status, {"error": {"code": code, "message": message, **extra}})
+
+
+@tagged("post_install", "-at_install")
+class TestDokumenLainKirim(DokumenLainCommon):
+    """Kirim ke DJP, perbarui status, hapus draf, dan penguncian dokumen yang sudah dikirim."""
+
+    def _routes(self, overrides=None):
+        routes = {
+            ("POST", "/dokumen-lain"): (201, dl_body()),
+            ("PUT", f"/dokumen-lain/{DL_ID}"): (200, dl_body()),
+            ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
+            ("POST", f"/dokumen-lain/{DL_ID}/segarkan"): (200, dl_body("APPROVED", kodeApproval="KA-1")),
+            ("GET", f"/dokumen-lain/{DL_ID}"): (200, dl_body()),
+            ("DELETE", f"/dokumen-lain/{DL_ID}"): (204, None),
+        }
+        routes.update(overrides or {})
+        return routes
+
+    def _send(self, doc, routes=None):
+        fake, patcher = self._patch(routes or self._routes())
+        with patcher:
+            result = doc.action_send()
+        return fake, result
+
+    def _paths(self, fake):
+        return [(c["method"], c["path"]) for c in fake.calls]
+
+    def test_send_creates_then_submits(self):
+        doc = self._doc()
+        fake, _result = self._send(doc)
+        self.assertEqual(self._paths(fake), [("POST", "/dokumen-lain"), ("POST", f"/dokumen-lain/{DL_ID}/kirim")])
+        self.assertEqual(doc.aksatax_id, DL_ID)
+        self.assertEqual(doc.state, "submitted")
+        self.assertEqual(fake.calls[0]["json"], doc._payload())
+        keys = [c["headers"]["Idempotency-Key"] for c in fake.calls]
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertTrue(all(key.startswith("odoo-") and f"-dokumen-lain-{doc.id}-v1-" in key for key in keys))
+
+    def test_idempotency_keys_are_stable_across_retries(self):
+        doc = self._doc()
+        fake_a, _r = self._send(doc, self._routes({("POST", f"/dokumen-lain/{DL_ID}/kirim"): dl_error(503, "UNAVAILABLE", "Mitra PJAP sibuk")}))
+        self.assertEqual(doc.state, "draft")
+        self.assertEqual(doc.aksatax_id, DL_ID)
+        fake_b, _r = self._send(doc)
+        key = lambda fake, path: next(c["headers"]["Idempotency-Key"] for c in fake.calls if c["path"] == path)  # noqa: E731
+        self.assertEqual(key(fake_a, f"/dokumen-lain/{DL_ID}/kirim"), key(fake_b, f"/dokumen-lain/{DL_ID}/kirim"))
+
+    def test_resend_after_failed_submit_updates_instead_of_creating(self):
+        doc = self._doc()
+        failing = self._routes({("POST", f"/dokumen-lain/{DL_ID}/kirim"): dl_error(503, "UNAVAILABLE", "Mitra PJAP sibuk")})
+        fake_a, _r = self._send(doc, failing)
+        paths = self._paths(fake_a)  # klien boleh mengulang kirim yang 503; yang penting draf dibuat sekali
+        self.assertEqual(paths[0], ("POST", "/dokumen-lain"))
+        self.assertEqual(set(paths[1:]), {("POST", f"/dokumen-lain/{DL_ID}/kirim")})
+        fake_b, _r = self._send(doc)
+        self.assertEqual(self._paths(fake_b), [("PUT", f"/dokumen-lain/{DL_ID}"), ("POST", f"/dokumen-lain/{DL_ID}/kirim")])
+        self.assertEqual(doc.state, "submitted")
+
+    def test_validation_error_keeps_draft_and_shows_message(self):
+        doc = self._doc()
+        routes = self._routes({("POST", "/dokumen-lain"): dl_error(422, "VALIDATION", "Kode dokumen OSD.00704 tidak berlaku")})
+        fake, result = self._send(doc, routes)
+        self.assertEqual(self._paths(fake), [("POST", "/dokumen-lain")])
+        self.assertEqual(doc.state, "draft")
+        self.assertFalse(doc.aksatax_id)
+        self.assertIn("Kode dokumen OSD.00704 tidak berlaku", doc.last_error)
+        self.assertEqual(result["tag"], "display_notification")
+        self.assertEqual(result["params"]["type"], "danger")
+        # perbaiki isian lalu kirim lagi: kunci idempotensi baru (isi berbeda tidak boleh memakai kunci lama)
+        doc.write({"nama_lawan": "Google LLC"})
+        fake2, _r = self._send(doc)
+        self.assertNotEqual(fake.calls[0]["headers"]["Idempotency-Key"], fake2.calls[0]["headers"]["Idempotency-Key"])
+        self.assertEqual(doc.state, "submitted")
+        self.assertFalse(doc.last_error)
+
+    def test_old_pajakmu_message_and_no_change(self):
+        doc = self._doc()
+        fake, patcher = self._patch({})  # rute tidak ada: 404 amplop NestJS
+        with patcher, self.assertRaises(UserError) as caught:
+            doc.action_send()
+        self.assertIn("butuh PajakMu versi terbaru", str(caught.exception))
+        self.assertEqual((doc.state, doc.aksatax_id, doc.last_error), ("draft", False, False))
+        self.assertEqual(doc.version, 1)
+
+    def test_send_blocked_by_check_errors(self):
+        doc = self._doc(npwp_lawan="123")
+        fake, patcher = self._patch(self._routes())
+        with patcher, self.assertRaises(UserError) as caught:
+            doc.action_send()
+        self.assertIn("NPWP", str(caught.exception))
+        self.assertEqual(fake.calls, [])
+
+    def test_rate_limited_asks_to_retry_later_without_changing_document(self):
+        doc = self._doc()
+        routes = self._routes({("POST", "/dokumen-lain"): dl_error(429, "RATE_LIMITED", "Terlalu banyak")})
+        _fake, patcher = self._patch(routes)
+        with patcher, self.assertRaises(UserError) as caught:
+            doc.action_send()
+        self.assertIn("coba lagi", str(caught.exception).lower())
+        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+
+    def test_only_draft_can_be_sent(self):
+        doc = self._doc()
+        doc.state = "submitted"
+        with self.assertRaises(UserError):
+            doc.action_send()
+
+    def test_apply_remote_approved(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        doc._apply_remote(dl_body("APPROVED", kodeApproval="KA-9"))
+        self.assertEqual(doc.state, "approved")
+        self.assertEqual(doc.kode_approval, "KA-9")
+        self.assertTrue(doc.last_sync)
+        self.assertFalse(doc.last_error)
+        self.assertTrue(any("disetujui DJP" in (m.body or "") for m in doc.message_ids))
+
+    def test_apply_remote_rejected_stores_error(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        doc._apply_remote(dl_body("REJECTED", lastError="Kode dokumen tidak berlaku"))
+        self.assertEqual(doc.state, "rejected")
+        self.assertEqual(doc.last_error, "Kode dokumen tidak berlaku")
+        self.assertTrue(any("ditolak DJP" in (m.body or "") for m in doc.message_ids))
+
+    def test_apply_remote_back_to_draft_explains_why(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        doc._apply_remote(dl_body("DRAFT", lastError="Penandatangan belum diatur"))
+        self.assertEqual(doc.state, "draft")
+        self.assertTrue(any("Penandatangan belum diatur" in (m.body or "") for m in doc.message_ids))
+
+    def test_apply_remote_cancel_rejected_by_djp(self):
+        doc = self._doc()
+        doc.write({"state": "cancel_requested", "aksatax_id": DL_ID})
+        doc._apply_remote(dl_body("APPROVED", lastError="Pembatalan ditolak"))
+        self.assertEqual(doc.state, "approved")
+        self.assertTrue(any("Pembatalan" in (m.body or "") and "tetap berlaku" in (m.body or "") for m in doc.message_ids))
+
+    def test_apply_remote_credit_fields(self):
+        doc = self._masukan()
+        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        doc._apply_remote(dl_body("APPROVED", sisi="MASUKAN", statusKredit="CREDITED", masaKredit=11, tahunKredit=2026))
+        self.assertEqual((doc.status_kredit, doc.masa_kredit, doc.tahun_kredit), ("CREDITED", 11, 2026))
+
+    def test_refresh_nudges_when_submitted_and_reads_when_draft(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            result = doc.action_refresh()
+        self.assertEqual(self._paths(fake), [("POST", f"/dokumen-lain/{DL_ID}/segarkan")])
+        self.assertEqual(doc.state, "approved")
+        self.assertEqual(result["tag"], "display_notification")
+        draft = self._doc(nomor_dokumen="PEB-2")
+        draft.aksatax_id = DL_ID
+        fake2, patcher = self._patch(self._routes())
+        with patcher:
+            draft.action_refresh()
+        self.assertEqual(self._paths(fake2), [("GET", f"/dokumen-lain/{DL_ID}")])
+
+    def test_refresh_not_found_returns_to_draft_without_remote_id(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        routes = self._routes({("POST", f"/dokumen-lain/{DL_ID}/segarkan"): dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")})
+        _fake, patcher = self._patch(routes)
+        with patcher:
+            doc.action_refresh()
+        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+        self.assertIn("tidak ditemukan di PajakMu", doc.last_error)
+        self.assertEqual(doc.version, 2)
+
+    def test_unlink_draft_deletes_remote_draft_and_ignores_missing(self):
+        doc = self._doc()
+        doc.aksatax_id = DL_ID
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            doc.unlink()
+        self.assertEqual(self._paths(fake), [("DELETE", f"/dokumen-lain/{DL_ID}")])
+        gone = self._doc(nomor_dokumen="PEB-3")
+        gone.aksatax_id = DL_ID
+        routes = self._routes({("DELETE", f"/dokumen-lain/{DL_ID}"): dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")})
+        _fake, patcher = self._patch(routes)
+        with patcher:
+            gone.unlink()
+        self.assertFalse(gone.exists())
+
+    def test_unlink_keeps_document_when_remote_delete_fails(self):
+        doc = self._doc()
+        doc.aksatax_id = DL_ID
+        routes = self._routes({("DELETE", f"/dokumen-lain/{DL_ID}"): dl_error(409, "DL_NOMOR", "Sudah diterima DJP")})
+        _fake, patcher = self._patch(routes)
+        with patcher, self.assertRaises(UserError):
+            doc.unlink()
+        self.assertTrue(doc.exists())
+
+    def test_sent_document_cannot_be_edited(self):
+        doc = self._doc()
+        doc.state = "submitted"
+        for vals in ({"nama_lawan": "X"}, {"jumlah_dpp": 5}, {"objek_ids": [(0, 0, {"nama": "Baru"})]}):
+            with self.assertRaises(UserError, msg=str(vals)):
+                doc.write(vals)
+        with self.assertRaises(UserError):
+            doc.objek_ids[0].write({"harga_satuan": 1})
+        with self.assertRaises(UserError):
+            doc.objek_ids[0].unlink()
+        doc.write({"last_error": "boleh"})  # kolom status tetap bisa ditulis

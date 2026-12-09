@@ -1,7 +1,12 @@
+import logging
 import re
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+
+from ..tools.client import AksaTaxError
+
+_logger = logging.getLogger(__name__)
 
 # Konstanta berikut disalin dari paket shared PajakMu (dokumen-lain.ts); uji kontrak di PajakMu mengunci kesamaannya.
 DL_DETAIL = (
@@ -33,6 +38,18 @@ DL_STATE_LABELS = [
 DL_STATES = {"DRAFT": "draft", "SUBMITTED": "submitted", "APPROVED": "approved", "REJECTED": "rejected",
              "CANCEL_REQUESTED": "cancel_requested", "CANCELLED": "cancelled"}
 NPWP_FOREIGN = "0" * 16
+# Galat sementara: kiriman belum tentu gagal di PajakMu, jadi percobaan ulang memakai kunci idempotensi yang sama.
+TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEMPOTENCY_IN_PROGRESS")
+OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
+                       "lebih dulu.")
+NOT_FOUND_MESSAGE = "Dokumen lain tidak ditemukan di PajakMu. Kirim ulang dari Odoo."
+# Isian yang dikunci setelah dokumen dikirim ke DJP (status dan data PajakMu tetap bisa ditulis sistem).
+CONTENT_FIELDS = frozenset({
+    "sisi", "detail_transaksi", "kode_dokumen", "dokumen_transaksi", "keterangan_tambahan", "ref_doc", "fg_pengganti",
+    "nomor_dokumen", "nomor_dokumen_diganti", "tanggal_dokumen", "tanggal_dokumen_diganti", "masa_pajak",
+    "tahun_pajak", "referensi", "partner_id", "npwp_lawan", "nama_lawan", "alamat_lawan", "jumlah_dpp", "jumlah_ppn",
+    "jumlah_ppnbm", "objek_ids",
+})
 
 
 def _digits(value):
@@ -158,11 +175,31 @@ class CoretaxDokumenLain(models.Model):
             rec.nama_lawan = partner.name
             rec.alamat_lawan = partner._coretax_value("address", connection)
 
+    def _assert_editable(self):
+        for rec in self:
+            if rec.state != "draft":
+                raise UserError(_("Dokumen lain %s sudah dikirim ke DJP sehingga isiannya tidak bisa diubah. "
+                                  "Batalkan dokumennya bila perlu.", rec.name))
+
+    def write(self, vals):
+        if CONTENT_FIELDS & vals.keys():
+            self._assert_editable()
+        return super().write(vals)
+
     def unlink(self):
         for rec in self:
             if rec.state != "draft":
                 raise UserError(_("Dokumen lain %s sudah dikirim ke DJP sehingga tidak bisa dihapus. "
                                   "Batalkan dokumennya bila perlu.", rec.name))
+        for rec in self.filtered("aksatax_id"):
+            # Draf yang sudah dibuat di PajakMu ikut dihapus; yang sudah tidak ada di sana tidak menghalangi.
+            client = self.env["coretax.connection"]._for_company(rec.company_id)._client(rec)
+            try:
+                client.delete_dokumen_lain(rec.aksatax_id)
+            except AksaTaxError as exc:
+                if exc.code != "NOT_FOUND":
+                    raise UserError(_("Draf %(name)s tidak bisa dihapus di PajakMu, jadi tidak dihapus dari Odoo: %(message)s",
+                                      name=rec.name, message=exc.full_message())) from exc
         return super().unlink()
 
     # ── isian ke PajakMu ──────────────────────────────────────────────
@@ -251,6 +288,160 @@ class CoretaxDokumenLain(models.Model):
             self._check_keluaran(error, kd)
         return problems
 
+    # ── kirim ke DJP ──────────────────────────────────────────────────
+    @staticmethod
+    def _notification(message, kind="success"):
+        return {"type": "ir.actions.client", "tag": "display_notification",
+                "params": {"title": _("Dokumen Lain"), "message": message, "type": kind, "sticky": kind == "danger",
+                           "next": {"type": "ir.actions.act_window_close"}}}
+
+    def action_send(self):
+        """Kirim ke DJP lewat PajakMu: buat draf (atau perbarui draf yang sudah ada) lalu kirim. Aturan Coretax
+        diperiksa PajakMu; jawaban galatnya ditampilkan apa adanya dan dokumen tetap draft."""
+        result = True
+        for rec in self:
+            if rec.state != "draft":
+                raise UserError(_("Dokumen lain %s tidak bisa dikirim pada status ini.", rec.name))
+            errors = [message for level, message in rec._check() if level == "error"]
+            if errors:
+                raise UserError("\n".join(errors))
+            result = rec._send_to_pajakmu()
+        return result
+
+    def _send_to_pajakmu(self):
+        self.ensure_one()
+        client = self.env["coretax.connection"]._for_company(self.company_id)._client(self)
+        base = self._idempotency_base()
+        step = "buat" if not self.aksatax_id else "ubah"
+        try:
+            if not self.aksatax_id:
+                data = client.create_dokumen_lain(self._payload(), f"{base}-buat")
+                self.write({"aksatax_id": data.get("id")})
+            else:
+                client.update_dokumen_lain(self.aksatax_id, self._payload())
+            step = "kirim"
+            sent = client.send_dokumen_lain(self.aksatax_id, f"{base}-kirim-{self.send_attempt + 1}")
+        except AksaTaxError as exc:
+            return self._send_failed(exc, step, client)
+        self.write({"state": DL_STATES.get((sent.get("status") or "").upper(), "submitted"),
+                    "send_attempt": self.send_attempt + 1, "last_error": False, "last_sync": fields.Datetime.now()})
+        self.message_post(body=_("Dokumen lain %s dikirim ke DJP.", self.nomor_dokumen))
+        return self._notification(_("Dokumen lain %s dikirim ke DJP. Statusnya diperbarui otomatis.", self.nomor_dokumen))
+
+    def _send_failed(self, exc, step, client):
+        self.ensure_one()
+        if step == "buat" and exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
+            raise UserError(_(OLD_PAJAKMU_MESSAGE)) from exc
+        if step == "buat" and exc.code == "RATE_LIMITED":
+            raise UserError(_("PajakMu sedang membatasi permintaan. Coba lagi sebentar lagi. %s", exc.user_message)) from exc
+        if exc.code == "NOT_FOUND":
+            self._mark_not_found()
+            return self._notification(_(NOT_FOUND_MESSAGE), "danger")
+        if step == "ubah" and exc.status == 409:
+            # Draf di PajakMu sudah bukan draft (mis. jawaban kirim sebelumnya hilang): ikuti status sebenarnya.
+            try:
+                self._apply_remote(client.get_dokumen_lain(self.aksatax_id))
+                return self._notification(_("Dokumen lain %s sudah diproses PajakMu; statusnya diperbarui.", self.nomor_dokumen))
+            except AksaTaxError:
+                pass
+        vals = {"last_error": exc.full_message(), "last_sync": fields.Datetime.now()}
+        if exc.code not in TRANSIENT_CODES:
+            # Isi berbeda tidak boleh memakai kunci idempotensi lama.
+            vals["version" if step == "buat" else "send_attempt"] = (self.version if step == "buat" else self.send_attempt) + 1
+        self.write(vals)
+        self.message_post(body=_("Dokumen lain %(nomor)s belum terkirim: %(message)s", nomor=self.nomor_dokumen,
+                                 message=exc.user_message))
+        return self._notification(exc.full_message(), "danger")
+
+    def _mark_not_found(self):
+        self.ensure_one()
+        self.write({"state": "draft", "aksatax_id": False, "version": self.version + 1, "send_attempt": 0,
+                    "last_error": _(NOT_FOUND_MESSAGE), "last_sync": fields.Datetime.now()})
+
+    # ── pembaruan dari PajakMu ────────────────────────────────────────
+    def _remote_get(self, client):
+        self.ensure_one()
+        return client.get_dokumen_lain(self.aksatax_id)
+
+    def _apply_remote(self, data):
+        """Isi dari bentuk `publicDokumenLain` PajakMu."""
+        self.ensure_one()
+        old = self.state
+        vals = {"last_sync": fields.Datetime.now()}
+        state = DL_STATES.get((data.get("status") or "").upper())
+        if state:
+            vals["state"] = state
+        if data.get("id"):
+            vals["aksatax_id"] = data["id"]
+        for key, name in (("kodeApproval", "kode_approval"), ("alasanBatal", "alasan_batal"),
+                          ("statusKredit", "status_kredit"), ("masaKredit", "masa_kredit"),
+                          ("tahunKredit", "tahun_kredit")):
+            if key in data:
+                vals[name] = data.get(key) or False
+        if "lastError" in data:
+            vals["last_error"] = data.get("lastError") or False
+        elif state and state != "rejected":
+            vals["last_error"] = False
+        self.write(vals)
+        if state and state != old:
+            self._after_state_change(old)
+
+    def _after_state_change(self, old):
+        """Catat hasil di chatter dan beri tahu pembuat dokumen."""
+        self.ensure_one()
+        nomor = self.nomor_dokumen
+        reason = re.sub(r"^Pembatalan ditolak:\s*", "", self.last_error or "").strip().rstrip(".")
+        kind = "success"
+        if self.state == "approved" and old == "cancel_requested":
+            body = _("Pembatalan dokumen lain %(nomor)s tidak berhasil: %(reason)s. Dokumen tetap berlaku.",
+                     nomor=nomor, reason=reason or _("tanpa keterangan"))
+            kind = "warning"
+        elif self.state == "approved":
+            body = _("Dokumen lain %s disetujui DJP.", nomor)
+        elif self.state == "rejected":
+            body = _("Dokumen lain %(nomor)s ditolak DJP: %(reason)s.", nomor=nomor, reason=reason or _("tanpa keterangan"))
+            kind = "danger"
+        elif self.state == "cancelled":
+            body = _("Dokumen lain %s dibatalkan.", nomor)
+        elif self.state == "draft" and old == "submitted":
+            body = _("Dokumen lain %(nomor)s kembali ke draft: %(reason)s. Perbaiki lalu kirim lagi.",
+                     nomor=nomor, reason=reason or _("tanpa keterangan"))
+            kind = "warning"
+        else:
+            return
+        self.message_post(body=body)
+        if self.state in ("approved", "rejected"):
+            self._notify_responsible(body, kind)
+
+    def _notify_responsible(self, message, kind="success"):
+        """Notifikasi singkat ke pembuat dokumen. Tidak pernah melempar galat."""
+        self.ensure_one()
+        user = self.create_uid
+        if not user or user == self.env.ref("base.user_root"):
+            return
+        try:
+            self.env["bus.bus"]._sendone(user, "simple_notification", {
+                "title": _("Dokumen Lain %s", self.display_name), "message": message, "type": kind, "sticky": False})
+        except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
+            _logger.warning("Notifikasi dokumen lain %s gagal dikirim", self.id, exc_info=True)
+
+    def action_refresh(self):
+        """Perbarui status dari PajakMu. Dokumen yang menunggu DJP "disenggol" (periksa ke DJP sekarang)."""
+        for rec in self.filtered("aksatax_id"):
+            client = self.env["coretax.connection"]._for_company(rec.company_id)._client(rec)
+            try:
+                if rec.state in ("submitted", "cancel_requested"):
+                    data = client.refresh_dokumen_lain(rec.aksatax_id)
+                else:
+                    data = rec._remote_get(client)
+            except AksaTaxError as exc:
+                if exc.code == "NOT_FOUND":
+                    rec._mark_not_found()
+                    continue
+                raise UserError(exc.full_message()) from exc
+            rec._apply_remote(data)
+        return self._notification(_("Status dokumen lain diperbarui dari PajakMu."))
+
     def _check_keluaran(self, error, kd):
         detail = self.detail_transaksi
         if not (self.alamat_lawan or "").strip():
@@ -304,6 +495,20 @@ class CoretaxDokumenLainObjek(models.Model):
     def _compute_dpp(self):
         for line in self:
             line.dpp = round(line.harga_satuan * line.jumlah - line.diskon, 2)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self.env["coretax.dokumen.lain"].browse([v["dokumen_id"] for v in vals_list if v.get("dokumen_id")])._assert_editable()
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if vals.keys() - {"sequence"}:
+            self.dokumen_id._assert_editable()
+        return super().write(vals)
+
+    def unlink(self):
+        self.dokumen_id._assert_editable()
+        return super().unlink()
 
     @api.onchange("harga_satuan", "jumlah", "diskon", "tarif_ppn")
     def _onchange_ppn(self):
