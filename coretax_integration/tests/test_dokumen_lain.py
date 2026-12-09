@@ -1,7 +1,7 @@
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
-from .common import CoretaxTestCommon
+from .common import CoretaxTestCommon, FakeResponse
 
 DL_ID = "33333333-3333-4333-8333-333333333333"
 
@@ -600,3 +600,90 @@ class TestDokumenLainAksi(DokumenLainCommon):
         self.assertEqual(buttons["action_open_cancel_wizard"].get("invisible"), "state != 'approved'")
         self.assertEqual(buttons["action_download_pdf"].get("invisible"), "state != 'approved'")
         self.assertIn("action_refresh", buttons)
+
+
+@tagged("post_install", "-at_install")
+class TestDokumenLainAdopsi(DokumenLainCommon):
+    """Respons buat yang hilang meninggalkan draf yatim di PajakMu: Odoo mengadopsinya, bukan terblokir."""
+
+    LIST = ("GET", "/dokumen-lain")
+
+    def _routes(self, create, listing=None):
+        return {
+            ("POST", "/dokumen-lain"): create,
+            ("PUT", f"/dokumen-lain/{DL_ID}"): (200, dl_body()),
+            ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
+            self.LIST: listing if listing is not None else (200, {"data": [], "total": 0, "page": 1, "limit": 200}),
+        }
+
+    def _orphan(self, doc, **extra):
+        return (200, {"data": [dl_body("DRAFT", nomorDokumen=doc.nomor_dokumen, referensi=doc._payload()["referensi"], **extra)],
+                      "total": 1, "page": 1, "limit": 200})
+
+    def test_duplicate_number_adopts_orphan_draft_then_updates_and_sends(self):
+        doc = self._doc()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        fake, patcher = self._patch(self._routes(duplicate, self._orphan(doc)))
+        with patcher:
+            doc.action_send()
+        paths = [(c["method"], c["path"]) for c in fake.calls]
+        self.assertEqual(paths[0], ("POST", "/dokumen-lain"))
+        self.assertIn(("GET", "/dokumen-lain"), paths)
+        self.assertEqual(paths[-2:], [("PUT", f"/dokumen-lain/{DL_ID}"), ("POST", f"/dokumen-lain/{DL_ID}/kirim")])
+        self.assertEqual((doc.aksatax_id, doc.state), (DL_ID, "submitted"))
+        listing = next(c for c in fake.calls if c["method"] == "GET")
+        self.assertEqual(listing["params"]["status"], "DRAFT")
+        self.assertEqual((listing["params"]["sisi"], listing["params"]["masa"], listing["params"]["tahun"]), ("KELUARAN", 10, 2026))
+
+    def test_idempotency_conflict_also_adopts_orphan(self):
+        doc = self._doc()
+        conflict = (409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "x"}})
+        _fake, patcher = self._patch(self._routes(conflict, self._orphan(doc)))
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.aksatax_id, doc.state), (DL_ID, "submitted"))
+
+    def test_duplicate_without_matching_orphan_explains_and_stays_draft(self):
+        doc = self._doc()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        other = (200, {"data": [dl_body("DRAFT", nomorDokumen="LAIN", referensi="x")], "total": 1, "page": 1, "limit": 200})
+        _fake, patcher = self._patch(self._routes(duplicate, other))
+        with patcher:
+            result = doc.action_send()
+        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+        self.assertIn("Nomor dokumen sudah dipakai", doc.last_error)
+        self.assertEqual(result["params"]["type"], "danger")
+
+    def test_orphan_with_other_referensi_is_not_adopted(self):
+        doc = self._doc()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        foreign = (200, {"data": [dl_body("DRAFT", nomorDokumen=doc.nomor_dokumen, referensi="dibuat-di-pajakmu")], "total": 1,
+                         "page": 1, "limit": 200})
+        _fake, patcher = self._patch(self._routes(duplicate, foreign))
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+
+    def test_idempotency_conflict_text_is_not_about_efaktur(self):
+        from ..tools.client import FRIENDLY_ERRORS
+        self.assertNotIn("e-Faktur", FRIENDLY_ERRORS["IDEMPOTENCY_CONFLICT"])
+
+    def test_objek_rule_isolates_companies(self):
+        other = self.env["res.company"].create({"name": "Perusahaan Lain"})
+        foreign = self.env["coretax.dokumen.lain"].sudo().create({
+            "company_id": other.id, "sisi": "keluaran", "detail_transaksi": "TD.00313", "kode_dokumen": "OSD.00704",
+            "nomor_dokumen": "ASING-1", "tanggal_dokumen": "2026-10-05", "npwp_lawan": "0" * 16, "nama_lawan": "X",
+            "alamat_lawan": "Y", "objek_ids": [self._objek()]})
+        mine = self._doc(nomor_dokumen="MILIK-1")
+        user = self._user("rule_plain", "coretax_integration.group_coretax_user", "base.group_user")
+        visible = self.env["coretax.dokumen.lain.objek"].with_user(user).search([])
+        self.assertIn(mine.objek_ids, visible)
+        self.assertFalse(visible & foreign.objek_ids)
+
+    def test_send_throttled_raises_typed_error(self):
+        from ..models.coretax_dokumen_lain import DokumenLainThrottled
+        doc = self._doc()
+        limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
+        _fake, patcher = self._patch({("POST", "/dokumen-lain"): limited})
+        with patcher, self.assertRaises(DokumenLainThrottled):
+            doc.action_send()

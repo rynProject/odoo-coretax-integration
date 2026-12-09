@@ -44,6 +44,12 @@ TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEM
 OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
                        "lebih dulu.")
 NOT_FOUND_MESSAGE = "Dokumen lain tidak ditemukan di PajakMu. Kirim ulang dari Odoo."
+# Kirim massal (impor "Langsung kirim", "Kirim terpilih"): satu permintaan Odoo dibatasi waktunya, dan PajakMu membatasi
+# 120 permintaan per menit (2 per dokumen). Sisanya tetap draf dan dikirim dari daftar.
+SEND_BATCH = 25
+MAX_CONSECUTIVE_FAILURES = 3
+# Jawaban "nomor sudah dipakai" / "kunci idempotensi beda" pada buat bisa berarti draf yatim dari jawaban buat yang hilang.
+ORPHAN_CODES = ("DL_DUPLIKAT", "IDEMPOTENCY_CONFLICT")
 # Isian yang dikunci setelah dokumen dikirim ke DJP (status dan data PajakMu tetap bisa ditulis sistem).
 CONTENT_FIELDS = frozenset({
     "sisi", "detail_transaksi", "kode_dokumen", "dokumen_transaksi", "keterangan_tambahan", "ref_doc", "fg_pengganti",
@@ -51,6 +57,10 @@ CONTENT_FIELDS = frozenset({
     "tahun_pajak", "referensi", "partner_id", "npwp_lawan", "nama_lawan", "alamat_lawan", "jumlah_dpp", "jumlah_ppn",
     "jumlah_ppnbm", "objek_ids",
 })
+
+
+class DokumenLainThrottled(UserError):
+    """PajakMu membatasi permintaan: pengiriman massal berhenti, sisanya dicoba lagi nanti."""
 
 
 def _digits(value):
@@ -296,10 +306,14 @@ class CoretaxDokumenLain(models.Model):
 
     # ── kirim ke DJP ──────────────────────────────────────────────────
     @staticmethod
-    def _notification(message, kind="success"):
-        return {"type": "ir.actions.client", "tag": "display_notification",
-                "params": {"title": _("Dokumen Lain"), "message": message, "type": kind, "sticky": kind == "danger",
-                           "next": {"type": "ir.actions.act_window_close"}}}
+    def _notification(message, kind="success", throttled=False, reload=False):
+        action = {"type": "ir.actions.client", "tag": "display_notification",
+                  "params": {"title": _("Dokumen Lain"), "message": message, "type": kind, "sticky": kind != "success",
+                             "next": {"type": "ir.actions.client", "tag": "soft_reload"} if reload
+                             else {"type": "ir.actions.act_window_close"}}}
+        if throttled:
+            action["throttled"] = True  # penanda untuk pengirim massal; klien web mengabaikannya
+        return action
 
     def action_send(self):
         """Kirim ke DJP lewat PajakMu: buat draf (atau perbarui draf yang sudah ada) lalu kirim. Aturan Coretax
@@ -314,6 +328,84 @@ class CoretaxDokumenLain(models.Model):
             result = rec._send_to_pajakmu()
         return result
 
+    def _send_many(self):
+        """Kirim draf satu per satu, masing-masing dalam savepoint sendiri (gagal satu tidak menghentikan yang lain).
+        Paling banyak SEND_BATCH dokumen sekali jalan; berhenti saat PajakMu membatasi permintaan atau setelah
+        MAX_CONSECUTIVE_FAILURES kegagalan beruntun. Hasil: daftar (dokumen, "sent" | "failed" | "waiting", pesan)."""
+        results, failures, stop = [], 0, None
+        for index, doc in enumerate(self):
+            if stop or index >= SEND_BATCH:
+                results.append((doc, "waiting", stop or _(
+                    "Dikirim paling banyak %s dokumen sekali jalan. Kirim sisanya dari daftar (Kirim terpilih).", SEND_BATCH)))
+                continue
+            status, message = doc._send_quietly()
+            results.append((doc, status, message))
+            if status == "sent":
+                failures = 0
+            elif status == "throttled":
+                results[-1] = (doc, "failed", message)
+                stop = _("PajakMu sedang membatasi permintaan; pengiriman dihentikan. Kirim sisanya sebentar lagi dari daftar.")
+            else:
+                failures += 1
+                if failures >= MAX_CONSECUTIVE_FAILURES:
+                    stop = _("Pengiriman dihentikan setelah %s kegagalan beruntun. Periksa galatnya, lalu kirim sisanya "
+                             "dari daftar.", MAX_CONSECUTIVE_FAILURES)
+        return results
+
+    def _send_quietly(self):
+        """(status, pesan) satu dokumen: "sent", "failed", atau "throttled" (PajakMu membatasi permintaan)."""
+        self.ensure_one()
+        try:
+            with self.env.cr.savepoint():
+                result = self.action_send()
+        except DokumenLainThrottled as exc:
+            return "throttled", exc.args[0]
+        except UserError as exc:
+            return "failed", exc.args[0] if exc.args else str(exc)
+        if result.get("throttled"):
+            return "throttled", self.last_error or _("PajakMu sedang membatasi permintaan.")
+        if self.state == "draft":
+            return "failed", self.last_error or _("tanpa keterangan")
+        return "sent", None
+
+    def action_send_selected(self):
+        """Kirim draf terpilih dari daftar (paling banyak SEND_BATCH sekali jalan)."""
+        drafts = self.filtered(lambda rec: rec.state == "draft")
+        if not drafts:
+            raise UserError(_("Pilih dokumen lain berstatus Draft untuk dikirim."))
+        results = drafts._send_many()
+        sent = sum(1 for _doc, status, _message in results if status == "sent")
+        message = _("%(sent)s dari %(total)s dokumen dikirim ke DJP.", sent=sent, total=len(drafts))
+        problems = [f"{doc.nomor_dokumen}: {text}" for doc, status, text in results if status != "sent"]
+        if problems:
+            message += "\n" + "\n".join(problems[:5]) + ("\n..." if len(problems) > 5 else "")
+        return self._notification(message, "success" if sent == len(drafts) else "warning", reload=True)
+
+    def _create_remote(self, client, base):
+        """POST draf. Bila PajakMu menjawab nomor sudah dipakai atau kunci idempotensi beda, draf yatim dari jawaban
+        buat yang hilang diadopsi (id-nya dipakai; isinya diperbarui lewat PUT). Hasil: True bila diadopsi."""
+        try:
+            data = client.create_dokumen_lain(self._payload(), f"{base}-buat")
+        except AksaTaxError as exc:
+            orphan = self._find_orphan(client) if exc.code in ORPHAN_CODES else None
+            if not orphan:
+                raise
+            self.write({"aksatax_id": orphan})
+            return True
+        self.write({"aksatax_id": data.get("id")})
+        return False
+
+    def _find_orphan(self, client):
+        """Id draf di PajakMu dengan nomor dan referensi yang sama dengan dokumen ini, atau None."""
+        self.ensure_one()
+        payload = self._payload()
+        listing = client.list_dokumen_lain(
+            limit=200, status="DRAFT", sisi=payload["sisi"], masa=payload["masaPajak"], tahun=payload["tahunPajak"])
+        for row in listing.get("data") or []:
+            if row.get("nomorDokumen") == payload["nomorDokumen"] and (row.get("referensi") or "") == payload["referensi"]:
+                return row.get("id")
+        return None
+
     def _send_to_pajakmu(self):
         self.ensure_one()
         client = self.env["coretax.connection"]._for_company(self.company_id)._client(self)
@@ -321,8 +413,9 @@ class CoretaxDokumenLain(models.Model):
         step = "buat" if not self.aksatax_id else "ubah"
         try:
             if not self.aksatax_id:
-                data = client.create_dokumen_lain(self._payload(), f"{base}-buat")
-                self.write({"aksatax_id": data.get("id")})
+                if self._create_remote(client, base):
+                    step = "ubah"
+                    client.update_dokumen_lain(self.aksatax_id, self._payload())
             else:
                 client.update_dokumen_lain(self.aksatax_id, self._payload())
             step = "kirim"
@@ -340,7 +433,7 @@ class CoretaxDokumenLain(models.Model):
         if step == "buat" and exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
             raise UserError(_(OLD_PAJAKMU_MESSAGE)) from exc
         if step == "buat" and exc.code == "RATE_LIMITED":
-            raise UserError(_("PajakMu sedang membatasi permintaan. Coba lagi sebentar lagi. %s", exc.user_message)) from exc
+            raise DokumenLainThrottled(_("PajakMu sedang membatasi permintaan. Coba lagi sebentar lagi. %s", exc.user_message)) from exc
         if exc.code == "NOT_FOUND":
             self._mark_not_found()
             return self._notification(_(NOT_FOUND_MESSAGE), "danger")
@@ -358,7 +451,7 @@ class CoretaxDokumenLain(models.Model):
         self.write(vals)
         self.message_post(body=_("Dokumen lain %(nomor)s belum terkirim: %(message)s", nomor=self.nomor_dokumen,
                                  message=exc.user_message))
-        return self._notification(exc.full_message(), "danger")
+        return self._notification(exc.full_message(), "danger", throttled=exc.code == "RATE_LIMITED")
 
     def _mark_not_found(self):
         self.ensure_one()
