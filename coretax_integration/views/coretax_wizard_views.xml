@@ -101,14 +101,14 @@
                 </div>
                 <field name="move_id" readonly="1"/>
                 <field name="line_ids" nolabel="1">
-                    <list editable="bottom" create="0" delete="0">
+                    <tree editable="bottom" create="0" delete="0">
                         <field name="move_line_id" column_invisible="1"/>
                         <field name="name" readonly="1"/>
                         <field name="product_id" readonly="1"/>
                         <field name="item_type"/>
                         <field name="product_code_id" options="{'no_create': True}"
                                domain="[('coretax_kind', '=', item_type)] if item_type else []"/>
-                    </list>
+                    </tree>
                 </field>
                 <footer>
                     <button name="action_save" type="object" string="Simpan" class="btn-primary"/>
@@ -336,7 +336,7 @@
                 <div invisible="step != 'result'">
                     <div class="alert alert-success" role="status"><field name="summary" readonly="1"/></div>
                     <field name="line_ids" readonly="1">
-                        <list decoration-danger="level == 'error'" decoration-warning="level == 'warning'"
+                        <tree decoration-danger="level == 'error'" decoration-warning="level == 'warning'"
                               decoration-muted="level == 'skipped'" decoration-success="level == 'ok'">
                             <field name="row"/>
                             <field name="sheet" optional="hide"/>
@@ -345,7 +345,7 @@
                                    decoration-warning="level == 'warning'" decoration-danger="level == 'error'"/>
                             <field name="message"/>
                             <field name="dokumen_id" optional="hide"/>
-                        </list>
+                        </tree>
                     </field>
                 </div>
                 <footer>
