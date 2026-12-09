@@ -97,6 +97,35 @@
                     </div>
                 </section>
 
+                <!-- fitur lain: Dokumen Lain, Nota Retur, Bukti Potong, Lawan Transaksi -->
+                <section t-if="this.d.features and this.d.features.length" class="o_ctx_features_section" aria-label="Fitur lain">
+                    <h2 class="o_ctx_section_title">Fitur lain</h2>
+                    <div class="o_ctx_features">
+                        <article t-foreach="this.d.features" t-as="f" t-key="f.key" class="o_ctx_card o_ctx_feature">
+                            <div class="o_ctx_card_head">
+                                <h2><i t-attf-class="fa {{ f.icon }} me-2"/><t t-out="f.title"/></h2>
+                                <span t-if="f.attention" class="o_ctx_chip is-danger" t-out="f.attention + ' perlu tindakan'"/>
+                            </div>
+                            <ul class="o_ctx_feature_stats">
+                                <li t-foreach="f.stats" t-as="stat" t-key="stat.key">
+                                    <button type="button" t-attf-class="o_ctx_feature_stat is-{{ stat.tone }} {{ stat.count ? '' : 'is-empty' }}"
+                                            t-on-click="() => this.openFeature(stat)">
+                                        <span class="o_ctx_feature_value" t-out="stat.count"/>
+                                        <span class="o_ctx_feature_label" t-out="stat.label"/>
+                                    </button>
+                                </li>
+                            </ul>
+                            <div class="o_ctx_feature_foot">
+                                <small class="text-muted">Total <t t-out="f.total"/></small>
+                                <button t-foreach="f.links" t-as="link" t-key="link.xmlid" type="button"
+                                        class="btn btn-sm btn-secondary" t-on-click="() => this.openFeature(link)">
+                                    <i t-attf-class="fa {{ link.icon }} me-1"/><t t-out="link.label"/>
+                                </button>
+                            </div>
+                        </article>
+                    </div>
+                </section>
+
                 <div class="o_ctx_main">
                     <!-- aktivitas terbaru -->
                     <section class="o_ctx_card o_ctx_recent">
