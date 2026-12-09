@@ -28,6 +28,7 @@ REFRESH_AFTER_MINUTES = 10
 REFRESH_BATCH = 40
 # Paling banyak panggilan "periksa DJP sekarang" per putaran sinkron per koneksi (batas laju PajakMu 120/menit).
 NUDGE_BATCH = 20
+WEBHOOK_TOUCH_INTERVAL = timedelta(minutes=5)
 
 # Pemetaan data lawan transaksi -> field kontak Odoo bawaan.
 DEFAULT_PARTNER_MAPPING = {
@@ -326,7 +327,12 @@ class CoretaxConnection(models.Model):
         return True
 
     def _touch_webhook(self):
-        self.sudo().write({"last_webhook_at": fields.Datetime.now()})
+        """Catat kiriman webhook terakhir, paling sering tiap 5 menit: putaran sinkron menahan transaksi selama panggilan
+        HTTP lalu menulis baris koneksi yang sama, dan tulisan webhook yang lebih dulu selesai membuatnya gagal bentrok."""
+        now = fields.Datetime.now()
+        for connection in self.sudo():
+            if not connection.last_webhook_at or now - connection.last_webhook_at >= WEBHOOK_TOUCH_INTERVAL:
+                connection.write({"last_webhook_at": now})
 
     def _refresh_pending(self, client):
         threshold = fields.Datetime.now() - timedelta(minutes=REFRESH_AFTER_MINUTES)
@@ -361,7 +367,9 @@ class CoretaxConnection(models.Model):
             try:
                 bupot._apply_status(client.document_status("bupot-unifikasi", bupot.aksatax_id))
                 count += 1
-            except AksaTaxError:
+            except AksaTaxError as exc:
+                if exc.code == "RATE_LIMITED":
+                    return count  # batas laju: hentikan seluruh putaran
                 continue
         returs = self.env["coretax.retur"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
@@ -373,6 +381,8 @@ class CoretaxConnection(models.Model):
                 retur._apply_remote(client.get_retur(retur.aksatax_id))
                 count += 1
             except AksaTaxError as exc:
+                if exc.code == "RATE_LIMITED":
+                    return count  # batas laju: hentikan seluruh putaran
                 if exc.code == "NOT_FOUND":
                     retur._mark_not_found()
                 continue
