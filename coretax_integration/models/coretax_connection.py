@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 from odoo.modules import module as odoo_module
 
 from ..tools.client import AksaTaxClient, AksaTaxError
+from .coretax_faktur import NUDGE_STATES, REFRESH_STATES
 
 _logger = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ EVENT_PAGES_PER_RUN = 10
 # Dokumen yang masih diproses dicek ulang statusnya setelah selang ini.
 REFRESH_AFTER_MINUTES = 10
 REFRESH_BATCH = 40
+# Paling banyak panggilan "periksa DJP sekarang" per putaran sinkron per koneksi (batas laju PajakMu 120/menit).
+NUDGE_BATCH = 20
 
 # Pemetaan data lawan transaksi -> field kontak Odoo bawaan.
 DEFAULT_PARTNER_MAPPING = {
@@ -86,7 +89,7 @@ class CoretaxConnection(models.Model):
     ], string="Pilihan awal saat mengirim", default="send", required=True)
 
     sync_method = fields.Selection([
-        ("poll", "Otomatis setiap 5 menit (disarankan)"),
+        ("poll", "Otomatis setiap menit (disarankan)"),
         ("webhook", "Webhook - lebih cepat, butuh alamat Odoo yang bisa diakses dari internet"),
     ], string="Cara menerima hasil DJP", default="poll", required=True)
     webhook_secret = fields.Char(string="Webhook Secret", copy=False, groups="coretax_integration.group_coretax_manager",
@@ -94,6 +97,9 @@ class CoretaxConnection(models.Model):
     webhook_url = fields.Char(string="Alamat webhook untuk PajakMu", compute="_compute_webhook_url")
     event_cursor = fields.Integer(string="Posisi event terakhir", default=0, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Sinkronisasi terakhir", readonly=True, copy=False)
+    last_webhook_at = fields.Datetime(string="Webhook terakhir diterima", readonly=True, copy=False,
+                                      help="Kapan PajakMu terakhir mengirim webhook ke Odoo. Kosong = belum pernah; "
+                                           "Odoo hanya mengandalkan pengecekan berkala.")
 
     # ── lawan transaksi ───────────────────────────────────────────────
     auto_register_partner = fields.Boolean(
@@ -307,20 +313,31 @@ class CoretaxConnection(models.Model):
         self.sudo().write({"event_cursor": cursor, "last_sync": fields.Datetime.now(), "state": "ok", "last_error": False})
         return {"events": processed, "refreshed": refreshed}
 
+    def _touch_webhook(self):
+        self.sudo().write({"last_webhook_at": fields.Datetime.now()})
+
     def _refresh_pending(self, client):
         threshold = fields.Datetime.now() - timedelta(minutes=REFRESH_AFTER_MINUTES)
         count = 0
+        # e-Faktur berjeda menurut umur (`_refresh_interval`); yang menunggu persetujuan internal PajakMu bisa
+        # ditolak/ditarik (kembali draft) atau disetujui tanpa terkirim. Dokumen yang sedang berjalan jumlahnya kecil,
+        # jadi disaring di Python lalu dibatasi REFRESH_BATCH.
         fakturs = self.env["coretax.faktur"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
-            # menunggu persetujuan internal PajakMu: bisa ditolak/ditarik (kembali draft) atau disetujui tanpa terkirim
-            ("state", "in", ["pending_approval", "validated", "submitted", "processing", "cancel_requested"]),
-            "|", ("last_sync", "=", False), ("last_sync", "<", threshold),
-        ], limit=REFRESH_BATCH, order="last_sync asc")
-        for faktur in fakturs:
+            ("state", "in", list(REFRESH_STATES)),
+        ], order="last_sync asc, id asc")
+        nudges = 0
+        nudge_supported = True
+        for faktur in fakturs.filtered(lambda f: f._refresh_due())[:REFRESH_BATCH]:
             try:
+                if nudge_supported and nudges < NUDGE_BATCH and faktur.state in NUDGE_STATES:
+                    nudges += 1
+                    nudge_supported = faktur._nudge(client)
                 faktur._apply_remote(faktur._remote_get(client))
                 count += 1
             except AksaTaxError as exc:
+                if exc.code == "RATE_LIMITED":
+                    return count  # batas laju: hentikan seluruh putaran, dicoba lagi di putaran berikut
                 if exc.code == "NOT_FOUND":
                     faktur.write({"state": "error", "last_error": exc.user_message, "last_sync": fields.Datetime.now()})
         bupots = self.env["coretax.bupot"].sudo().search([
