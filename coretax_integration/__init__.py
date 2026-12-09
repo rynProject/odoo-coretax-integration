@@ -2,7 +2,8 @@ from . import controllers, models, tools, wizard
 
 
 def _coretax_post_init(env):
-    """Muat pajak PPh untuk perusahaan yang sudah memakai chart template `id`."""
+    """Isi jenis kode barang/jasa, lalu muat pajak PPh untuk perusahaan yang sudah memakai chart template `id`."""
+    env["l10n_id_efaktur_coretax.product.code"]._coretax_fill_kind()
     companies = env["res.company"].search([("chart_template", "=", "id"), ("parent_id", "=", False)],
                                           order="parent_path")
     for company in companies:
