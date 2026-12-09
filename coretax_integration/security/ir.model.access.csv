@@ -23,3 +23,6 @@ access_coretax_retur_line_user,coretax.retur.line user,model_coretax_retur_line,
 access_coretax_retur_wizard_line_user,coretax.retur.wizard.line user,model_coretax_retur_wizard_line,group_coretax_user,1,1,1,1
 access_coretax_item_wizard_user,coretax.item.wizard user,model_coretax_item_wizard,group_coretax_user,1,1,1,1
 access_coretax_item_wizard_line_user,coretax.item.wizard.line user,model_coretax_item_wizard_line,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_user,coretax.dokumen.lain user,model_coretax_dokumen_lain,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_manager,coretax.dokumen.lain manager,model_coretax_dokumen_lain,group_coretax_manager,1,1,1,1
+access_coretax_dokumen_lain_objek_user,coretax.dokumen.lain.objek user,model_coretax_dokumen_lain_objek,group_coretax_user,1,1,1,1
