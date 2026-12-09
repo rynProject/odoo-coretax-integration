@@ -1,3 +1,4 @@
+import base64
 import uuid
 
 from odoo import _, api, fields, models
@@ -65,7 +66,7 @@ class CoretaxSptTahunanImportWizard(models.TransientModel):
         self.ensure_one()
         if not self.file:
             raise UserError(_("Pilih berkas Excel isian (xlsx) dulu."))
-        raw = bytes(self.file)  # Odoo 20: nilai Binary berupa BinaryValue, bukan base64
+        raw = base64.b64decode(self.file or b"")
         if not raw.strip():
             raise UserError(_("Berkas kosong. Unduh templat, isi, lalu unggah lagi."))
         if not (self.filename or "").lower().endswith(".xlsx"):
