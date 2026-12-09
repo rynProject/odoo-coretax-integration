@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_coretax_spt_tahunan_list" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.list</field>
+        <field name="model">coretax.spt.tahunan</field>
+        <field name="arch" type="xml">
+            <list string="SPT Tahunan Badan" create="0" edit="0" delete="0" decoration-success="stage == 'LAPOR'"
+                  decoration-danger="stage in ('KONSEP_GAGAL', 'TOLAK')">
+                <field name="name"/>
+                <field name="jns_spt" optional="show"/>
+                <field name="stage" widget="badge" decoration-success="stage == 'LAPOR'"
+                       decoration-danger="stage in ('KONSEP_GAGAL', 'TOLAK')"
+                       decoration-info="stage in ('TERKIRIM', 'BAYAR')"
+                       decoration-warning="stage in ('KONSEP_PROSES', 'KONSEP_SIAP', 'DRAF')"/>
+                <field name="batas_lapor"/>
+                <field name="kurang_bayar"/>
+                <field name="ntte" optional="show"/>
+                <field name="pesan" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.form</field>
+        <field name="model">coretax.spt.tahunan</field>
+        <field name="arch" type="xml">
+            <form string="SPT Tahunan Badan" create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
+                    <button name="action_load" type="object" string="Muat data awal" class="btn-primary"
+                            invisible="stage != 'KONSEP_SIAP'"/>
+                    <button name="action_download_template" type="object" string="Unduh templat Excel" icon="fa-download"
+                            invisible="stage != 'DRAF'"/>
+                    <button name="action_open_import" type="object" string="Impor isian Excel" icon="fa-upload"
+                            class="btn-primary" invisible="stage != 'DRAF'"/>
+                    <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download"
+                            invisible="not ada_spt"/>
+                    <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download"
+                            invisible="not ada_bpe"/>
+                    <field name="stage" widget="statusbar"
+                           statusbar_visible="KONSEP_PROSES,KONSEP_SIAP,DRAF,TERKIRIM,LAPOR"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <div class="alert alert-info" role="status">
+                        Isian diisi lewat templat Excel: unduh, isi, lalu impor. Pengiriman ke DJP, pembayaran, dan
+                        pilihan data DJP dilakukan di PajakMu. Setelah itu status dan BPE-nya muncul di sini.
+                    </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="stage != 'DRAF' or boleh_edit">
+                        Isian belum bisa diubah (<field name="alasan_baca_saja" nolabel="1" class="oe_inline"/>).
+                    </div>
+                    <group>
+                        <group>
+                            <field name="jns_spt"/>
+                            <field name="masa_pajak"/>
+                            <field name="tahun_pajak"/>
+                            <field name="fg_but"/>
+                            <field name="pembetulan"/>
+                            <field name="batas_lapor"/>
+                        </group>
+                        <group>
+                            <field name="kurang_bayar"/>
+                            <field name="versi_spt"/>
+                            <field name="status_spt"/>
+                            <field name="dasar_status"/>
+                            <field name="ntte"/>
+                            <field name="reported_at"/>
+                            <field name="aksatax_id"/>
+                            <field name="last_sync"/>
+                            <field name="boleh_edit" invisible="1"/>
+                            <field name="ada_spt" invisible="1"/>
+                            <field name="ada_bpe" invisible="1"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                    </group>
+                    <field name="pesan" invisible="not pesan" readonly="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_search" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.search</field>
+        <field name="model">coretax.spt.tahunan</field>
+        <field name="arch" type="xml">
+            <search string="Cari SPT Tahunan">
+                <field name="name"/>
+                <filter name="todo" string="Perlu diisi" domain="[('stage', 'in', ('KONSEP_SIAP', 'DRAF'))]"/>
+                <filter name="in_progress" string="Konsep diproses" domain="[('stage', '=', 'KONSEP_PROSES')]"/>
+                <filter name="reported" string="Dilaporkan" domain="[('stage', '=', 'LAPOR')]"/>
+                <filter name="failed" string="Gagal / ditolak" domain="[('stage', 'in', ('KONSEP_GAGAL', 'TOLAK'))]"/>
+                <group>
+                    <filter name="group_stage" string="Tahap" context="{'group_by': 'stage'}"/>
+                    <filter name="group_year" string="Tahun pajak" context="{'group_by': 'tahun_pajak'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_coretax_spt_tahunan" model="ir.actions.act_window">
+        <field name="name">SPT Tahunan Badan</field>
+        <field name="res_model">coretax.spt.tahunan</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_coretax_spt_tahunan_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada SPT Tahunan Badan</p>
+            <p>Pilih <b>Buat SPT Tahunan</b> untuk membuatnya di PajakMu, atau <b>Baca dari PajakMu</b> untuk melihat yang sudah ada.</p>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_create_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.create.wizard.form</field>
+        <field name="model">coretax.spt.tahunan.create.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Buat SPT Tahunan Badan">
+                <div class="alert alert-info" role="status">
+                    SPT Tahunan dibuat untuk tahun buku yang sudah berakhir. DJP menyiapkan konsepnya beberapa saat;
+                    segarkan SPT-nya sampai siap dimuat. Bila SPT tahun itu sudah ada di PajakMu, yang ada ditautkan.
+                </div>
+                <group>
+                    <field name="jns_spt"/>
+                    <field name="bulan_awal"/>
+                    <field name="tahun_mulai"/>
+                    <field name="fg_but"/>
+                </group>
+                <footer>
+                    <button name="action_create" type="object" string="Buat" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_spt_tahunan_create" model="ir.actions.act_window">
+        <field name="name">Buat SPT Tahunan Badan</field>
+        <field name="res_model">coretax.spt.tahunan.create.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_import_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.import.wizard.form</field>
+        <field name="model">coretax.spt.tahunan.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Impor isian dari Excel">
+                <div class="alert alert-info" role="status">
+                    Unggah templat Excel yang sudah diisi (xlsx, maksimal 10 MB). Tiap lembar berisi data dikirim
+                    berurutan ke PajakMu; bila satu lembar gagal, lembar sesudahnya tidak dikirim dan yang sebelumnya
+                    tetap tersimpan.
+                </div>
+                <group>
+                    <field name="spt_id" readonly="1"/>
+                    <field name="file" filename="filename"/>
+                    <field name="filename" invisible="1"/>
+                </group>
+                <footer>
+                    <button name="action_import" type="object" string="Impor" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_sync_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.sync.wizard.form</field>
+        <field name="model">coretax.spt.tahunan.sync.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Baca SPT Tahunan">
+                <div class="alert alert-info" role="status">
+                    Membaca daftar SPT Tahunan Badan dari PajakMu. Bawaannya tahun pajak yang baru berakhir; isi 0
+                    untuk semua tahun pajak.
+                </div>
+                <group>
+                    <field name="tahun"/>
+                </group>
+                <footer>
+                    <button name="action_sync" type="object" string="Baca" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_spt_tahunan_sync" model="ir.actions.act_window">
+        <field name="name">Baca SPT Tahunan</field>
+        <field name="res_model">coretax.spt.tahunan.sync.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

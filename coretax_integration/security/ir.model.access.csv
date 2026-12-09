@@ -36,3 +36,7 @@ access_coretax_dokumen_lain_credit_wizard_user,coretax.dokumen.lain.credit.wizar
 access_coretax_dokumen_lain_pull_wizard_user,coretax.dokumen.lain.pull.wizard user,model_coretax_dokumen_lain_pull_wizard,group_coretax_user,1,1,1,1
 access_coretax_spt_user,coretax.spt user,model_coretax_spt,group_coretax_user,1,0,0,0
 access_coretax_spt_sync_wizard_user,coretax.spt.sync.wizard user,model_coretax_spt_sync_wizard,group_coretax_user,1,1,1,1
+access_coretax_spt_tahunan_user,coretax.spt.tahunan user,model_coretax_spt_tahunan,group_coretax_user,1,0,0,0
+access_coretax_spt_tahunan_create_wizard_user,coretax.spt.tahunan.create.wizard user,model_coretax_spt_tahunan_create_wizard,group_coretax_user,1,1,1,1
+access_coretax_spt_tahunan_import_wizard_user,coretax.spt.tahunan.import.wizard user,model_coretax_spt_tahunan_import_wizard,group_coretax_user,1,1,1,1
+access_coretax_spt_tahunan_sync_wizard_user,coretax.spt.tahunan.sync.wizard user,model_coretax_spt_tahunan_sync_wizard,group_coretax_user,1,1,1,1

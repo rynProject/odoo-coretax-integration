@@ -22,3 +22,4 @@ from . import test_ringkasan_fitur
 from . import test_faktur_masukan
 from . import test_dokumen_lain_kredit
 from . import test_spt
+from . import test_spt_tahunan

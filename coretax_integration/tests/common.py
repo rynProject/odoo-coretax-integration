@@ -33,14 +33,16 @@ class FakeAksaTax:
         self.routes = routes
         self.calls = []
 
-    def __call__(self, session, method, url, params=None, data=None, headers=None, timeout=None):
+    def __call__(self, session, method, url, params=None, data=None, headers=None, timeout=None, files=None):
         path = url.split("/api/v1/public", 1)[1]
-        self.calls.append({"method": method, "path": path, "params": params, "headers": headers,
-                           "json": json.loads(data) if data else None})
+        # Unggahan multipart: `data` adalah isian formulir (dict), bukan JSON; `files` {bidang: (nama, isi, tipe)}.
+        body = None if files is not None else (json.loads(data) if data else None)
+        self.calls.append({"method": method, "path": path, "params": params, "headers": headers, "json": body,
+                           "files": files, "form": data if files is not None else None})
         for (route_method, route_path), answer in self.routes.items():
             if route_method == method and route_path == path:
                 if callable(answer):
-                    answer = answer(params, json.loads(data) if data else None)
+                    answer = answer(params, body)
                 if isinstance(answer, FakeResponse):
                     return answer
                 status, body = answer

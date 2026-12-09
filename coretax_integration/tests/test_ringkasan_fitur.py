@@ -31,7 +31,7 @@ class TestRingkasanFitur(DokumenLainCommon):
 
     def test_features_keys_and_order(self):
         data = self.env["coretax.faktur"].get_dashboard_data()
-        self.assertEqual([f["key"] for f in data["features"]], ["dokumen_lain", "faktur_masukan", "retur", "bupot", "spt", "partners"])
+        self.assertEqual([f["key"] for f in data["features"]], ["dokumen_lain", "faktur_masukan", "retur", "bupot", "spt", "spt_tahunan", "partners"])
         for feature in data["features"]:
             self.assertEqual(set(feature), {"key", "title", "icon", "total", "attention", "stats", "links"})
             for stat in feature["stats"]:
@@ -105,7 +105,7 @@ class TestRingkasanFitur(DokumenLainCommon):
         self._doc(nomor_dokumen="D1")
         features = self._features(user)
         self.assertEqual(features["dokumen_lain"]["total"], 1)
-        self.assertEqual(set(features), {"dokumen_lain", "faktur_masukan", "retur", "bupot", "spt", "partners"})
+        self.assertEqual(set(features), {"dokumen_lain", "faktur_masukan", "retur", "bupot", "spt", "spt_tahunan", "partners"})
 
     def test_every_stat_points_to_existing_action_and_filter(self):
         for feature in self._features().values():
@@ -169,3 +169,18 @@ class TestRingkasanFitur(DokumenLainCommon):
                          {"todo": 1, "in_progress": 1, "reported": 1, "failed": 1})
         self.assertEqual(stats["failed"]["context"], {"search_default_failed": 1})
         self.assertEqual(section["links"][0]["xmlid"], "coretax_integration.action_coretax_spt_sync")
+
+    def test_spt_tahunan_section(self):
+        Spt = self.env["coretax.spt.tahunan"].sudo()
+        for index, stage in enumerate(["KONSEP_PROSES", "KONSEP_SIAP", "DRAF", "LAPOR", "KONSEP_GAGAL", "TOLAK"]):
+            Spt.create({"company_id": self.env.company.id, "aksatax_id": f"{index:08d}-0000-4000-8000-000000000000",
+                        "jns_spt": "ICT_RCITR", "tahun_pajak": 2020 + index, "stage": stage})
+        section = self._features()["spt_tahunan"]
+        stats = {stat["key"]: stat for stat in section["stats"]}
+        self.assertEqual((section["total"], section["attention"]), (6, 4))  # perlu diisi (2) + gagal/ditolak (2)
+        self.assertEqual({key: stat["count"] for key, stat in stats.items()},
+                         {"todo": 2, "in_progress": 1, "reported": 1, "failed": 2})
+        self.assertEqual(stats["todo"]["xmlid"], "coretax_integration.action_coretax_spt_tahunan")
+        self.assertEqual(stats["failed"]["context"], {"search_default_failed": 1})
+        self.assertEqual({link["xmlid"] for link in section["links"]},
+                         {"coretax_integration.action_coretax_spt_tahunan_create", "coretax_integration.action_coretax_spt_tahunan_sync"})
