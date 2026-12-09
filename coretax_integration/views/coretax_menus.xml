@@ -43,6 +43,14 @@
     <menuitem id="menu_coretax_spt_sync" name="Baca dari PajakMu" parent="menu_coretax_spt" sequence="2"
               action="action_coretax_spt_sync"/>
 
+    <menuitem id="menu_coretax_spt_tahunan" name="SPT Tahunan Badan" parent="menu_coretax_root" sequence="19"/>
+    <menuitem id="menu_coretax_spt_tahunan_list" name="Daftar SPT Tahunan" parent="menu_coretax_spt_tahunan" sequence="1"
+              action="action_coretax_spt_tahunan"/>
+    <menuitem id="menu_coretax_spt_tahunan_create" name="Buat SPT Tahunan" parent="menu_coretax_spt_tahunan" sequence="2"
+              action="action_coretax_spt_tahunan_create"/>
+    <menuitem id="menu_coretax_spt_tahunan_sync" name="Baca dari PajakMu" parent="menu_coretax_spt_tahunan" sequence="3"
+              action="action_coretax_spt_tahunan_sync"/>
+
     <menuitem id="menu_coretax_bupot" name="Bukti Potong" parent="menu_coretax_root" sequence="20"
               action="action_coretax_bupot"/>
 

@@ -24,6 +24,7 @@ _logger = logging.getLogger(__name__)
 
 API_PREFIX = "/api/v1/public"
 TIMEOUT = 25
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # Dicoba ulang sekali bila PajakMu sibuk/batas laju (aman: POST ber-Idempotency-Key).
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
@@ -106,7 +107,10 @@ class AksaTaxClient:
         self.timeout = timeout
 
     # ── inti ──────────────────────────────────────────────────────────
-    def request(self, method, path, params=None, payload=None, idempotency_key=None, operation="", raw=False):
+    def request(self, method, path, params=None, payload=None, idempotency_key=None, operation="", raw=False,
+                files=None, form=None):
+        """`files` {bidang: (nama, isi, tipe)} + `form` {bidang: teks} = unggahan multipart; riwayat hanya mencatat nama dan
+        ukuran berkasnya, tidak pernah isinya."""
         if not self.base_url or not self.api_key:
             raise AksaTaxError("Koneksi PajakMu belum diatur. Isi alamat dan API key di Coretax › Pengaturan › Koneksi PajakMu.",
                                code="NOT_CONFIGURED")
@@ -115,8 +119,10 @@ class AksaTaxClient:
                    "User-Agent": "Odoo-Coretax-Integration/1.0"}
         if self.npwp:
             headers["X-PajakMu-NPWP"] = self.npwp
-        if payload is not None:
+        if payload is not None and files is None:
             headers["Content-Type"] = "application/json"
+        logged = payload if files is None else {**(form or {}), **{
+            field: {"filename": item[0], "bytes": len(item[1])} for field, item in files.items()}}
         if method == "POST":
             if not idempotency_key:
                 raise ValueError("POST ke PajakMu wajib memakai Idempotency-Key")
@@ -124,22 +130,22 @@ class AksaTaxClient:
         started = time.monotonic()
         response = None
         try:
-            response = self._send(method, url, params, payload, headers)
+            response = self._send(method, url, params, payload, headers, files, form)
         except requests.Timeout as exc:
             error = AksaTaxError("PajakMu tidak menjawab tepat waktu. Periksa koneksi internet server lalu coba lagi.",
                                  code="TIMEOUT", technical=str(exc))
-            self._log(method, path, operation, None, started, error=error, payload=payload)
+            self._log(method, path, operation, None, started, error=error, payload=logged)
             raise error from exc
         except requests.RequestException as exc:
             error = AksaTaxError("Tidak bisa terhubung ke PajakMu. Periksa alamat PajakMu dan koneksi internet server.",
                                  code="CONNECTION", technical=str(exc))
-            self._log(method, path, operation, None, started, error=error, payload=payload)
+            self._log(method, path, operation, None, started, error=error, payload=logged)
             raise error from exc
 
         request_id = response.headers.get("X-Request-Id")
         if raw and response.status_code < 400:
             content = response.content or b""
-            self._log(method, path, operation, response, started, payload=payload,
+            self._log(method, path, operation, response, started, payload=logged,
                       body={"binary": True, "bytes": len(content)})
             return content
         body = None
@@ -150,21 +156,22 @@ class AksaTaxClient:
                 body = None
         if response.status_code >= 400 or body is None and response.status_code != 204:
             error = self._error_from_response(response, body, request_id)
-            self._log(method, path, operation, response, started, error=error, payload=payload, body=body)
+            self._log(method, path, operation, response, started, error=error, payload=logged, body=body)
             raise error
-        self._log(method, path, operation, response, started, payload=payload, body=body)
+        self._log(method, path, operation, response, started, payload=logged, body=body)
         return body if body is not None else {}
 
-    def _send(self, method, url, params, payload, headers):
-        data = json.dumps(payload) if payload is not None else None
-        response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout)
+    def _send(self, method, url, params, payload, headers, files=None, form=None):
+        data = form if files is not None else (json.dumps(payload) if payload is not None else None)
+        extra = {"files": files} if files is not None else {}
+        response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout, **extra)
         if response.status_code in RETRY_STATUSES:
             try:
                 wait = min(float(response.headers.get("Retry-After") or 1), RETRY_MAX_WAIT)
             except ValueError:
                 wait = 1
             time.sleep(wait)
-            response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout)
+            response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=self.timeout, **extra)
         return response
 
     def _error_from_response(self, response, body, request_id):
@@ -310,6 +317,37 @@ class AksaTaxClient:
         """Barang/jasa faktur masukan dari DJP (`items`) dan nilai yang sudah diretur (`sudahDiretur`), indeks sama."""
         return self.request("GET", f"/nota-retur/faktur-masukan/{faktur_masukan_id}/items",
                             operation="Ambil barang/jasa faktur masukan")
+
+    # SPT Tahunan PPh Badan: buat, muat data awal, cek konsep, isian lewat Excel, dokumen. Kirim ke DJP tidak ada di klien ini.
+    def list_spt_tahunan(self, tahun=None):
+        return self.request("GET", "/spt-tahunan", params={"tahun": tahun} if tahun else {}, operation="Daftar SPT Tahunan")
+
+    def create_spt_tahunan(self, payload, idempotency_key):
+        return self.request("POST", "/spt-tahunan", payload=payload, idempotency_key=idempotency_key,
+                            operation="Buat SPT Tahunan")
+
+    def get_spt_tahunan(self, spt_id):
+        return self.request("GET", f"/spt-tahunan/{spt_id}", operation="Baca SPT Tahunan")
+
+    def load_spt_tahunan(self, spt_id, idempotency_key):
+        return self.request("POST", f"/spt-tahunan/{spt_id}/muat", payload={}, idempotency_key=idempotency_key,
+                            operation="Muat data awal SPT Tahunan")
+
+    def check_spt_tahunan(self, spt_id, idempotency_key):
+        return self.request("POST", f"/spt-tahunan/{spt_id}/cek-konsep", payload={}, idempotency_key=idempotency_key,
+                            operation="Cek konsep SPT Tahunan")
+
+    def spt_tahunan_template(self, spt_id):
+        return self.request("GET", f"/spt-tahunan/{spt_id}/templat.xlsx", operation="Unduh templat SPT Tahunan", raw=True)
+
+    def import_spt_tahunan(self, spt_id, filename, content, versi_spt, idempotency_key):
+        return self.request("POST", f"/spt-tahunan/{spt_id}/impor", idempotency_key=idempotency_key,
+                            files={"file": (filename, content, XLSX_MIME)}, form={"versiSpt": str(versi_spt)},
+                            operation="Impor isian SPT Tahunan")
+
+    def spt_tahunan_document(self, spt_id, kind):
+        """PDF `spt` atau `bpe`."""
+        return self.request("GET", f"/spt-tahunan/{spt_id}/dokumen/{kind}", operation="Unduh dokumen SPT Tahunan", raw=True)
 
     # SPT Masa: ringkasan per masa, buat konsep, segarkan, dan dokumen (PDF). Kirim SPT tidak ada di klien ini.
     def list_spt(self, **params):

@@ -52,6 +52,10 @@ Coretax
 ├── SPT Masa
 │   ├── Daftar SPT Masa       (PPN, PPh 21/26, PPh Unifikasi: tahap, BPE, unduh SPT dan BPE)
 │   └── Baca dari PajakMu
+├── SPT Tahunan Badan
+│   ├── Daftar SPT Tahunan    (konsep, isian, status; unduh templat Excel, impor isian, unduh SPT dan BPE)
+│   ├── Buat SPT Tahunan
+│   └── Baca dari PajakMu
 ├── Bukti Potong
 ├── Data Master
 │   ├── Lawan Transaksi       (status di PajakMu, cocokkan / daftarkan)
@@ -224,10 +228,12 @@ membuka dokumennya.
 - penandatanganan dan pengiriman Bukti Potong ke DJP
 - memicu tarik Faktur Masukan dari DJP (PajakMu menariknya sendiri; Odoo membaca hasilnya), dan retur atas faktur
   keluaran (dibuat pembeli di Coretax)
-- **Kirim SPT ke DJP** dan SPT Tahunan Badan tidak ada di Odoo. Kirim SPT butuh passphrase penandatangan, dan klien web
-  Odoo menyimpan isian wizard ke database sebelum tombolnya dipanggil, jadi rahasia itu tidak dilewatkan Odoo. SPT Tahunan
-  Badan belum ada di Public API PajakMu (formulirnya belum tersedia dari PJAP). ID billing, Bukti Potong PPh 21 dan
-  pembetulan bukti potong juga tetap di PajakMu.
+- **Kirim SPT ke DJP** (Masa dan Tahunan) tidak ada di Odoo. Kirim SPT Masa butuh passphrase penandatangan, dan klien web
+  Odoo menyimpan isian wizard ke database sebelum tombolnya dipanggil, jadi rahasia itu tidak dilewatkan Odoo. Kirim SPT
+  Tahunan butuh penandatangan dan pembayaran yang diatur di PajakMu. Keputusan data dasar DJP, hapus, dan buat ulang
+  konsep SPT Tahunan, ID billing, Bukti Potong PPh 21, dan pembetulan bukti potong juga tetap di PajakMu.
+- Isian SPT Tahunan di Odoo lewat templat Excel (unduh, isi, impor); tidak ada editor per kolom induk dan lampiran di
+  Odoo, gunakan PajakMu untuk itu.
 - Dokumen Lain: retur dokumen lain dan pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
 
 Saat ini PajakMu terhubung ke DJP melalui PJAP PajakExpress dengan kontrak pra-Coretax (NSFP 13 digit). Format nomor
@@ -248,6 +254,21 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
 - **SPT Masa › Baca dari PajakMu** membaca status SPT PPN, PPh 21/26, dan Unifikasi satu masa (bawaan: masa sebelumnya).
   Dari tiap SPT: **Buat konsep**, **Segarkan**, **Unduh SPT**, dan **Unduh BPE** (setelah dilaporkan). Event `spt.reported`
   dan `spt.failed` menyegarkan masanya otomatis. Mengirim SPT ke DJP dilakukan di PajakMu (lihat Batasan).
+
+### SPT Tahunan PPh Badan
+
+- **SPT Tahunan Badan › Buat SPT Tahunan**: pilih jenis (Rupiah/Dolar, umum/migas), bulan dan tahun mulai tahun buku, dan
+  BUT. Tahun buku harus sudah berakhir dan tahun pajaknya 2025 ke atas; PajakMu menolak selain itu dan alasannya
+  ditampilkan. Bila SPT tahun itu sudah ada di PajakMu, yang ada ditautkan, bukan dibuat ulang.
+- DJP menyiapkan konsepnya beberapa saat: **Segarkan** (cek konsep) sampai tahapnya *Konsep siap dimuat*, lalu **Muat
+  data awal** (konsep DJP disalin ke form isian, sering sudah berisi data DJP).
+- **Unduh templat Excel**, isi, lalu **Impor isian Excel** (xlsx, maksimal 10 MB). Tiap lembar berisi data dikirim
+  berurutan ke PajakMu; bila satu lembar gagal, lembar sesudahnya tidak dikirim dan yang sebelumnya tetap tersimpan;
+  pesan lembar yang gagal dan jumlah sel yang dilewati ditampilkan. Isian tidak bisa diubah saat konsep belum dimuat,
+  setelah SPT dikirim, atau saat data DJP berubah dan sumber datanya belum dipilih di PajakMu.
+- Riwayat Sinkronisasi hanya mencatat nama dan ukuran berkas impor, tidak pernah isinya.
+- Tahap SPT Tahunan tidak punya event webhook: gunakan **Segarkan** atau **Baca dari PajakMu**. **Unduh SPT** dan **Unduh
+  BPE** mengambil PDF dari DJP lewat PajakMu (BPE setelah dilaporkan).
 
 ## Upgrade
 
@@ -277,6 +298,12 @@ Versi 20.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 20.0.1.12.0: menu **SPT Tahunan Badan** (buat, muat data awal, cek konsep, templat dan impor isian Excel, unduh
+SPT/BPE) dan kartu SPT Tahunan Badan di Ringkasan. Butuh PajakMu yang memuat `/spt-tahunan` di Public API (izin
+`spt:baca` dan `spt:kirim` yang sudah ada); dengan PajakMu lama muncul pesan "butuh PajakMu versi terbaru". Perbarui
+PajakMu lebih dulu, baru upgrade modul. Tidak ada migrasi data (model baru). Form isian PJAP baru hidup sejak 5 Des 2026
+menurut catatan PajakMu; alur ini diuji dengan jawaban tiruan, belum terhadap PJAP sungguhan.
 
 Versi 20.0.1.11.0: menu **Faktur Masukan** (daftar, segarkan, keputusan pengkreditan), **Tarik masukan dari PajakMu** dan
 **Pengkreditan** pada Dokumen Lain, menu **SPT Masa** (baca, buat konsep, segarkan, unduh SPT/BPE), serta kartu Faktur

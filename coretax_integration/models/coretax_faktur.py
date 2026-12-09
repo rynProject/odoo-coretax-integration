@@ -932,6 +932,16 @@ class CoretaxFaktur(models.Model):
                 ("failed", _("Gagal"), "danger", [("stage", "=", "FAILED")], "failed"),
             ], [("stage", "=", "FAILED")],
             links=[(_("Baca"), "fa-refresh", "coretax_integration.action_coretax_spt_sync")])
+        spt_tahunan = section(
+            "spt_tahunan", _("SPT Tahunan Badan"), "fa-building-o", "coretax.spt.tahunan", "batas_lapor",
+            "coretax_integration.action_coretax_spt_tahunan", [
+                ("todo", _("Perlu diisi"), "warning", [("stage", "in", ["KONSEP_SIAP", "DRAF"])], "todo"),
+                ("in_progress", _("Konsep diproses"), "info", [("stage", "=", "KONSEP_PROSES")], "in_progress"),
+                ("reported", _("Dilaporkan"), "success", [("stage", "=", "LAPOR")], "reported"),
+                ("failed", _("Gagal / ditolak"), "danger", [("stage", "in", ["KONSEP_GAGAL", "TOLAK"])], "failed"),
+            ], [("stage", "in", ["KONSEP_SIAP", "DRAF", "KONSEP_GAGAL", "TOLAK"])],
+            links=[(_("Buat"), "fa-plus", "coretax_integration.action_coretax_spt_tahunan_create"),
+                   (_("Baca"), "fa-refresh", "coretax_integration.action_coretax_spt_tahunan_sync")])
         Partner = self.env["res.partner"]
         unmatched = Partner.search_count(Partner._coretax_unmatched_domain())
         partners = {
@@ -942,7 +952,7 @@ class CoretaxFaktur(models.Model):
                        "context": {}}],
             "links": [],
         }
-        return [dokumen_lain, faktur_masukan, retur, bupot, spt, partners]
+        return [dokumen_lain, faktur_masukan, retur, bupot, spt, spt_tahunan, partners]
 
     # ── Kesiapan data ─────────────────────────────────────────────────
     @api.model

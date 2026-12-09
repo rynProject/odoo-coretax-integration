@@ -42,6 +42,11 @@ access_coretax_dokumen_lain_credit_wizard_user,coretax.dokumen.lain.credit.wizar
 access_coretax_dokumen_lain_pull_wizard_user,coretax.dokumen.lain.pull.wizard user,coretax.dokumen.lain.pull.wizard,group_coretax_user,crud,
 access_coretax_spt_user,coretax.spt user,coretax.spt,group_coretax_user,r,
 access_coretax_spt_sync_wizard_user,coretax.spt.sync.wizard user,coretax.spt.sync.wizard,group_coretax_user,crud,
+access_coretax_spt_tahunan_user,coretax.spt.tahunan user,coretax.spt.tahunan,group_coretax_user,r,
+access_coretax_spt_tahunan_create_wizard_user,coretax.spt.tahunan.create.wizard user,coretax.spt.tahunan.create.wizard,group_coretax_user,crud,
+access_coretax_spt_tahunan_import_wizard_user,coretax.spt.tahunan.import.wizard user,coretax.spt.tahunan.import.wizard,group_coretax_user,crud,
+access_coretax_spt_tahunan_sync_wizard_user,coretax.spt.tahunan.sync.wizard user,coretax.spt.tahunan.sync.wizard,group_coretax_user,crud,
+rule_coretax_spt_tahunan_company,SPT Tahunan Badan Coretax: perusahaan sendiri,coretax.spt.tahunan,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_spt_company,SPT Masa Coretax: perusahaan sendiri,coretax.spt,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_faktur_masukan_company,Faktur Masukan Coretax: perusahaan sendiri,coretax.faktur.masukan,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_log_company,Riwayat PajakMu: perusahaan sendiri,coretax.log,,crud,"[('company_id', 'in', company_ids + [False])]"

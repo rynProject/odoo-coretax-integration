@@ -45,6 +45,9 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 20.0.1.12.0: SPT Tahunan PPh Badan (buat, muat data awal, cek konsep, templat dan impor isian
+Excel, unduh SPT/BPE).
+
 Versi 20.0.1.11.0: Faktur Masukan (daftar dan keputusan pengkreditan), pengkreditan dan tarik
 Dokumen Lain masukan, serta SPT Masa (baca, buat konsep, segarkan, unduh SPT/BPE).
 
@@ -55,7 +58,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "20.0.1.11.0",
+    "version": "20.0.1.12.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
@@ -74,6 +77,7 @@ Data baris e-Faktur memakai penyusun data bawaan Odoo
         "views/coretax_dokumen_lain_views.xml",
         "views/coretax_faktur_masukan_views.xml",
         "views/coretax_spt_views.xml",
+        "views/coretax_spt_tahunan_views.xml",
         "views/coretax_log_views.xml",
         "views/coretax_wizard_views.xml",
         "views/account_move_views.xml",
