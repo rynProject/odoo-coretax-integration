@@ -66,10 +66,10 @@
                         <field name="result" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" widget="badge"
                                decoration-success="result in ('sent', 'draft')" decoration-warning="result == 'pending'"
                                decoration-danger="result == 'failed'"/>
-                        <field name="result_message" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}"/>
-                        <field name="needs_match" invisible="1"/>
-                        <button name="action_match_partner" attrs="{'invisible': [('needs_match', '=', False)], 'column_invisible': [('parent.step', '!=', 'done')]}" type="object" string="Cocokkan pelanggan" icon="fa-link"
-                                class="btn-link"/>
+                        <field name="result_message" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" />
+                        <field name="needs_match" invisible="1" />
+                        <button name="action_match_partner" type="object" string="Cocokkan pelanggan" icon="fa-link" class="btn-link" attrs="{'invisible': [('needs_match', '=', False)], 'column_invisible': [('parent.step', '!=', 'done')]}" />
+                        <button name="action_open_items" type="object" icon="fa-list-alt" title="Atur barang/jasa e-Faktur" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" />
                         <button name="action_open_move" type="object" icon="fa-external-link" title="Buka faktur"/>
                     </tree>
                 </field>
@@ -79,6 +79,35 @@
                     <button attrs="{'invisible': [('step', '!=', 'check')]}" special="cancel" string="Batal"/>
                     <button name="action_view_results" attrs="{'invisible': [('step', '!=', 'done')]}" type="object" string="Lihat e-Faktur" class="btn-primary"/>
                     <button attrs="{'invisible': [('step', '!=', 'done')]}" special="cancel" string="Tutup"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_item_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.item.wizard.form</field>
+        <field name="model">coretax.item.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Atur barang/jasa e-Faktur">
+                <field name="from_send" invisible="1"/>
+                <div class="alert alert-info" role="status">
+                    <i title="Info" class="fa fa-info-circle"/> Pilih jenis (Barang atau Jasa) dan kode barang/jasa Coretax tiap baris.
+                    Angka faktur tidak berubah. Kosongkan keduanya agar ikut produk.
+                </div>
+                <field name="move_id" readonly="1"/>
+                <field name="line_ids" nolabel="1">
+                    <list editable="bottom" create="0" delete="0">
+                        <field name="move_line_id" column_invisible="1"/>
+                        <field name="name" readonly="1"/>
+                        <field name="product_id" readonly="1"/>
+                        <field name="item_type"/>
+                        <field name="product_code_id" options="{'no_create': True}"
+                               domain="[('coretax_kind', '=', item_type)] if item_type else []"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_save" type="object" string="Simpan" class="btn-primary"/>
+                    <button special="cancel" string="Batal"/>
                 </footer>
             </form>
         </field>
