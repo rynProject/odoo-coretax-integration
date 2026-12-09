@@ -23,8 +23,12 @@ access_coretax_retur_wizard_user,coretax.retur.wizard user,coretax.retur.wizard,
 access_coretax_retur_cancel_wizard_user,coretax.retur.cancel.wizard user,coretax.retur.cancel.wizard,group_coretax_user,crud,
 access_coretax_retur_line_user,coretax.retur.line user,coretax.retur.line,group_coretax_user,crud,
 access_coretax_retur_wizard_line_user,coretax.retur.wizard.line user,coretax.retur.wizard.line,group_coretax_user,crud,
+access_coretax_dokumen_lain_user,coretax.dokumen.lain user,coretax.dokumen.lain,group_coretax_user,crud,
+access_coretax_dokumen_lain_manager,coretax.dokumen.lain manager,coretax.dokumen.lain,group_coretax_manager,crud,
+access_coretax_dokumen_lain_objek_user,coretax.dokumen.lain.objek user,coretax.dokumen.lain.objek,group_coretax_user,crud,
 rule_coretax_connection_company,Koneksi PajakMu: perusahaan sendiri,coretax.connection,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_faktur_company,e-Faktur Coretax: perusahaan sendiri,coretax.faktur,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_bupot_company,Bukti Potong Coretax: perusahaan sendiri,coretax.bupot,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_retur_company,Nota Retur Coretax: perusahaan sendiri,coretax.retur,,crud,"[('company_id', 'in', company_ids)]"
+rule_coretax_dokumen_lain_company,Dokumen Lain Coretax: perusahaan sendiri,coretax.dokumen.lain,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_log_company,Riwayat PajakMu: perusahaan sendiri,coretax.log,,crud,"[('company_id', 'in', company_ids + [False])]"
