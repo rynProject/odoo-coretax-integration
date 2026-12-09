@@ -915,6 +915,25 @@ class CoretaxFaktur(models.Model):
                  [("state", "=", "approved")] + month_domain("tanggal_pemotongan"), "approved"),
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
             ], [("state", "in", ["error", "rejected"])])
+        faktur_masukan = section(
+            "faktur_masukan", _("Faktur Masukan"), "fa-inbox", "coretax.faktur.masukan", "tanggal_faktur",
+            "coretax_integration.action_coretax_faktur_masukan", [
+                ("todo", _("Belum diputuskan"), "warning", [("state", "=", "prepopulated")], "todo"),
+                ("credited", _("Dikreditkan"), "success", [("state", "=", "dikreditkan")], "credited"),
+                ("uncredited", _("Tidak dikreditkan"), "muted", [("state", "=", "tidak_dikreditkan")], "uncredited"),
+                ("failed", _("Gagal dikonfirmasi"), "danger", [("last_error", "!=", False)], "attention"),
+            ], ["|", ("state", "=", "prepopulated"), ("last_error", "!=", False)],
+            links=[(_("Segarkan"), "fa-refresh", "coretax_integration.action_coretax_faktur_masukan_sync")])
+        spt = section(
+            "spt", _("SPT Masa"), "fa-calendar-check-o", "coretax.spt", "masa",
+            "coretax_integration.action_coretax_spt", [
+                ("todo", _("Belum dibuat"), "warning", [("stage", "=", "BELUM")], "todo"),
+                ("in_progress", _("Konsep / diproses"), "info",
+                 [("stage", "in", ["DRAFT", "POSTED", "SIGNED", "SUBMITTED"])], "in_progress"),
+                ("reported", _("Dilaporkan"), "success", [("stage", "=", "REPORTED")], "reported"),
+                ("failed", _("Gagal"), "danger", [("stage", "=", "FAILED")], "failed"),
+            ], [("stage", "=", "FAILED")],
+            links=[(_("Baca"), "fa-refresh", "coretax_integration.action_coretax_spt_sync")])
         Partner = self.env["res.partner"]
         unmatched = Partner.search_count(Partner._coretax_unmatched_domain())
         partners = {
@@ -925,7 +944,7 @@ class CoretaxFaktur(models.Model):
                        "context": {}}],
             "links": [],
         }
-        return [dokumen_lain, retur, bupot, partners]
+        return [dokumen_lain, faktur_masukan, retur, bupot, spt, partners]
 
     # ── Kesiapan data ─────────────────────────────────────────────────
     @api.model

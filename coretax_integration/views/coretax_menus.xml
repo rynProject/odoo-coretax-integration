@@ -37,6 +37,12 @@
     <menuitem id="menu_coretax_faktur_masukan_sync" name="Segarkan dari PajakMu" parent="menu_coretax_faktur_masukan"
               sequence="2" action="action_coretax_faktur_masukan_sync"/>
 
+    <menuitem id="menu_coretax_spt" name="SPT Masa" parent="menu_coretax_root" sequence="18"/>
+    <menuitem id="menu_coretax_spt_list" name="Daftar SPT Masa" parent="menu_coretax_spt" sequence="1"
+              action="action_coretax_spt"/>
+    <menuitem id="menu_coretax_spt_sync" name="Baca dari PajakMu" parent="menu_coretax_spt" sequence="2"
+              action="action_coretax_spt_sync"/>
+
     <menuitem id="menu_coretax_bupot" name="Bukti Potong" parent="menu_coretax_root" sequence="20"
               action="action_coretax_bupot"/>
 
