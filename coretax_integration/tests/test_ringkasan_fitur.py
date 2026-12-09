@@ -1,0 +1,121 @@
+from freezegun import freeze_time
+
+from odoo.tests import tagged
+
+from .test_dokumen_lain import DokumenLainCommon
+
+TAX_OBJECT = "coretax_integration.tax_object_24_104_01"
+
+
+@tagged("post_install", "-at_install", "post_install_l10n")
+class TestRingkasanFitur(DokumenLainCommon):
+    """Ringkasan Coretax: bagian per fitur (Dokumen Lain, Nota Retur, Bukti Potong, Lawan Transaksi)."""
+
+    def _features(self, user=None):
+        Faktur = self.env["coretax.faktur"]
+        return {f["key"]: f for f in (Faktur.with_user(user) if user else Faktur)._dashboard_features()}
+
+    @staticmethod
+    def _counts(section):
+        return {stat["key"]: stat["count"] for stat in section["stats"]}
+
+    def _retur(self, state, tanggal="2026-10-05", **vals):
+        return self.env["coretax.retur"].create({
+            "sisi": "masukan", "move_id": self._invoice().id, "nomor_faktur": "0400260000000001",
+            "nomor_dokumen_retur": f"RTR/{state}/{tanggal}", "tanggal_retur": tanggal, "state": state, **vals})
+
+    def _bupot(self, state, tanggal="2026-10-05", **vals):
+        return self.env["coretax.bupot"].create({
+            "partner_id": self.partner_a.id, "tax_object_id": self.env.ref(TAX_OBJECT).id, "jumlah_bruto": 1000000,
+            "dok_nomor": f"INV/{state}", "tanggal_pemotongan": tanggal, "state": state, **vals})
+
+    def test_features_keys_and_order(self):
+        data = self.env["coretax.faktur"].get_dashboard_data()
+        self.assertEqual([f["key"] for f in data["features"]], ["dokumen_lain", "retur", "bupot", "partners"])
+        for feature in data["features"]:
+            self.assertEqual(set(feature), {"key", "title", "icon", "total", "attention", "stats", "links"})
+            for stat in feature["stats"]:
+                self.assertEqual(set(stat), {"key", "label", "count", "tone", "xmlid", "context"})
+        self.assertIn("counts", data)  # kunci lama tetap ada
+
+    def test_empty_sections_show_zero(self):
+        for feature in self._features().values():
+            if feature["key"] != "partners":  # lawan transaksi bawaan uji bisa belum cocok
+                self.assertEqual((feature["total"], feature["attention"]), (0, 0), feature["key"])
+            self.assertTrue(feature["stats"])
+            self.assertTrue(all(stat["count"] == 0 for stat in feature["stats"] if stat["key"] != "unmatched"), feature["key"])
+
+    @freeze_time("2026-10-25")
+    def test_dokumen_lain_counts_by_state(self):
+        self._doc(nomor_dokumen="D1")
+        self._doc(nomor_dokumen="D2").last_error = "Kode dokumen tidak berlaku"
+        for number, state in (("S1", "submitted"), ("S2", "cancel_requested"), ("A1", "approved"), ("R1", "rejected"),
+                              ("C1", "cancelled")):
+            self._doc(nomor_dokumen=number).write({"state": state})
+        feature = self._features()["dokumen_lain"]
+        self.assertEqual(self._counts(feature), {"draft": 2, "in_progress": 2, "approved_month": 1, "rejected": 1})
+        self.assertEqual(feature["total"], 7)
+        self.assertEqual(feature["attention"], 2)  # ditolak DJP + draft yang gagal dikirim
+        by_key = {stat["key"]: stat for stat in feature["stats"]}
+        self.assertEqual(by_key["draft"]["context"], {"search_default_draft": 1})
+        self.assertEqual(by_key["rejected"]["xmlid"], "coretax_integration.action_coretax_dokumen_lain")
+        self.assertEqual([link["xmlid"] for link in feature["links"]], ["coretax_integration.action_coretax_dokumen_lain_import"])
+
+    @freeze_time("2026-10-25")
+    def test_dokumen_lain_approved_counts_current_month_only(self):
+        self._doc(nomor_dokumen="A-OKT", tanggal_dokumen="2026-10-02").state = "approved"
+        self._doc(nomor_dokumen="A-SEP", tanggal_dokumen="2026-09-30").state = "approved"
+        self._doc(nomor_dokumen="A-NOV", tanggal_dokumen="2026-11-01").state = "approved"
+        self.assertEqual(self._counts(self._features()["dokumen_lain"])["approved_month"], 1)
+
+    @freeze_time("2026-10-25")
+    def test_retur_and_bupot_counts(self):
+        for state in ("new", "draft", "pending_approval", "submitted", "cancel_requested", "approved", "rejected", "error",
+                      "cancelled"):
+            self._retur(state)
+        self._retur("approved", tanggal="2026-09-01")
+        retur = self._features()["retur"]
+        self.assertEqual(self._counts(retur), {"todo": 1, "in_progress": 4, "approved_month": 1, "attention": 2})
+        self.assertEqual(retur["total"], 10)
+        self.assertEqual(retur["attention"], 2)
+        for state in ("new", "error", "draft", "validated", "processing", "approved", "rejected", "cancelled"):
+            self._bupot(state)
+        self._bupot("approved", tanggal="2026-09-01")
+        bupot = self._features()["bupot"]
+        self.assertEqual(self._counts(bupot), {"todo": 2, "in_progress": 3, "approved_month": 1, "rejected": 1})
+        self.assertEqual((bupot["total"], bupot["attention"]), (9, 2))  # gagal dan ditolak
+
+    def test_partners_section_matches_existing_count(self):
+        data = self.env["coretax.faktur"].get_dashboard_data()
+        partners = {f["key"]: f for f in data["features"]}["partners"]
+        self.assertEqual(self._counts(partners)["unmatched"], data["counts"]["partners_unmatched"])
+        self.assertEqual(partners["stats"][0]["xmlid"], "coretax_integration.action_coretax_partner")
+
+    @freeze_time("2026-10-25")
+    def test_other_company_not_counted(self):
+        other = self.env["res.company"].create({"name": "Perusahaan Lain"})
+        self.env["coretax.dokumen.lain"].create({
+            "company_id": other.id, "sisi": "masukan", "detail_transaksi": "TD.00314", "nomor_dokumen": "X-1",
+            "tanggal_dokumen": "2026-10-02", "npwp_lawan": "0" * 16, "nama_lawan": "X", "state": "approved"})
+        feature = self._features()["dokumen_lain"]
+        self.assertEqual((feature["total"], self._counts(feature)["approved_month"]), (0, 0))
+
+    def test_plain_coretax_user_can_load(self):
+        user = self._user("rk_plain", "coretax_integration.group_coretax_user", "base.group_user")
+        self._doc(nomor_dokumen="D1")
+        features = self._features(user)
+        self.assertEqual(features["dokumen_lain"]["total"], 1)
+        self.assertEqual(set(features), {"dokumen_lain", "retur", "bupot", "partners"})
+
+    def test_every_stat_points_to_existing_action_and_filter(self):
+        for feature in self._features().values():
+            for item in [*feature["stats"], *feature["links"]]:
+                action = self.env.ref(item["xmlid"])
+                self.assertEqual(action._name, "ir.actions.act_window", item["xmlid"])
+                wanted = {key.removeprefix("search_default_") for key in item.get("context", {})
+                          if key.startswith("search_default_")}
+                if not wanted or not action.res_model:
+                    continue
+                arch = self.env[action.res_model].get_view(view_id=action.search_view_id.id or False, view_type="search")["arch"]
+                for name in wanted:
+                    self.assertIn(f'name="{name}"', arch, f"{feature['key']}.{item['key'] if 'key' in item else item['xmlid']}: {name}")

@@ -862,8 +862,70 @@ class CoretaxFaktur(models.Model):
                 "has_api_key": connection.has_api_key, "url": connection.base_url,
             }
         return {"company": company.name, "connection": conn, "counts": counts, "month": month, "recent": recent,
-                "currency_id": self.env.ref("base.IDR").id,
+                "features": self._dashboard_features(), "currency_id": self.env.ref("base.IDR").id,
                 "is_manager": self.env.user.has_group("coretax_integration.group_coretax_manager")}
+
+    @api.model
+    def _dashboard_features(self):
+        """Bagian Ringkasan per fitur selain e-Faktur (alurnya tampil terpisah): Dokumen Lain, Nota Retur, Bukti Potong,
+        dan Lawan Transaksi. Dihitung dari data Odoo (sinkron otomatis menjaganya segar), untuk perusahaan aktif.
+        Bentuk tiap bagian: `key`, `title`, `icon`, `total`, `attention`, `stats[]` (`key`, `label`, `count`, `tone`,
+        `xmlid` aksi daftar, `context` saringan awal), dan `links[]` (aksi tambahan)."""
+        company = self.env.company
+        month_start = fields.Date.context_today(self).replace(day=1)
+        month_domain = lambda field: [(field, ">=", month_start), (field, "<", month_start + relativedelta(months=1))]  # noqa: E731
+        base = [("company_id", "=", company.id)]
+
+        def section(key, title, icon, model, date_field, action, rows, attention_domain, links=()):
+            """`rows`: (kunci, label, nada, domain, saringan pencarian); domain bulanan ditambahkan oleh pemanggil."""
+            Model = self.env[model]
+            stats = [{"key": row_key, "label": label, "count": Model.search_count(base + domain), "tone": tone,
+                      "xmlid": action, "context": {f"search_default_{flt}": 1}}
+                     for row_key, label, tone, domain, flt in rows]
+            return {"key": key, "title": title, "icon": icon, "total": Model.search_count(base),
+                    "attention": Model.search_count(base + attention_domain), "stats": stats,
+                    "links": [{"label": label, "icon": link_icon, "xmlid": xmlid} for label, link_icon, xmlid in links]}
+
+        dokumen_lain = section(
+            "dokumen_lain", _("Dokumen Lain"), "fa-file-text-o", "coretax.dokumen.lain", "tanggal_dokumen",
+            "coretax_integration.action_coretax_dokumen_lain", [
+                ("draft", _("Draft"), "warning", [("state", "=", "draft")], "draft"),
+                ("in_progress", _("Diproses DJP"), "info", [("state", "in", ["submitted", "cancel_requested"])], "submitted"),
+                ("approved_month", _("Disetujui bulan ini"), "success",
+                 [("state", "=", "approved")] + month_domain("tanggal_dokumen"), "approved"),
+                ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
+            ], ["|", ("state", "=", "rejected"), "&", ("state", "=", "draft"), ("last_error", "!=", False)],
+            links=[(_("Impor"), "fa-upload", "coretax_integration.action_coretax_dokumen_lain_import")])
+        retur = section(
+            "retur", _("Nota Retur"), "fa-undo", "coretax.retur", "tanggal_retur", "coretax_integration.action_coretax_retur", [
+                ("todo", _("Belum dikirim"), "warning", [("state", "=", "new")], "todo"),
+                ("in_progress", _("Diproses"), "info",
+                 [("state", "in", ["draft", "pending_approval", "submitted", "cancel_requested"])], "in_progress"),
+                ("approved_month", _("Disetujui bulan ini"), "success",
+                 [("state", "=", "approved")] + month_domain("tanggal_retur"), "approved"),
+                ("attention", _("Perlu tindakan"), "danger", [("state", "in", ["error", "rejected"])], "attention"),
+            ], [("state", "in", ["error", "rejected"])])
+        bupot = section(
+            "bupot", _("Bukti Potong"), "fa-scissors", "coretax.bupot", "tanggal_pemotongan",
+            "coretax_integration.action_coretax_bupot", [
+                ("todo", _("Belum dikirim / gagal"), "warning", [("state", "in", ["new", "error"])], "todo"),
+                ("in_progress", _("Diproses"), "info", [("state", "in", [
+                    "draft", "pending_approval", "validated", "submitted", "processing", "cancel_requested"])], "in_progress"),
+                ("approved_month", _("Disetujui bulan ini"), "success",
+                 [("state", "=", "approved")] + month_domain("tanggal_pemotongan"), "approved"),
+                ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
+            ], [("state", "in", ["error", "rejected"])])
+        Partner = self.env["res.partner"]
+        unmatched = Partner.search_count(Partner._coretax_unmatched_domain())
+        partners = {
+            "key": "partners", "title": _("Lawan Transaksi"), "icon": "fa-handshake-o",
+            "total": Partner.search_count([("coretax_counterparty_id", "!=", False)]), "attention": unmatched,
+            "stats": [{"key": "unmatched", "label": _("Belum ada di PajakMu"), "count": unmatched,
+                       "tone": "warning" if unmatched else "muted", "xmlid": "coretax_integration.action_coretax_partner",
+                       "context": {}}],
+            "links": [],
+        }
+        return [dokumen_lain, retur, bupot, partners]
 
     # ── Kesiapan data ─────────────────────────────────────────────────
     @api.model
