@@ -13,7 +13,9 @@
                 <filter name="in_aksatax" string="Di PajakMu" domain="[('state', 'not in', ('new', 'error'))]"/>
                 <filter name="from_bill" string="Dari tagihan" domain="[('origin', '=', 'bill')]"/>
                 <filter name="manual" string="Manual" domain="[('origin', '=', 'manual')]"/>
+                <filter name="in_progress" string="Diproses" domain="[('state', 'in', ('draft', 'pending_approval', 'validated', 'submitted', 'processing', 'cancel_requested'))]"/>
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
+                <filter name="rejected" string="Ditolak DJP" domain="[('state', '=', 'rejected')]"/>
                 <separator/>
                 <filter name="date" string="Tanggal pemotongan" date="tanggal_pemotongan"/>
                 <group>
