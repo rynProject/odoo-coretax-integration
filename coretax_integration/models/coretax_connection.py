@@ -18,7 +18,7 @@ EVENT_TYPES = [
     "bupot.approved", "bupot.rejected", "bupot.cancelled", "bupot.amended",
     "retur.approved", "retur.rejected", "retur.cancelled",
     "dokumen_lain.approved", "dokumen_lain.rejected", "dokumen_lain.cancelled",
-    "faktur_masukan.prepopulated",
+    "faktur_masukan.prepopulated", "spt.reported", "spt.failed",
 ]
 # Prefiks API key PajakMu: ak_ (bawaan) dan alias sk_.
 LIVE_KEY_PREFIXES = ("ak_live_", "sk_live_")
@@ -419,13 +419,16 @@ class CoretaxConnection(models.Model):
     def _process_event(self, event):
         """Satu event PajakMu (dari /public/events atau webhook)."""
         kind = (event.get("type") or "").split(".")[0]
-        if event.get("type") == "faktur_masukan.prepopulated":
-            # Tarikan faktur masukan selesai di PajakMu: baca ulang masa itu. Gagal baca tidak menghentikan sinkron.
+        if event.get("type") in ("faktur_masukan.prepopulated", "spt.reported", "spt.failed"):
+            # Isi event ringkas: baca ulang masa itu dari PajakMu. Gagal baca tidak menghentikan sinkron.
             data = event.get("data") or {}
             try:
-                self.env["coretax.faktur.masukan"]._sync_period(self, data.get("masa"), data.get("tahun"))
+                if kind == "spt":
+                    self.env["coretax.spt"]._sync_period(self, data.get("masa"), data.get("tahun"))
+                else:
+                    self.env["coretax.faktur.masukan"]._sync_period(self, data.get("masa"), data.get("tahun"))
             except UserError as exc:
-                _logger.warning("Sinkron faktur masukan gagal: %s", exc.args[0] if exc.args else exc)
+                _logger.warning("Sinkron %s gagal: %s", event.get("type"), exc.args[0] if exc.args else exc)
                 return False
             return True
         object_id = (event.get("object") or {}).get("id") or (event.get("data") or {}).get("id")
