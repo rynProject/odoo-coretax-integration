@@ -303,11 +303,15 @@ class ResPartner(models.Model):
         }
 
     def action_coretax_match(self):
+        """Wizard dibuat (dan dicari) di server lalu dibuka sebagai record
+        tersimpan: tombol "Pilih ini" pada baris hasil yang belum tersimpan
+        hanya memunculkan "Please save your changes first"."""
         self.ensure_one()
+        wizard = self.env["coretax.partner.match.wizard"].with_context(
+            default_partner_id=self.commercial_partner_id.id).create({})
         return {
-            "type": "ir.actions.act_window", "res_model": "coretax.partner.match.wizard", "view_mode": "form",
-            "target": "new", "name": _("Cocokkan dengan PajakMu"),
-            "context": {"default_partner_id": self.commercial_partner_id.id},
+            "type": "ir.actions.act_window", "res_model": "coretax.partner.match.wizard", "res_id": wizard.id,
+            "view_mode": "form", "target": "new", "name": _("Cocokkan dengan PajakMu"),
         }
 
     def action_coretax_unlink(self):
