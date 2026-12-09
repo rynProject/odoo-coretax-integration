@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import re
@@ -536,7 +537,7 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         self.ensure_one()
         if not self.file:
             raise UserError(_("Pilih berkas CSV atau XLSX dulu."))
-        raw = bytes(self.file)  # Odoo 20: nilai Binary berupa BinaryValue, bukan base64
+        raw = base64.b64decode(self.file or b"")
         if not raw.strip():
             raise UserError(_("Berkas kosong. Unduh templat, isi, lalu unggah lagi."))
         name = (self.filename or "").lower()
