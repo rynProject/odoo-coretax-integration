@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from dateutil.relativedelta import relativedelta
 
@@ -63,6 +63,10 @@ PDF_CRON_BATCH = 50
 PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED")
 REPLACEMENT_STATES = [("open", "Penggantian dibuka"), ("processing", "Penggantian diproses DJP"),
                       ("done", "Penggantian selesai"), ("failed", "Penggantian ditolak")]
+# Status yang disenggol ke DJP (POST /faktur/{id}/segarkan); backend tidak memeriksa status lain ke DJP.
+NUDGE_STATES = ("processing", "cancel_requested")
+# Status yang dicek ulang berkala (Dikirim ke DJP, Diproses, menunggu persetujuan internal, dll.).
+REFRESH_STATES = ("pending_approval", "validated", "submitted", "processing", "cancel_requested")
 PDF_STATE_LABELS = [("pending", "PDF disiapkan"), ("ready", "PDF siap diunduh"), ("failed", "PDF gagal disiapkan")]
 ATTENTION_STATES = ("rejected", "error")
 # Sudah sampai ke DJP: dari "menunggu persetujuan" ke sini berarti disetujui lalu dikirim PajakMu.
@@ -317,6 +321,36 @@ class CoretaxFaktur(models.Model):
             "(ID lama %(lama)s, ID baru %(baru)s).", nomor=self.nomor_faktur, lama=old_id, baru=found["id"]))
         return True
 
+    def _refresh_interval(self):
+        """Jeda sebelum e-Faktur ini dicek ulang ke PajakMu: rapat saat baru dikirim, merenggang seiring umur."""
+        self.ensure_one()
+        if self.state == "pending_approval":
+            return timedelta(minutes=5)
+        age = fields.Datetime.now() - (self.submitted_at or self.create_date or fields.Datetime.now())
+        if age < timedelta(minutes=10):
+            return timedelta(seconds=60)
+        if age < timedelta(hours=1):
+            return timedelta(minutes=5)
+        return timedelta(minutes=15)
+
+    def _refresh_due(self):
+        self.ensure_one()
+        return not self.last_sync or fields.Datetime.now() - self.last_sync >= self._refresh_interval()
+
+    def _nudge(self, client):
+        """Minta PajakMu memeriksa status ke DJP sekarang. False bila rutenya tidak ada atau kunci tidak berizin
+        (jangan dicoba lagi di putaran ini); RATE_LIMITED dilempar ulang supaya putaran berhenti. Galat lain
+        diabaikan: pembacaan GET sesudahnya yang menentukan."""
+        self.ensure_one()
+        try:
+            client.refresh_faktur(self.aksatax_id)
+        except AksaTaxError as exc:
+            if exc.code in ("NOT_SUPPORTED", "FORBIDDEN", "INSUFFICIENT_SCOPE"):
+                return False
+            if exc.code == "RATE_LIMITED":
+                raise
+        return True
+
     def _remote_get(self, client):
         """GET e-Faktur dari PajakMu; id yang sudah tidak ada dicari ulang lewat nomor faktur."""
         self.ensure_one()
@@ -534,12 +568,23 @@ class CoretaxFaktur(models.Model):
         return True
 
     def action_refresh(self):
+        """Perbarui status dari PajakMu. e-Faktur yang diproses DJP lebih dulu "disenggol" agar PajakMu memeriksa DJP
+        sekarang; hasil pemeriksaan itu menyusul lewat event atau pembaruan otomatis berikutnya."""
+        nudged = False
         for rec in self.filtered("aksatax_id"):
             connection = self.env["coretax.connection"]._for_company(rec.company_id)
+            client = connection._client(rec)
             try:
-                rec._apply_remote(rec._remote_get(connection._client(rec)))
+                if rec.state in NUDGE_STATES and rec._nudge(client):
+                    nudged = True
+                rec._apply_remote(rec._remote_get(client))
             except AksaTaxError as exc:
                 raise UserError(exc.full_message()) from exc
+        if nudged:
+            return {"type": "ir.actions.client", "tag": "display_notification",
+                    "params": {"title": _("Status e-Faktur"),
+                               "message": _("Pemeriksaan ke DJP diminta. Status diperbarui otomatis begitu DJP menjawab."),
+                               "type": "info"}}
         return True
 
     # ── PDF Faktur Pajak ──────────────────────────────────────────────

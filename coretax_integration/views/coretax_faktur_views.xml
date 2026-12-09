@@ -175,7 +175,7 @@
                     </div>
                     <div class="alert alert-info d-flex gap-2" role="status" attrs="{'invisible': [('state', 'not in', ['submitted', 'processing', 'cancel_requested'])]}">
                         <i title="Sedang diproses" class="fa fa-hourglass-half fa-lg mt-1"/>
-                        <div><strong>Sedang diproses DJP.</strong> Odoo memperbarui status otomatis setiap 5 menit - tidak perlu melakukan apa pun.</div>
+                        <div><strong>Sedang diproses DJP.</strong> Odoo memperbarui status otomatis setiap menit - tidak perlu melakukan apa pun.</div>
                     </div>
                     <div attrs="{'invisible': [('state', '!=', 'pending_approval')]}" class="alert alert-warning d-flex gap-2" role="status">
                         <i title="Menunggu persetujuan" class="fa fa-hourglass-start fa-lg mt-1"/>
