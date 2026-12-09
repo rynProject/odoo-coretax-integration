@@ -58,9 +58,11 @@ PDF_STATES = ("approved", "cancel_requested", "cancelled", "replaced")
 PDF_RETRY_DELAYS = (30, 60, 120, 300, 600)
 PDF_RETRY_LONG = 1800
 PDF_MAX_ATTEMPTS = 12
-PDF_CRON_BATCH = 50
+PDF_CRON_BATCH = 20
+# Sisa waktu cron (detik) minimal untuk memulai unduhan PDF berikutnya: satu unduhan bisa 25 detik ditambah satu ulangan.
+PDF_CRON_MIN_TIME = 30
 # Galat sementara saat mengambil PDF: dicoba lagi. Galat lain (mis. NOT_FOUND) langsung gagal.
-PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED")
+PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE")
 REPLACEMENT_STATES = [("open", "Penggantian dibuka"), ("processing", "Penggantian diproses DJP"),
                       ("done", "Penggantian selesai"), ("failed", "Penggantian ditolak")]
 # Status yang disenggol ke DJP (POST /faktur/{id}/segarkan); backend tidak memeriksa status lain ke DJP.
@@ -569,11 +571,16 @@ class CoretaxFaktur(models.Model):
                 raise UserError(_("Penggantian e-Faktur ini belum dibuka."))
             if self.with_context(active_test=False).search_count([("replaces_id", "=", rec.id)]):
                 raise UserError(_("Penggantian sudah dikirim. Perbaiki lalu kirim ulang faktur pengganti dari faktur Odoo."))
-            if rec.move_id.state != "posted":
-                # faktur draft tanpa penggantian terbuka tidak lagi cocok dengan e-Faktur yang berlaku di DJP
+            move = rec.move_id
+            if move.state == "draft":
+                # Ganti e-Faktur sekali klik sudah mengembalikan faktur ke draft; posting ulang tanpa kirim otomatis
+                # (kirim otomatis akan langsung mengirim faktur pengganti yang justru mau dibatalkan).
+                move.with_context(coretax_no_auto=True).action_post()
+                move.message_post(body=_("Faktur diposting ulang tanpa mengirim e-Faktur karena penggantian dibatalkan."))
+            elif move.state != "posted":
                 raise UserError(_("Posting faktur dulu, lalu batalkan penggantian."))
             rec.replace_requested = False
-            rec.move_id.message_post(body=_("Penggantian e-Faktur dibatalkan."))
+            move.message_post(body=_("Penggantian e-Faktur dibatalkan."))
         return True
 
     def action_refresh(self):
@@ -677,6 +684,8 @@ class CoretaxFaktur(models.Model):
         try:
             self._store_pdf(connection._client(self))
         except AksaTaxError as exc:
+            if exc.code == "RATE_LIMITED":
+                raise  # batas laju: putaran cron berhenti dan percobaan ini tidak dihitung
             if exc.code in PDF_TRANSIENT_CODES:
                 self._pdf_retry(exc.user_message)
             else:
@@ -702,10 +711,12 @@ class CoretaxFaktur(models.Model):
         self.search([("pdf_state", "=", "ready"), ("pdf_attachment_id", "=", False)])._requeue_orphan_pdfs()
         due = self.search([("pdf_state", "=", "pending"), ("pdf_next_try", "<=", fields.Datetime.now())],
                           limit=PDF_CRON_BATCH, order="pdf_next_try asc, id asc")
-        for rec in due:
+        for index, rec in enumerate(due, 1):
             try:
                 with self.env.cr.savepoint():
                     rec._prepare_pdf()
+            except AksaTaxError:
+                break  # RATE_LIMITED: hentikan putaran; dokumen ini dan sisanya dicoba lagi menit berikutnya
             except Exception as exc:  # noqa: BLE001 - satu faktur bermasalah tidak menghentikan yang lain
                 _logger.exception("Menyiapkan PDF e-Faktur %s gagal", rec.id)
                 try:
@@ -713,6 +724,9 @@ class CoretaxFaktur(models.Model):
                         rec._pdf_retry(_("Galat tak terduga: %s", exc))
                 except Exception:  # noqa: BLE001
                     _logger.exception("Menjadwalkan ulang PDF e-Faktur %s gagal", rec.id)
+            # simpan per dokumen: cron yang dihentikan karena waktu habis tidak mengulang percobaan yang sudah selesai
+            if self.env["ir.cron"]._commit_progress(1, remaining=len(due) - index) < PDF_CRON_MIN_TIME:
+                break
 
     def _notify_responsible(self, message, kind="success"):
         """Notifikasi singkat ke penanggung jawab faktur (pengguna faktur, atau pembuatnya). Tidak pernah melempar galat."""

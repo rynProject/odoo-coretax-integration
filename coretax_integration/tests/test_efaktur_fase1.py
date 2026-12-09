@@ -396,16 +396,12 @@ class TestEfakturFase1(CoretaxTestCommon):
         old.nomor_faktur = self.OLD_NUMBER
         self.assertFalse(any("e-Faktur lama belum ada" in e for e in self._errors(move)))
 
-    def test_cancel_replacement_needs_posted_invoice(self):
+    def test_cancel_replacement_from_draft_reposts_invoice(self):
         move, old = self._approved_with_number()
         old.action_request_replacement()
         move.button_draft()
-        with self.assertRaisesRegex(UserError, "Posting faktur dulu, lalu batalkan penggantian."):
-            old.action_cancel_replacement()
-        self.assertTrue(old.replace_requested)
-        move.action_post()
         old.action_cancel_replacement()
-        self.assertFalse(old.replace_requested)
+        self.assertEqual((move.state, old.replace_requested), ("posted", False))
 
     def _approved_replacement(self):
         move, old = self._approved_with_number()

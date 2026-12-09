@@ -26,6 +26,14 @@ class CoretaxItemWizard(models.TransientModel):
     def action_save(self):
         self.ensure_one()
         move = self.move_id
+        if move.move_type != "out_invoice":
+            raise UserError(_("Hanya faktur pelanggan yang punya e-Faktur."))
+        for wiz_line in self.line_ids:
+            line = wiz_line.move_line_id
+            # baris datang dari klien: harus baris produk faktur ini, kalau tidak penjaga e-Faktur di bawah terlewati
+            if line.move_id != move or line.display_type != "product":
+                raise UserError(_("Baris '%(baris)s' bukan baris faktur %(faktur)s.",
+                                  baris=line.name or line.display_name, faktur=move.name))
         # e-Faktur yang masih berlaku di DJP mengunci isinya; perubahan lewat Ganti e-Faktur (penggantian terbuka lolos)
         move._coretax_guard(_("diubah barang/jasanya"), allow_replacing=True)
         changed = self.line_ids.filtered(
