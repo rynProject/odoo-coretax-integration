@@ -145,7 +145,7 @@ class TestFakturMasukan(CoretaxTestCommon):
         mine = self.FM.sudo().create({"company_id": self.connection.company_id.id, "aksatax_id": FM1, "nomor_faktur": "Y"})
         user = self.env["res.users"].create({
             "name": "fm", "login": "fm_user", "company_id": mine.company_id.id, "company_ids": [(6, 0, mine.company_id.ids)],
-            "group_ids": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
+            "groups_id": [(6, 0, (self.env.ref("coretax_integration.group_coretax_user") | self.env.ref("base.group_user")).ids)]})
         self.assertEqual(self.FM.with_user(user).search([]), mine)
 
 

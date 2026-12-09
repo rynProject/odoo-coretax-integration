@@ -71,7 +71,7 @@ class CoretaxFakturMasukan(models.Model):
     proses_status = fields.Char(string="Konfirmasi ke DJP")
     last_error = fields.Text(string="Galat terakhir")
 
-    _aksatax_uniq = models.Constraint("unique(company_id, aksatax_id)", "Faktur masukan ini sudah ada untuk perusahaan ini.")
+    _sql_constraints = [("aksatax_uniq", "unique(company_id, aksatax_id)", "Faktur masukan ini sudah ada untuk perusahaan ini.")]
 
     def _decision_action(self, mode):
         names = {"kredit": _("Kreditkan faktur masukan"), "tidak": _("Faktur masukan tidak dikreditkan"),
