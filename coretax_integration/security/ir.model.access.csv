@@ -27,3 +27,5 @@ access_coretax_dokumen_lain_user,coretax.dokumen.lain user,model_coretax_dokumen
 access_coretax_dokumen_lain_manager,coretax.dokumen.lain manager,model_coretax_dokumen_lain,group_coretax_manager,1,1,1,1
 access_coretax_dokumen_lain_objek_user,coretax.dokumen.lain.objek user,model_coretax_dokumen_lain_objek,group_coretax_user,1,1,1,1
 access_coretax_dokumen_lain_cancel_wizard_user,coretax.dokumen.lain.cancel.wizard user,model_coretax_dokumen_lain_cancel_wizard,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_import_wizard_user,coretax.dokumen.lain.import.wizard user,model_coretax_dokumen_lain_import_wizard,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_import_line_user,coretax.dokumen.lain.import.line user,model_coretax_dokumen_lain_import_line,group_coretax_user,1,1,1,1
