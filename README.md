@@ -28,7 +28,7 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 | PPh di tagihan vendor | Pajak PPh adalah pajak pembelian bernilai negatif yang diberi **kode objek PPh (Coretax)**; empat pajak siap pakai tersedia untuk chart template `id` (PPh 23, PPh 23 SKB, PPh 4(2), dll). Tiap baris tagihan punya kolom **Kode objek** yang terisi otomatis dari pajaknya. Saat tagihan diposting, Odoo membuat satu bukti potong per kode objek (DPP dari baris, PPh dari jurnal). Pajak PPh tidak boleh dipasang di dalam pajak grup. |
 | Pengaman bukti potong | Tagihan yang bukti potongnya sudah ada di PajakMu tidak bisa direset, dibatalkan, atau dihapus. Bukti potong yang belum dikirim ikut diperbarui saat diposting ulang dan dihapus bila tagihan dibatalkan atau dihapus. Nota kredit mengurangi DPP; bila bukti potong sudah di PajakMu, muncul peringatan dan aktivitas pembetulan per bukti potong. |
 | Upgrade | Saat modul diupgrade ke 19.0.1.1.0, pajak PPh bawaan dimuat otomatis untuk perusahaan yang memakai chart template `id`. Tagihan lama tanpa PPh tidak berubah. |
-| Ringkasan | Satu layar berisi jumlah faktur siap dikirim, sedang diproses, disetujui bulan ini, dan perlu tindakan, plus aktivitas terbaru. Ada juga panduan "Mulai di sini". |
+| Ringkasan | Satu layar berisi jumlah faktur siap dikirim, sedang diproses, disetujui bulan ini, dan perlu tindakan, plus aktivitas terbaru. Bagian **Fitur lain** menampilkan Dokumen Lain, Nota Retur, Bukti Potong, dan Lawan Transaksi: jumlah per status (draft, diproses DJP, disetujui bulan ini, perlu tindakan), tombol **Impor** Dokumen Lain, dan satu klik ke daftar yang sudah disaring. Ada juga panduan "Mulai di sini". |
 | Riwayat Sinkronisasi | Setiap panggilan ke PajakMu tercatat selama 90 hari, termasuk ID Permintaan untuk dukungan PajakMu. API key tidak pernah ikut dicatat. |
 | Pengaman | Faktur yang e-Faktur-nya sedang diproses atau sudah disetujui DJP tidak bisa dikembalikan ke draft atau dibatalkan di Odoo sebelum e-Faktur-nya dibatalkan di PajakMu. |
 
@@ -241,6 +241,8 @@ Versi 19.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 19.0.1.10.0: Ringkasan memuat bagian **Fitur lain** (Dokumen Lain, Nota Retur, Bukti Potong, Lawan Transaksi) dengan jumlah per status dan jalan pintas ke daftar tersaring; Nota Retur dan Bukti Potong mendapat saringan pencarian baru (**Belum dikirim**, **Diproses**, **Ditolak DJP**). Tidak ada migrasi data dan tidak butuh PajakMu yang lebih baru.
 
 ## Pengujian
 
