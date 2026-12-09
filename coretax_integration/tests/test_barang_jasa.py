@@ -1,6 +1,9 @@
+from lxml import etree
+
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
-from .common import CoretaxTestCommon
+from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon
 
 
 @tagged("post_install", "-at_install", "post_install_l10n")
@@ -76,3 +79,116 @@ class TestBarangJasa(CoretaxTestCommon):
         self._line(move).coretax_product_code_id = self.code_goods
         warnings = [msg for level, msg in move._coretax_check() if level == "warning"]
         self.assertFalse(any("tanpa Kode Barang/Jasa" in msg for msg in warnings), warnings)
+
+
+@tagged("post_install", "-at_install", "post_install_l10n")
+class TestItemWizard(CoretaxTestCommon):
+    """Wizard Atur barang/jasa e-Faktur: mengubah jenis dan kode pada faktur yang sudah diposting."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.code_service = cls.env.ref("l10n_id_efaktur_coretax.product_code_010101_service")
+        cls.code_goods = cls.env.ref("l10n_id_efaktur_coretax.product_code_010000_goods")
+
+    def _move(self):
+        """Faktur terposting dengan satu baris berpajak dan satu baris tanpa pajak."""
+        return self._invoice(invoice_line_ids=[
+            (0, 0, {"product_id": self.product_a.id, "quantity": 2, "price_unit": 50000, "discount": 10,
+                    "tax_ids": [(6, 0, self.tax_sale_a.ids)]}),
+            (0, 0, {"product_id": self.product_b.id, "quantity": 1, "price_unit": 1000, "tax_ids": [(5, 0, 0)]}),
+        ])
+
+    def _wizard(self, move, user=None, **context):
+        Wizard = self.env["coretax.item.wizard"]
+        if user:
+            Wizard = Wizard.with_user(user)
+        return Wizard.with_context(default_move_id=move.id, **context).create({})
+
+    def _efaktur(self, move, **vals):
+        return self.env["coretax.faktur"].create({
+            "move_id": move.id, "version": 1, "state": "approved", "aksatax_id": FAKTUR_ID,
+            "nomor_faktur": "0400260000000001", **vals})
+
+    def test_wizard_defaults_list_product_lines(self):
+        move = self._move()
+        taxed = move.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
+        wiz = self._wizard(move)
+        self.assertEqual(len(wiz.line_ids), len(taxed))
+        self.assertEqual(wiz.line_ids.move_line_id, taxed)
+        self.assertEqual(wiz.line_ids.item_type, taxed.coretax_item_type)
+        self.assertEqual(wiz.line_ids.product_code_id, taxed.coretax_product_code_id)
+
+    def test_wizard_writes_posted_invoice_lines(self):
+        move = self._move()
+        wiz = self._wizard(move)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        action = wiz.action_save()
+        self.assertEqual(action["type"], "ir.actions.act_window_close")
+        line = wiz.line_ids.move_line_id
+        self.assertEqual((line.coretax_item_type, line.coretax_product_code_id), ("service", self.code_service))
+        self.assertEqual(move._coretax_line_vals()[0]["jenis"], "JASA")
+        self.assertIn("diubah pada 1 baris", " ".join(move.message_ids.mapped("body")))
+
+    def test_wizard_rejects_mismatch(self):
+        move = self._move()
+        wiz = self._wizard(move)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_goods.id})
+        with self.assertRaisesRegex(UserError, "kode"):
+            wiz.action_save()
+        self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
+
+    def test_wizard_blocked_when_efaktur_running(self):
+        move = self._move()
+        faktur = self._efaktur(move)
+        wiz = self._wizard(move)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        with self.assertRaisesRegex(UserError, "Ganti e-Faktur"):
+            wiz.action_save()
+        faktur.state = "rejected"
+        wiz.action_save()
+        self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "service")
+
+    def test_wizard_allowed_while_replacement_open(self):
+        move = self._move()
+        self._efaktur(move, replace_requested=True)
+        wiz = self._wizard(move)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        wiz.action_save()
+        self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "service")
+
+    def test_wizard_as_plain_coretax_user(self):
+        move = self._move()
+        company = move.company_id
+        groups = self.env.ref("account.group_account_invoice") | self.env.ref("coretax_integration.group_coretax_user")
+        user = self.env["res.users"].create({
+            "name": "Operator Faktur", "login": "itemuser", "company_id": company.id,
+            "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+        wiz = self._wizard(move, user=user)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        wiz.action_save()
+        self.assertEqual(wiz.line_ids.move_line_id.sudo().coretax_item_type, "service")
+
+    def test_send_wizard_row_action(self):
+        move = self._move()
+        send = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+        action = send.line_ids.action_open_items()
+        self.assertEqual(action["res_model"], "coretax.item.wizard")
+        self.assertEqual(action["context"]["default_move_id"], move.id)
+        self.assertTrue(action["context"]["coretax_from_send"])
+
+    def test_wizard_from_send_reopens_send_wizard(self):
+        move = self._move()
+        wiz = self._wizard(move, coretax_from_send=True)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        action = wiz.action_save()
+        self.assertEqual(action["res_model"], "coretax.send.wizard")
+        self.assertEqual(action["context"]["default_move_ids"], [(6, 0, move.ids)])
+
+    def test_button_visible_only_when_sendable(self):
+        arch = etree.fromstring(self.env["account.move"].get_view(
+            self.env.ref("account.view_move_form").id, "form")["arch"])
+        [button] = arch.xpath("//button[@name='action_coretax_open_item_wizard']")
+        self.assertIn("coretax_can_send", button.get("invisible"))
+        move = self._move()
+        self.assertEqual(move.action_coretax_open_item_wizard()["res_model"], "coretax.item.wizard")
