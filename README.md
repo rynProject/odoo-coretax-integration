@@ -19,6 +19,8 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 | Barang/jasa per baris | Kolom **Jenis (Coretax)** (Barang/Jasa) dan **Kode barang/jasa (Coretax)** pada baris faktur pelanggan, terisi dari produk dan bisa diganti; pilihan kode menurut jenisnya. Untuk faktur yang sudah diposting, tombol **Atur barang/jasa e-Faktur** (juga dari pemeriksaan kirim) membuka wizard pengaturannya. Jenis dan kode yang tidak sejenis ditolak sebelum kirim. |
 | Kode transaksi 07/08/10 | e-Faktur bisa dikirim dengan kode 07 dan 08 (keterangan tambahan dari tab Info Lainnya; 07: 1-31, 08: 1-10) dan kode 10. |
 | Nota retur | Dari nota kredit vendor yang sudah diposting, tombol **Kirim nota retur** mencari faktur masukannya di PajakMu dan menampilkan barang/jasa dari DJP beserta sisanya. Nilai retur per barang/jasa terisi dari nota kredit dan bisa diubah. Status kembali otomatis; **Batalkan nota retur** meminta alasan. Nota kredit terkunci selama nota retur aktif. Retur atas faktur keluaran dibuat pembeli di Coretax. |
+| Dokumen Lain | Menu **Coretax › Dokumen Lain**: dokumen yang dipersamakan faktur pajak untuk ekspor (TD.00311 sampai TD.00313), penyerahan (TD.00301 sampai TD.00310), dan impor (TD.00314 sampai TD.00316). Isi di Odoo (lawan transaksi bisa diisi dari kontak, barang/jasa untuk TD.00312 dan TD.00313), diperiksa sebelum kirim, lalu **Kirim ke DJP** lewat PajakMu. Status kembali otomatis; dokumen yang disetujui bisa **dibatalkan** (alasan minimal 5 karakter) dan **PDF resminya diunduh**. |
+| Impor Dokumen Lain | **Coretax › Dokumen Lain › Impor**: unggah CSV atau XLSX bertemplat, hasilnya draf per nomor dokumen (opsi **Langsung kirim ke DJP**). Satu baris yang salah tidak menghentikan yang lain; hasilnya ditampilkan per dokumen. |
 | Lawan transaksi | Pelanggan dan vendor ditautkan ke *Lawan Transaksi* PajakMu lewat NPWP (**Cocokkan semua**, wizard **Cocokkan dengan PajakMu**, atau otomatis saat mengirim). Yang belum ada bisa **didaftarkan dari Odoo** di **Data Master › Lawan Transaksi** (satu per satu atau massal); NPWP yang ternyata sudah terdaftar langsung ditautkan. Lawan transaksi yang sudah cocok bisa diperbarui lewat tombol **Perbarui di PajakMu** (di kontak, atau aksi daftar). Bila diaktifkan, kontak baru juga didaftarkan otomatis saat mengirim e-Faktur/bukti potong. |
 | Pemetaan field | Data lawan transaksi (NPWP, NIK, nomor paspor/identitas lain, NITKU/TKU, nama, alamat, email) diambil dari field kontak standar Odoo, dan bisa diganti field lain termasuk field kustom/Studio di **Pengaturan › Koneksi PajakMu**. Pencocokan dan pemeriksaan memakai pemetaan yang sama. |
 | Kesiapan data | **Data Master › Kesiapan data**: produk yang masih berkode barang/jasa umum 000000, satuan tanpa kode Coretax, dan pelanggan di faktur siap kirim yang belum punya NPWP/NIK - semuanya bisa diperbaiki langsung dari daftarnya. Angkanya juga tampil di Ringkasan. |
@@ -40,6 +42,9 @@ Coretax
 │   ├── Semua e-Faktur        (daftar / kanban per status)
 │   ├── Nota Retur            (nota retur masukan; retur keluaran lama tetap tersinkron)
 │   └── Perlu tindakan        (ditolak DJP / gagal dikirim)
+├── Dokumen Lain
+│   ├── Semua Dokumen Lain    (ekspor, penyerahan, impor; kirim, status, batal, PDF)
+│   └── Impor                 (CSV / XLSX, templat bisa diunduh)
 ├── Bukti Potong
 ├── Data Master
 │   ├── Lawan Transaksi       (status di PajakMu, cocokkan / daftarkan)
@@ -159,6 +164,42 @@ PDF terbaru dari PajakMu.
 - Daftarnya ada di tombol pintar **Nota Retur** dan menu **Coretax › e-Faktur › Nota Retur**. Di aplikasi PajakMu
   ada halaman Nota Retur.
 
+### Dokumen Lain
+
+- Menu **Coretax › Dokumen Lain › Semua Dokumen Lain**. Pilih **Sisi** (keluaran atau masukan) dan **Detail transaksi**;
+  jenis transaksi (ekspor, penyerahan, impor) mengikuti detailnya. Lawan transaksi bisa diisi dari kontak (NPWP 15
+  digit otomatis menjadi 16 digit; luar negeri tanpa NPWP memakai 16 nol).
+- Dokumen keluaran: kode dokumen (ekspor wajib, mis. `OSD.00704` PEB), dokumen transaksi `OSD.006xx`, keterangan
+  tambahan (hanya TD.00307 dan TD.00308), dan barang/jasa (wajib untuk TD.00312 dan TD.00313; DPP dan PPN dihitung dari
+  barang/jasa). Dokumen masukan (impor) berisi jumlah DPP/PPN/PPnBM dan dokumen referensi.
+- **Kirim ke DJP** memeriksa isiannya, membuat atau memperbarui draf di PajakMu, lalu mengirimnya. Aturan Coretax lainnya
+  diperiksa PajakMu; jawabannya ditampilkan apa adanya dan dokumen tetap draft. Kunci idempotensi tetap sama selama
+  galatnya sementara, jadi mengirim ulang tidak menggandakan dokumen.
+- Status: **Draft**, **Diproses**, **Disetujui DJP**, **Ditolak DJP**, **Proses batal**, **Dibatalkan**. Kembali
+  otomatis lewat event/webhook dan putaran sinkron (jeda menurut umur, dokumen yang diproses DJP "disenggol");
+  **Perbarui status** memeriksa saat itu juga. Hasilnya tercatat di chatter dan pembuat dokumen menerima notifikasi.
+- Setelah dikirim, isiannya terkunci. Hanya draf yang bisa dihapus (draf di PajakMu ikut dihapus).
+- **Batalkan dokumen** (hanya yang **Disetujui DJP**) meminta alasan minimal 5 karakter; **Unduh PDF** mengambil PDF
+  resmi Coretax sebagai satu lampiran dokumen (bila belum tersedia, coba lagi sebentar lagi).
+- Status pengkreditan dokumen masukan dari DJP (Dikreditkan, Tidak dikreditkan) ditampilkan; mengkreditkan dilakukan di
+  PajakMu.
+
+#### Impor Dokumen Lain
+
+- Unduh templat di wizard **Impor**: XLSX (sheet Petunjuk, Keluaran, Masukan, Referensi Kode) atau CSV satu sisi.
+  Kepala kolom sama dengan impor di PajakMu. Keluaran: Nomor Dokumen, Tanggal Dokumen, Masa Pajak, Tahun Pajak, Detail
+  Transaksi, Kode Dokumen, Dokumen Transaksi, Keterangan Tambahan, NPWP Lawan, Nama Lawan, Alamat Lawan, Jumlah
+  DPP/PPN/PPnBM, Referensi, Dokumen Pengganti (Ya/Tidak), Nomor dan Tanggal Dokumen Diganti, lalu kolom barang/jasa
+  (Barang/Jasa, Kode Barang/Jasa, Nama Barang/Jasa, Satuan, Harga Satuan, Jumlah Barang/Jasa, Diskon, Tarif PPN, PPN
+  Objek, Tarif PPnBM, PPnBM Objek). Masukan: kolom dokumen yang sama tanpa Kode Dokumen sampai Alamat Lawan dan tanpa
+  barang/jasa, ditambah Dokumen Referensi.
+- Satu nomor dokumen menjadi satu draf; baris bernomor sama (atau tanpa nomor) menjadi barang/jasa tambahan. Tanggal
+  `DD/MM/YYYY`; angka `1.234,56` atau `1234.56`. Masa/Tahun Pajak yang kosong diambil dari tanggal.
+- CSV memakai pemisah `;` (atau `,`/tab, dikenali otomatis), UTF-8 dengan atau tanpa BOM. **XLSX butuh pustaka
+  `openpyxl` di server Odoo**; tanpanya wizard meminta berkas disimpan sebagai CSV.
+- Nomor yang sudah ada (sisi, masa, tahun sama, bukan ditolak/dibatalkan) dilewati. Satu berkas paling banyak 2000
+  baris. Hasilnya draf; centang **Langsung kirim ke DJP** untuk mengirim tiap draf yang berhasil.
+
 ## Batasan saat ini (dari sisi PajakMu Public API)
 
 Hal berikut belum dikerjakan dari Odoo, jadi dilakukan langsung di aplikasi PajakMu. Tombol **Buka di PajakMu**
@@ -166,6 +207,8 @@ membuka dokumennya.
 
 - penandatanganan dan pengiriman Bukti Potong ke DJP
 - tarik Faktur Masukan dari DJP, retur atas faktur keluaran (dibuat pembeli di Coretax), dan SPT
+- Dokumen Lain: retur dokumen lain, tarik dokumen masukan dari DJP, mengkreditkan dokumen masukan, PDF otomatis, dan
+  pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
 
 Saat ini PajakMu terhubung ke DJP melalui PJAP PajakExpress dengan kontrak pra-Coretax (NSFP 13 digit). Format nomor
 Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nomor yang dikembalikan PajakMu.
@@ -192,6 +235,12 @@ Versi 19.0.1.7.2 memperbaiki tiga galat yang menggagalkan uji integrasi: (1) sta
 Versi 19.0.1.7.3: (1) bila id e-Faktur yang tersimpan di Odoo sudah tidak ada di PajakMu (404, mis. data dibuat ulang lewat Tarik dari DJP sehingga id-nya baru), Odoo mencari ulang e-Faktur itu lewat nomor Faktur Pajak (`GET /faktur?nomorFaktur=`), menautkan ID PajakMu yang baru, lalu melanjutkan unduh PDF, perbarui status, dan sinkron berkala. Perubahan ID dicatat di chatter faktur Odoo. Pencarian hanya untuk e-Faktur yang sudah bernomor dan tidak menautkan ID yang sudah dipakai e-Faktur Odoo lain. Butuh PajakMu dari 9 Des 2026 (filter `nomorFaktur`); PajakMu yang lebih lama mengabaikan filter, dan Odoo hanya memakai baris yang nomornya sama. (2) Tombol **Pilih ini** pada hasil pencarian lawan transaksi (Cocokkan dengan PajakMu) tidak lagi memunculkan "Please save your changes first": wizard pencocokan dibuat dan dicari di server lalu dibuka sebagai record tersimpan.
 
 Versi 19.0.1.8.0: (1) PDF Faktur Pajak disiapkan otomatis setelah e-Faktur disetujui, dengan tanda **PDF siap** dan notifikasi; (2) tanda status penggantian e-Faktur (dibuka, diproses DJP, selesai, ditolak); (3) sinkron status berjalan setiap menit dengan jeda menurut umur dokumen, dan e-Faktur yang sedang diproses DJP \"disenggol\" lewat `POST /faktur/{id}/segarkan` agar DJP diperiksa saat itu juga; (4) **Ganti e-Faktur** sekali klik; (5) pilihan Barang/Jasa dan kode barang/jasa per baris faktur, plus wizard **Atur barang/jasa e-Faktur** untuk faktur yang sudah diposting. Urutan upgrade: perbarui PajakMu lebih dulu (percepatan penuh butuh PajakMu yang punya `POST /faktur/{id}/segarkan`; tanpa itu Odoo tetap berjalan dan hanya memakai cek berkala), baru upgrade modul ini. Migrasi mengubah interval cron sinkron menjadi 1 menit, mengaktifkan **Simpan PDF Faktur Pajak otomatis** pada semua koneksi (matikan di Pengaturan › Koneksi PajakMu bila tidak diinginkan), dan menandai PDF yang sudah pernah tersimpan di faktur sebagai siap.
+
+Versi 19.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, status otomatis, batal, dan PDF; lihat
+**Dokumen Lain**). Butuh PajakMu yang memuat `/dokumen-lain` dan event `dokumen_lain.approved|rejected|cancelled`:
+perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
+"Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
+pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
 
 ## Pengujian
 
