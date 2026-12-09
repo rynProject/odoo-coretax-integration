@@ -138,6 +138,11 @@ export class CoretaxDashboard extends Component {
         return this.open("coretax_integration.action_coretax_faktur", filter ? { [`search_default_${filter}`]: 1 } : {});
     }
 
+    /** Angka atau tautan pada bagian fitur: buka daftarnya (atau wizardnya) dengan saringan yang sama dengan angkanya. */
+    openFeature(item) {
+        return this.open(item.xmlid, item.context || {});
+    }
+
     openFakturRecord(id) {
         return this.action.doAction({
             type: "ir.actions.act_window", res_model: "coretax.faktur", res_id: id, views: [[false, "form"]],

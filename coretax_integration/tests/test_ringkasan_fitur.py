@@ -119,3 +119,25 @@ class TestRingkasanFitur(DokumenLainCommon):
                 arch = self.env[action.res_model].get_view(view_id=action.search_view_id.id or False, view_type="search")["arch"]
                 for name in wanted:
                     self.assertIn(f'name="{name}"', arch, f"{feature['key']}.{item['key'] if 'key' in item else item['xmlid']}: {name}")
+
+    def test_template_uses_only_known_keys(self):
+        """Tidak ada Chrome untuk uji JS: templat diurai dan setiap kunci data yang dipakainya harus ada di `features`."""
+        import re
+        from pathlib import Path
+
+        from odoo.tools import file_path
+
+        base = Path(file_path("coretax_integration/static/src/dashboard"))
+        template = (base / "coretax_dashboard.xml").read_text()
+        script = (base / "coretax_dashboard.js").read_text()
+        self.assertIn('t-foreach="this.d.features"', template)
+        self.assertIn("openFeature(", script)
+        self.assertIn("this.openFeature(", template)
+        feature = self._features()["dokumen_lain"]
+        known = {"f": set(feature), "stat": set(feature["stats"][0]), "link": set(feature["links"][0])}
+        used = re.findall(r"\b(f|stat|link)\.(\w+)", template)
+        self.assertTrue(used)
+        for scope, key in used:
+            self.assertIn(key, known[scope], f"{scope}.{key} tidak ada di data features")
+        for scope in known:
+            self.assertTrue(any(s == scope for s, _k in used), f"templat tidak memakai {scope}")

@@ -45,10 +45,14 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 19.0.1.10.0: Ringkasan memuat bagian per fitur (Dokumen Lain, Nota Retur,
+Bukti Potong, Lawan Transaksi) dengan jumlah per status dan jalan pintas ke
+daftar yang sudah disaring.
+
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "19.0.1.9.0",
+    "version": "19.0.1.10.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
