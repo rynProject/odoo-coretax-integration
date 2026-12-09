@@ -68,4 +68,9 @@
         <field name="model_id" ref="model_coretax_dokumen_lain_objek"/>
         <field name="domain_force">[('dokumen_id.company_id', 'in', company_ids)]</field>
     </record>
+    <record id="rule_coretax_faktur_masukan_company" model="ir.rule">
+        <field name="name">Faktur Masukan Coretax: perusahaan sendiri</field>
+        <field name="model_id" ref="model_coretax_faktur_masukan"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>
