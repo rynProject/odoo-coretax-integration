@@ -149,6 +149,18 @@ class TestItemWizard(CoretaxTestCommon):
         wiz.action_save()
         self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "service")
 
+    def test_wizard_rejects_line_of_other_invoice(self):
+        """Baris wizard harus milik faktur wizard itu sendiri: penjaga e-Faktur hanya memeriksa faktur wizard."""
+        move = self._move()
+        other = self._move()
+        other_line = other.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
+        wiz = self._wizard(move)
+        wiz.write({"line_ids": [(0, 0, {"move_line_id": other_line.id, "item_type": "service",
+                                        "product_code_id": self.code_service.id})]})
+        with self.assertRaisesRegex(UserError, "bukan baris faktur"):
+            wiz.action_save()
+        self.assertEqual(other_line.coretax_item_type, "goods")
+
     def test_wizard_allowed_while_replacement_open(self):
         move = self._move()
         self._efaktur(move, replace_requested=True)
