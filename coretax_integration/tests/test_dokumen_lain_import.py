@@ -7,6 +7,7 @@ from unittest.mock import patch
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
+from .common import FakeResponse
 from .test_dokumen_lain import DL_ID, DokumenLainCommon, dl_body
 
 HEAD_KELUARAN = [
@@ -282,9 +283,11 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertEqual(book.sheetnames, ["Petunjuk", "Keluaran", "Masukan", "Referensi Kode"])
         self.assertEqual([c.value for c in book["Keluaran"][1]], HEAD_KELUARAN)
         self.assertEqual([c.value for c in book["Masukan"][1]], HEAD_MASUKAN)
-        # templat bisa diimpor balik apa adanya (contoh bernomor PEB-2026-001 dan PIB-2026-001)
+        # baris contoh templat ditandai, bukan diimpor sebagai dokumen sungguhan
         wiz2 = self._run(bytes(attachment.raw), filename="templat.xlsx")
-        self.assertEqual({lvl for _n, lvl in self._levels(wiz2)}, {"ok"})
+        self.assertEqual({lvl for _n, lvl in self._levels(wiz2)}, {"error"})
+        self.assertIn("contoh templat", " ".join(wiz2.line_ids.mapped("message")))
+        self.assertFalse(self._find("PEB-2026-001") or self._find("PIB-2026-001"))
 
     def test_template_csv_for_each_side(self):
         for sisi, head in (("keluaran", HEAD_KELUARAN), ("masukan", HEAD_MASUKAN)):
@@ -296,7 +299,96 @@ class TestDokumenLainImport(DokumenLainCommon):
             self.assertEqual(raw.decode("utf-8-sig").splitlines()[0].split(";"), head)
             rows = self.Wizard._parse_csv(raw)
             self.assertTrue(rows)
-            self.assertEqual(self._run(raw).line_ids.mapped("level"), ["ok"])
+            self.assertEqual(self._run(raw).line_ids.mapped("level"), ["error"])  # baris contoh ditandai
+            real = raw.replace(b"PEB-2026-001", b"PEB-REAL-1").replace(b"PIB-2026-001", b"PIB-REAL-1")
+            self.assertEqual(self._run(real).line_ids.mapped("level"), ["ok"])
+
+    # ── temuan review akhir Irisan 2 ──────────────────────────────────
+    def test_bad_kode_dokumen_is_row_error_not_crash(self):
+        bad = {**EKSPOR, "Nomor Dokumen": "PEB-BAD", "Kode Dokumen": "OSD.00799"}
+        good = {**EKSPOR, "Nomor Dokumen": "PEB-OK"}
+        wiz = self._run(csv_bytes([bad, good]))
+        self.assertEqual(dict(self._levels(wiz)), {"PEB-BAD": "error", "PEB-OK": "ok"})
+        self.assertIn("Kode Dokumen", wiz.line_ids.filtered(lambda l: l.nomor_dokumen == "PEB-BAD").message)
+        self.assertFalse(self._find("PEB-BAD"))
+
+    def test_unexpected_value_error_is_row_error(self):
+        original = type(self.env["coretax.dokumen.lain"]).create
+
+        def boom(records, vals_list):
+            if any(v.get("nomor_dokumen") == "PEB-BOOM" for v in ([vals_list] if isinstance(vals_list, dict) else vals_list)):
+                raise ValueError("nilai aneh")
+            return original(records, vals_list)
+        with patch.object(type(self.env["coretax.dokumen.lain"]), "create", boom):
+            wiz = self._run(csv_bytes([{**EKSPOR, "Nomor Dokumen": "PEB-BOOM"}, {**EKSPOR, "Nomor Dokumen": "PEB-OK"}]))
+        self.assertEqual(dict(self._levels(wiz)), {"PEB-BOOM": "error", "PEB-OK": "ok"})
+
+    def test_blank_date_is_row_error(self):
+        wiz = self._run(csv_bytes([{**EKSPOR, "Tanggal Dokumen": ""}]))
+        self.assertEqual(self._levels(wiz), [("PEB-1", "error")])
+        self.assertIn("Tanggal Dokumen wajib diisi", wiz.line_ids.message)
+        self.assertFalse(self._find("PEB-1"))
+
+    def test_repeated_number_without_objects_is_skipped_not_merged(self):
+        first = {**IMPOR, "Nomor Dokumen": "PIB-5", "Jumlah PPN": "0"}
+        second = {**IMPOR, "Nomor Dokumen": "PIB-5", "Jumlah PPN": "110"}
+        wiz = self._run(csv_bytes([first, second], HEAD_MASUKAN))
+        self.assertEqual([lvl for _n, lvl in self._levels(wiz)], ["ok", "skipped"])
+        self.assertIn("kembar", wiz.line_ids.sorted("row")[1].message)
+        self.assertEqual(self._find("PIB-5").jumlah_ppn, 0)
+
+    def test_template_sample_rows_are_flagged(self):
+        wiz = self._run(csv_bytes([{**EKSPOR, "Nomor Dokumen": "PEB-2026-001"}, {**IMPOR, "Nomor Dokumen": "PIB-2026-001"}]))
+        self.assertEqual({lvl for _n, lvl in self._levels(wiz)}, {"error"})
+        self.assertIn("contoh templat", wiz.line_ids[0].message)
+
+    def _bulk_csv(self, count):
+        return csv_bytes([{**EKSPOR, "Nomor Dokumen": f"PEB-{n}"} for n in range(count)])
+
+    def test_send_after_is_bounded_per_import(self):
+        fake, patcher = self._patch({
+            ("POST", "/dokumen-lain"): (201, dl_body()),
+            ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
+        })
+        with patcher, patch("odoo.addons.coretax_integration.models.coretax_dokumen_lain.SEND_BATCH", 2):
+            wiz = self._run(self._bulk_csv(4), send_after=True)
+        docs = self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")], order="nomor_dokumen")
+        self.assertEqual(len(docs), 4)  # semua draf tetap dibuat
+        self.assertEqual(sorted(docs.mapped("state")), ["draft", "draft", "submitted", "submitted"])
+        self.assertEqual(len([c for c in fake.calls if c["path"] == "/dokumen-lain"]), 2)
+        waiting = wiz.line_ids.filtered(lambda l: l.level == "warning")
+        self.assertEqual(len(waiting), 2)
+        self.assertIn("paling banyak 2 dokumen", waiting[0].message)
+
+    def test_send_after_stops_on_rate_limit(self):
+        limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
+        fake, patcher = self._patch({("POST", "/dokumen-lain"): limited})
+        with patcher:
+            wiz = self._run(self._bulk_csv(3), send_after=True)
+        self.assertEqual(len(self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")])), 3)
+        self.assertEqual({lvl for _n, lvl in self._levels(wiz)}, {"warning"})
+        self.assertTrue(all(c["path"] == "/dokumen-lain" for c in fake.calls))
+        self.assertLessEqual(len(fake.calls), 2)  # klien mengulang 429 sekali; dokumen berikutnya tidak dicoba
+        self.assertIn("membatasi", " ".join(wiz.line_ids.mapped("message")))
+
+    def test_send_after_stops_after_consecutive_failures(self):
+        fake, patcher = self._patch({})  # PajakMu lama
+        with patcher:
+            wiz = self._run(self._bulk_csv(6), send_after=True)
+        self.assertEqual(len(fake.calls), 3)
+        self.assertIn("dihentikan setelah 3 kegagalan", " ".join(wiz.line_ids.mapped("message")))
+
+    def test_send_selected_from_list(self):
+        docs = self._doc(nomor_dokumen="L-1") | self._doc(nomor_dokumen="L-2")
+        fake, patcher = self._patch({
+            ("POST", "/dokumen-lain"): (201, dl_body()),
+            ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            result = docs.action_send_selected()
+        self.assertEqual(result["tag"], "display_notification")
+        self.assertEqual(set(docs.mapped("state")), {"submitted"})
+        self.assertIn("2 dari 2", result["params"]["message"])
 
     def test_plain_coretax_user_can_import(self):
         user = self._user("dl_import", "coretax_integration.group_coretax_user", "base.group_user")
@@ -306,3 +398,4 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertEqual(wiz.step, "result")
         self.assertEqual(self._find("PEB-1").create_uid, user)
         self.assertEqual(wiz.action_open_documents()["domain"], [("id", "in", self._find("PEB-1").ids)])
+

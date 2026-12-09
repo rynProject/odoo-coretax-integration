@@ -31,6 +31,10 @@
         <field name="arch" type="xml">
             <list string="Dokumen Lain" decoration-danger="state == 'rejected' or last_error"
                   decoration-success="state == 'approved'" decoration-muted="state == 'cancelled'">
+                <header>
+                    <button name="action_send_selected" type="object" string="Kirim ke DJP"
+                            confirm="Kirim draf terpilih ke DJP? Paling banyak 25 dokumen sekali jalan."/>
+                </header>
                 <field name="tanggal_dokumen"/>
                 <field name="name"/>
                 <field name="sisi"/>

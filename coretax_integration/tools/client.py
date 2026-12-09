@@ -50,7 +50,7 @@ FRIENDLY_ERRORS = {
     "TENANT_FROZEN": "Akun perusahaan di PajakMu sedang dibekukan (misalnya tagihan belum dibayar).",
     "RATE_LIMITED": "Terlalu banyak permintaan dalam satu menit. Tunggu sebentar lalu coba lagi.",
     "VALIDATION": "Data ditolak PajakMu karena belum lengkap atau tidak sesuai aturan.",
-    "IDEMPOTENCY_CONFLICT": "Dokumen ini pernah dikirim dengan isi berbeda. Buat ulang e-Faktur dari Odoo.",
+    "IDEMPOTENCY_CONFLICT": "Dokumen ini pernah dikirim dengan isi berbeda. Buat ulang dokumennya dari Odoo.",
     "IDEMPOTENCY_IN_PROGRESS": "Kiriman sebelumnya masih diproses PajakMu. Coba lagi beberapa detik lagi.",
     "NOT_FOUND": "Dokumen tidak ditemukan di PajakMu (mungkin sudah dihapus di sana).",
     "NOT_SUPPORTED": "Fitur ini butuh PajakMu versi terbaru. Minta admin PajakMu memperbarui server.",
