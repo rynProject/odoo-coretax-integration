@@ -7,6 +7,11 @@
             <list string="Faktur Masukan" create="0" edit="0" delete="0"
                   decoration-muted="state in ('batal', 'invalid')" decoration-success="state == 'dikreditkan'"
                   decoration-warning="state == 'prepopulated'">
+                <header>
+                    <button name="action_decide_kredit" type="object" string="Kreditkan"/>
+                    <button name="action_decide_tidak" type="object" string="Tidak dikreditkan"/>
+                    <button name="action_decide_invalid" type="object" string="Tidak valid"/>
+                </header>
                 <field name="tanggal_faktur"/>
                 <field name="nomor_faktur"/>
                 <field name="nama_penjual"/>
@@ -31,6 +36,12 @@
         <field name="arch" type="xml">
             <form string="Faktur Masukan" create="0" edit="0" delete="0">
                 <header>
+                    <button name="action_decide_kredit" type="object" string="Kreditkan" class="btn-primary"
+                            invisible="state in ('batal', 'invalid')"/>
+                    <button name="action_decide_tidak" type="object" string="Tidak dikreditkan"
+                            invisible="state in ('batal', 'invalid')"/>
+                    <button name="action_decide_invalid" type="object" string="Tidak valid"
+                            invisible="state in ('batal', 'invalid')"/>
                     <field name="state" widget="statusbar" statusbar_visible="prepopulated,dikreditkan"/>
                 </header>
                 <sheet>
@@ -118,6 +129,39 @@
                 </group>
                 <footer>
                     <button name="action_sync" type="object" string="Segarkan" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_faktur_masukan_decision_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.faktur.masukan.decision.wizard.form</field>
+        <field name="model">coretax.faktur.masukan.decision.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Keputusan pengkreditan">
+                <div class="alert alert-warning" role="status">
+                    Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Faktur yang sudah batal atau
+                    tidak valid dilewati.
+                </div>
+                <group>
+                    <field name="mode" invisible="1"/>
+                    <field name="count"/>
+                    <field name="masukan_ids" widget="many2many_tags" readonly="1" options="{'no_open': True}"/>
+                </group>
+                <group invisible="mode != 'kredit'">
+                    <field name="masa_kredit" required="mode == 'kredit'"/>
+                    <field name="tahun_kredit"/>
+                </group>
+                <group invisible="mode != 'tidak'">
+                    <field name="alasan" required="mode == 'tidak'" placeholder="Contoh: Bukan untuk kegiatan usaha"/>
+                </group>
+                <group invisible="mode != 'invalid'">
+                    <field name="alasan_invalid" required="mode == 'invalid'"/>
+                    <field name="keterangan" required="mode == 'invalid'" placeholder="Jelaskan minimal 10 karakter"/>
+                </group>
+                <footer>
+                    <button name="action_confirm" type="object" string="Simpan keputusan" class="btn-primary"/>
                     <button string="Tutup" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

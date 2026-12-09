@@ -37,5 +37,6 @@ rule_coretax_dokumen_lain_company,Dokumen Lain Coretax: perusahaan sendiri,coret
 rule_coretax_dokumen_lain_objek_company,Objek Dokumen Lain Coretax: perusahaan sendiri,coretax.dokumen.lain.objek,,crud,"[('dokumen_id.company_id', 'in', company_ids)]"
 access_coretax_faktur_masukan_user,coretax.faktur.masukan user,coretax.faktur.masukan,group_coretax_user,r,
 access_coretax_faktur_masukan_sync_wizard_user,coretax.faktur.masukan.sync.wizard user,coretax.faktur.masukan.sync.wizard,group_coretax_user,crud,
+access_coretax_faktur_masukan_decision_wizard_user,coretax.faktur.masukan.decision.wizard user,coretax.faktur.masukan.decision.wizard,group_coretax_user,crud,
 rule_coretax_faktur_masukan_company,Faktur Masukan Coretax: perusahaan sendiri,coretax.faktur.masukan,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_log_company,Riwayat PajakMu: perusahaan sendiri,coretax.log,,crud,"[('company_id', 'in', company_ids + [False])]"
