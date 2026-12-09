@@ -434,16 +434,19 @@ class TestEfakturFase1(CoretaxTestCommon):
         self.assertFalse(move._coretax_replacing())
 
     def test_replace_buttons_hidden_for_replacement(self):
+        """Tombol Ganti e-Faktur (sekali klik) tersembunyi untuk e-Faktur yang sudah merupakan pengganti."""
         move_arch = etree.fromstring(self.env["account.move"].get_view(
             self.env.ref("account.view_move_form").id, "form")["arch"])
-        [button] = move_arch.xpath("//button[@name='action_coretax_request_replacement']")
+        [button] = move_arch.xpath("//button[@name='action_coretax_replace']")
         self.assertIn("coretax_is_replacement", button.get("invisible"))
-        self.assertEqual(button.get("confirm"),
-                         "Buka penggantian e-Faktur ini? Faktur Odoo lalu bisa di-reset ke draft dan diperbaiki.")
+        self.assertTrue(button.get("confirm").startswith("Ganti e-Faktur ini?"))
+        self.assertFalse(move_arch.xpath("//button[@name='action_coretax_request_replacement']"))
         faktur_arch = etree.fromstring(self.env["coretax.faktur"].get_view(
             self.env.ref("coretax_integration.view_coretax_faktur_form").id, "form")["arch"])
-        [button] = faktur_arch.xpath("//button[@name='action_request_replacement']")
+        [button] = faktur_arch.xpath("//button[@name='action_replace']")
         self.assertIn("replaces_id", button.get("invisible"))
+        self.assertTrue(button.get("confirm").startswith("Ganti e-Faktur ini?"))
+        self.assertFalse(faktur_arch.xpath("//button[@name='action_request_replacement']"))
 
     def test_original_invoice_is_not_marked_replacement(self):
         move, faktur = self._approved_faktur()
