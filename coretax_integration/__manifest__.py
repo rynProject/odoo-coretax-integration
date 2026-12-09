@@ -31,10 +31,15 @@ Modul ini mengikuti Public API PajakMu terbaru (retur faktur masukan per
 barang/jasa, API key grup, webhook X-PajakMu-*). Perbarui PajakMu lebih dulu,
 baru upgrade modul ini.
 
+Versi 17.0.1.8.0: PDF Faktur Pajak disiapkan otomatis setelah disetujui
+(tanda "PDF siap"), tanda status penggantian e-Faktur, status dicek tiap menit
+dan "disenggol" ke DJP lewat PajakMu, Ganti e-Faktur sekali klik, serta
+pilihan Barang/Jasa dan kode barang/jasa per baris faktur.
+
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "17.0.1.7.3",
+    "version": "17.0.1.8.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
