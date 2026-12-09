@@ -311,6 +311,40 @@ class AksaTaxClient:
         return self.request("GET", f"/nota-retur/faktur-masukan/{faktur_masukan_id}/items",
                             operation="Ambil barang/jasa faktur masukan")
 
+    # Dokumen Lain (dipersamakan faktur pajak). PajakMu lama menjawab 404 NOT_FOUND untuk semua rute ini.
+    def list_dokumen_lain(self, limit=25, **filters):
+        return self.request("GET", "/dokumen-lain", params={"limit": limit, **filters}, operation="Daftar dokumen lain")
+
+    def create_dokumen_lain(self, payload, idempotency_key):
+        return self.request("POST", "/dokumen-lain", payload=payload, idempotency_key=idempotency_key,
+                            operation="Buat dokumen lain (draft)")
+
+    def update_dokumen_lain(self, dokumen_id, payload):
+        """Ganti penuh draf (PUT idempoten, tanpa Idempotency-Key)."""
+        return self.request("PUT", f"/dokumen-lain/{dokumen_id}", payload=payload, operation="Ubah dokumen lain")
+
+    def get_dokumen_lain(self, dokumen_id):
+        return self.request("GET", f"/dokumen-lain/{dokumen_id}", operation="Ambil dokumen lain")
+
+    def delete_dokumen_lain(self, dokumen_id):
+        return self.request("DELETE", f"/dokumen-lain/{dokumen_id}", operation="Hapus draf dokumen lain")
+
+    def send_dokumen_lain(self, dokumen_id, idempotency_key, lanjutkan_masa_berlaku=False):
+        payload = {"lanjutkanMasaBerlaku": True} if lanjutkan_masa_berlaku else {}
+        return self.request("POST", f"/dokumen-lain/{dokumen_id}/kirim", payload=payload,
+                            idempotency_key=idempotency_key, operation="Kirim dokumen lain ke DJP")
+
+    def refresh_dokumen_lain(self, dokumen_id):
+        """Periksa status ke DJP sekarang (sinkron) dan ambil dokumen terbaru. Kunci idempotensi unik tiap panggilan:
+        jawaban kunci yang sama diputar ulang 24 jam, padahal yang dibutuhkan pemeriksaan baru."""
+        return self.request("POST", f"/dokumen-lain/{dokumen_id}/segarkan", payload={},
+                            idempotency_key=f"odoo-segarkan-dl-{dokumen_id}-{uuid.uuid4().hex}",
+                            operation="Periksa status dokumen lain ke DJP")
+
+    def cancel_dokumen_lain(self, dokumen_id, alasan, idempotency_key):
+        return self.request("POST", f"/dokumen-lain/{dokumen_id}/batal", payload={"alasan": alasan},
+                            idempotency_key=idempotency_key, operation="Batalkan dokumen lain")
+
     def cancel_retur(self, retur_id, alasan, idempotency_key):
         return self.request("POST", f"/nota-retur/{retur_id}/batal", payload={"alasan": alasan},
                             idempotency_key=idempotency_key, operation="Batalkan nota retur")
