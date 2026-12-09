@@ -17,6 +17,7 @@ EVENT_TYPES = [
     "faktur.approval_rejected", "faktur.approval_withdrawn",
     "bupot.approved", "bupot.rejected", "bupot.cancelled", "bupot.amended",
     "retur.approved", "retur.rejected", "retur.cancelled",
+    "dokumen_lain.approved", "dokumen_lain.rejected", "dokumen_lain.cancelled",
 ]
 # Prefiks API key PajakMu: ak_ (bawaan) dan alias sk_.
 LIVE_KEY_PREFIXES = ("ak_live_", "sk_live_")
@@ -388,6 +389,32 @@ class CoretaxConnection(models.Model):
                 if exc.code == "NOT_FOUND":
                     retur._mark_not_found()
                 continue
+        return count + self._refresh_pending_dokumen_lain(client)
+
+    def _refresh_pending_dokumen_lain(self, client):
+        """Dokumen lain yang menunggu DJP: berjeda menurut umur (seperti e-Faktur), disenggol ke DJP paling banyak
+        NUDGE_BATCH per putaran (jawabannya sudah dokumen terbaru), selebihnya dibaca biasa. RATE_LIMITED menghentikan
+        putaran; id yang hilang di PajakMu mengembalikan dokumen ke draft."""
+        count = 0
+        pending = self.env["coretax.dokumen.lain"].sudo().search([
+            ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
+            ("state", "in", ["submitted", "cancel_requested"]),
+        ], order="last_sync asc, id asc")
+        nudges = 0
+        for doc in pending.filtered(lambda d: d._refresh_due())[:REFRESH_BATCH]:
+            try:
+                if nudges < NUDGE_BATCH:
+                    nudges += 1
+                    data = client.refresh_dokumen_lain(doc.aksatax_id)
+                else:
+                    data = doc._remote_get(client)
+                doc._apply_remote(data)
+                count += 1
+            except AksaTaxError as exc:
+                if exc.code == "RATE_LIMITED":
+                    break  # batas laju: hentikan putaran, dicoba lagi di putaran berikut
+                if exc.code == "NOT_FOUND":
+                    doc._mark_not_found()
         return count
 
     def _process_event(self, event):
@@ -404,6 +431,9 @@ class CoretaxConnection(models.Model):
                 [("aksatax_id", "=", object_id), ("company_id", "=", self.company_id.id)], limit=1)
         elif kind == "retur":
             record = self.env["coretax.retur"].sudo().search(
+                [("aksatax_id", "=", object_id), ("company_id", "=", self.company_id.id)], limit=1)
+        elif kind == "dokumen_lain":
+            record = self.env["coretax.dokumen.lain"].sudo().search(
                 [("aksatax_id", "=", object_id), ("company_id", "=", self.company_id.id)], limit=1)
         else:
             return False

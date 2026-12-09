@@ -16,3 +16,4 @@ from . import test_percepatan
 from . import test_barang_jasa
 from . import test_rilis_180
 from . import test_dokumen_lain
+from . import test_dokumen_lain_sync
