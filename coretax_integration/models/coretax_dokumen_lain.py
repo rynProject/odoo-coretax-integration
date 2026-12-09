@@ -225,7 +225,7 @@ class CoretaxDokumenLain(models.Model):
 
     # ── isian ke PajakMu ──────────────────────────────────────────────
     def _idempotency_base(self):
-        uuid = self.env["ir.config_parameter"].sudo().get_str("database.uuid", "odoo")
+        uuid = self.env["ir.config_parameter"].sudo().get_param("database.uuid", "odoo")
         return f"odoo-{uuid}-dokumen-lain-{self.id}-v{self.version}"
 
     def _payload(self):
