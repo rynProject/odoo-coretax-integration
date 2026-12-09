@@ -61,6 +61,8 @@
                             invisible="state != 'draft'"/>
                     <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download"
                             invisible="state != 'approved'"/>
+                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o"
+                            invisible="state != 'approved' or sisi != 'masukan'"/>
                     <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban"
                             invisible="state != 'approved'"/>
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
@@ -131,6 +133,8 @@
                                 <field name="last_sync"/>
                                 <field name="alasan_batal" invisible="not alasan_batal"/>
                                 <field name="status_kredit" invisible="not status_kredit"/>
+                                <field name="kredit_proses" invisible="not kredit_proses"/>
+                                <field name="alasan_kredit" invisible="not alasan_kredit"/>
                                 <field name="pdf_attachment_id" invisible="not pdf_attachment_id"/>
                             </group>
                         </page>
