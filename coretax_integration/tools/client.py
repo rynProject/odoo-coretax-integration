@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import time
+import uuid
 
 import requests
 
@@ -238,6 +239,14 @@ class AksaTaxClient:
             if re.sub(r"\D", "", row.get("nomorFaktur") or "") == digits and row.get("id"):
                 return row
         return None
+
+    def refresh_faktur(self, faktur_id):
+        """Minta PajakMu memeriksa status faktur ke DJP sekarang (diantrekan; hasilnya lewat event atau GET).
+        PajakMu lama menjawab NOT_SUPPORTED. Kunci idempotensi unik tiap panggilan: jawaban kunci yang sama
+        diputar ulang 24 jam, padahal yang dibutuhkan pemeriksaan baru."""
+        return self.request("POST", f"/faktur/{faktur_id}/segarkan", payload={},
+                            idempotency_key=f"odoo-segarkan-{faktur_id}-{uuid.uuid4().hex}",
+                            operation="Periksa status e-Faktur ke DJP")
 
     def send_faktur(self, faktur_id, idempotency_key):
         return self.request("POST", f"/faktur/{faktur_id}/kirim", payload={}, idempotency_key=idempotency_key,
