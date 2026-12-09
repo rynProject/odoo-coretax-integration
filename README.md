@@ -42,9 +42,16 @@ Coretax
 │   ├── Semua e-Faktur        (daftar / kanban per status)
 │   ├── Nota Retur            (nota retur masukan; retur keluaran lama tetap tersinkron)
 │   └── Perlu tindakan        (ditolak DJP / gagal dikirim)
+├── Faktur Masukan
+│   ├── Daftar Faktur Masukan (hasil tarikan DJP di PajakMu; kreditkan / tidak dikreditkan / tidak valid)
+│   └── Segarkan dari PajakMu
 ├── Dokumen Lain
-│   ├── Semua Dokumen Lain    (ekspor, penyerahan, impor; kirim, status, batal, PDF)
-│   └── Impor                 (CSV / XLSX, templat bisa diunduh)
+│   ├── Semua Dokumen Lain    (ekspor, penyerahan, impor; kirim, status, batal, PDF, pengkreditan masukan)
+│   ├── Impor                 (CSV / XLSX, templat bisa diunduh)
+│   └── Tarik masukan dari PajakMu
+├── SPT Masa
+│   ├── Daftar SPT Masa       (PPN, PPh 21/26, PPh Unifikasi: tahap, BPE, unduh SPT dan BPE)
+│   └── Baca dari PajakMu
 ├── Bukti Potong
 ├── Data Master
 │   ├── Lawan Transaksi       (status di PajakMu, cocokkan / daftarkan)
@@ -213,12 +220,32 @@ Hal berikut belum dikerjakan dari Odoo, jadi dilakukan langsung di aplikasi Paja
 membuka dokumennya.
 
 - penandatanganan dan pengiriman Bukti Potong ke DJP
-- tarik Faktur Masukan dari DJP, retur atas faktur keluaran (dibuat pembeli di Coretax), dan SPT
-- Dokumen Lain: retur dokumen lain, tarik dokumen masukan dari DJP, mengkreditkan dokumen masukan, PDF otomatis, dan
-  pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
+- memicu tarik Faktur Masukan dari DJP (PajakMu menariknya sendiri; Odoo membaca hasilnya), dan retur atas faktur
+  keluaran (dibuat pembeli di Coretax)
+- **Kirim SPT ke DJP** dan SPT Tahunan Badan tidak ada di Odoo. Kirim SPT butuh passphrase penandatangan, dan klien web
+  Odoo menyimpan isian wizard ke database sebelum tombolnya dipanggil, jadi rahasia itu tidak dilewatkan Odoo. SPT Tahunan
+  Badan belum ada di Public API PajakMu (formulirnya belum tersedia dari PJAP). ID billing, Bukti Potong PPh 21 dan
+  pembetulan bukti potong juga tetap di PajakMu.
+- Dokumen Lain: retur dokumen lain dan pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
 
 Saat ini PajakMu terhubung ke DJP melalui PJAP PajakExpress dengan kontrak pra-Coretax (NSFP 13 digit). Format nomor
 Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nomor yang dikembalikan PajakMu.
+
+### Faktur Masukan, pengkreditan, dan SPT Masa
+
+- **Faktur Masukan › Segarkan dari PajakMu**: membaca faktur masukan hasil tarikan DJP yang tersimpan di PajakMu untuk satu
+  masa (kosongkan masa untuk semuanya). Event `faktur_masukan.prepopulated` menyegarkan masanya otomatis. Daftar ini hanya
+  baca; baris yang hilang dari PajakMu tidak dihapus.
+- Pilih faktur di daftar lalu **Kreditkan** (pilih masa dan tahun kredit), **Tidak dikreditkan** (alasan minimal 3
+  karakter), atau **Tidak valid** (alasan dan keterangan minimal 10 karakter). PajakMu menyimpan keputusan lalu
+  mengonfirmasinya ke DJP lewat antrean; faktur yang dilewati PajakMu ditampilkan beserta alasannya, dan keputusan yang
+  menyentuh SPT Masa PPN yang sudah dilaporkan diberi tahu (perlu pembetulan).
+- **Dokumen Lain › Tarik masukan dari PajakMu** membaca dokumen lain masukan yang sudah disetujui di PajakMu. Pada
+  dokumen masukan yang disetujui, tombol **Pengkreditan** mengajukan keputusan kredit; PajakMu hanya menerimanya untuk
+  dokumen hasil tarikan DJP dan menjelaskan penolakannya.
+- **SPT Masa › Baca dari PajakMu** membaca status SPT PPN, PPh 21/26, dan Unifikasi satu masa (bawaan: masa sebelumnya).
+  Dari tiap SPT: **Buat konsep**, **Segarkan**, **Unduh SPT**, dan **Unduh BPE** (setelah dilaporkan). Event `spt.reported`
+  dan `spt.failed` menyegarkan masanya otomatis. Mengirim SPT ke DJP dilakukan di PajakMu (lihat Batasan).
 
 ## Upgrade
 
@@ -248,6 +275,12 @@ Versi 17.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 17.0.1.11.0: menu **Faktur Masukan** (daftar, segarkan, keputusan pengkreditan), **Tarik masukan dari PajakMu** dan
+**Pengkreditan** pada Dokumen Lain, menu **SPT Masa** (baca, buat konsep, segarkan, unduh SPT/BPE), serta kartu Faktur
+Masukan dan SPT Masa di Ringkasan. Butuh PajakMu yang memuat `/faktur-masukan`, `/spt`, dan event
+`faktur_masukan.prepopulated`, `spt.reported`, `spt.failed`; dengan PajakMu lama muncul pesan "butuh PajakMu versi
+terbaru". Tidak ada migrasi data (model baru).
 
 Versi 17.0.1.10.0 juga memuat perbaikan impor Dokumen Lain dari tinjauan akhir: kirim massal berbatas (lihat
 **Impor Dokumen Lain**), Tanggal dan Kode Dokumen divalidasi per baris, nomor kembar tidak lagi digabung diam-diam,
