@@ -72,6 +72,22 @@ class CoretaxFakturMasukan(models.Model):
 
     _aksatax_uniq = models.Constraint("unique(company_id, aksatax_id)", "Faktur masukan ini sudah ada untuk perusahaan ini.")
 
+    def _decision_action(self, mode):
+        names = {"kredit": _("Kreditkan faktur masukan"), "tidak": _("Faktur masukan tidak dikreditkan"),
+                 "invalid": _("Tandai faktur masukan tidak valid")}
+        return {"type": "ir.actions.act_window", "name": names[mode], "res_model": "coretax.faktur.masukan.decision.wizard",
+                "view_mode": "form", "target": "new",
+                "context": {"default_mode": mode, "default_masukan_ids": [(6, 0, self.ids)]}}
+
+    def action_decide_kredit(self):
+        return self._decision_action("kredit")
+
+    def action_decide_tidak(self):
+        return self._decision_action("tidak")
+
+    def action_decide_invalid(self):
+        return self._decision_action("invalid")
+
     @api.model
     def _remote_vals(self, row):
         seller = row.get("penjual") or {}
