@@ -311,6 +311,22 @@ class AksaTaxClient:
         return self.request("GET", f"/nota-retur/faktur-masukan/{faktur_masukan_id}/items",
                             operation="Ambil barang/jasa faktur masukan")
 
+    # SPT Masa: ringkasan per masa, buat konsep, segarkan, dan dokumen (PDF). Kirim SPT tidak ada di klien ini.
+    def list_spt(self, **params):
+        return self.request("GET", "/spt", params=params, operation="Daftar SPT Masa")
+
+    def create_spt(self, jenis, masa, tahun, idempotency_key):
+        return self.request("POST", f"/spt/{jenis}/buat", payload={"masa": masa, "tahun": tahun},
+                            idempotency_key=idempotency_key, operation="Buat konsep SPT Masa")
+
+    def refresh_spt(self, jenis, spt_id, idempotency_key):
+        return self.request("POST", f"/spt/{jenis}/{spt_id}/segarkan", payload={}, idempotency_key=idempotency_key,
+                            operation="Segarkan SPT Masa")
+
+    def spt_document(self, jenis, spt_id, kind):
+        """PDF `bpe` atau `spt` dari tautan DJP."""
+        return self.request("GET", f"/spt/{jenis}/{spt_id}/dokumen/{kind}", operation="Unduh dokumen SPT Masa", raw=True)
+
     # Faktur Masukan: daftar hasil tarikan DJP yang tersimpan di PajakMu dan keputusan pengkreditan (diantrekan ke DJP).
     def list_faktur_masukan(self, limit=100, **filters):
         return self.request("GET", "/faktur-masukan", params={"limit": limit, **filters}, operation="Daftar faktur masukan")
