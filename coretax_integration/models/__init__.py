@@ -6,6 +6,7 @@ from . import coretax_retur
 from . import coretax_dokumen_lain
 from . import coretax_faktur_masukan
 from . import coretax_spt
+from . import coretax_spt_tahunan
 from . import account_move
 from . import account_move_pph
 from . import res_partner
