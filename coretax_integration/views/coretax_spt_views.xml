@@ -46,7 +46,7 @@
                         <group>
                             <field name="jenis"/>
                             <field name="masa"/>
-                            <field name="tahun"/>
+                            <field name="tahun" options="{'enable_formatting': false}"/>
                             <field name="pembetulan"/>
                         </group>
                         <group>
@@ -111,7 +111,7 @@
                 </div>
                 <group>
                     <field name="masa"/>
-                    <field name="tahun"/>
+                    <field name="tahun" options="{'enable_formatting': false}"/>
                 </group>
                 <footer>
                     <button name="action_sync" type="object" string="Baca" class="btn-primary"/>
