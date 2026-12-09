@@ -95,8 +95,8 @@ class CoretaxDokumenLain(models.Model):
     nomor_dokumen_diganti = fields.Char(string="Nomor dokumen yang diganti")
     tanggal_dokumen = fields.Date(string="Tanggal dokumen", required=True, default=fields.Date.context_today)
     tanggal_dokumen_diganti = fields.Date(string="Tanggal dokumen yang diganti")
-    masa_pajak = fields.Integer(string="Masa pajak", compute="_compute_masa_tahun", store=True, readonly=False)
-    tahun_pajak = fields.Integer(string="Tahun pajak", compute="_compute_masa_tahun", store=True, readonly=False)
+    masa_pajak = fields.Integer(string="Masa pajak", compute="_compute_masa_pajak", store=True, readonly=False)
+    tahun_pajak = fields.Integer(string="Tahun pajak", compute="_compute_tahun_pajak", store=True, readonly=False)
     referensi = fields.Char(string="Referensi")
 
     partner_id = fields.Many2one("res.partner", string="Kontak", check_company=True,
@@ -137,15 +137,16 @@ class CoretaxDokumenLain(models.Model):
         for rec in self:
             rec.kd_transaksi = DL_KD_BY_DETAIL.get(rec.detail_transaksi)
 
+    # Dua metode terpisah: bila hanya salah satunya diisi saat membuat dokumen, yang lain tetap dihitung dari tanggal.
     @api.depends("tanggal_dokumen")
-    def _compute_masa_tahun(self):
+    def _compute_masa_pajak(self):
         for rec in self:
-            if rec.tanggal_dokumen:
-                rec.masa_pajak = rec.tanggal_dokumen.month
-                rec.tahun_pajak = rec.tanggal_dokumen.year
-            else:
-                rec.masa_pajak = rec.masa_pajak or 0
-                rec.tahun_pajak = rec.tahun_pajak or 0
+            rec.masa_pajak = rec.tanggal_dokumen.month if rec.tanggal_dokumen else (rec.masa_pajak or 0)
+
+    @api.depends("tanggal_dokumen")
+    def _compute_tahun_pajak(self):
+        for rec in self:
+            rec.tahun_pajak = rec.tanggal_dokumen.year if rec.tanggal_dokumen else (rec.tahun_pajak or 0)
 
     @api.depends("objek_ids.dpp", "objek_ids.ppn", "objek_ids.ppnbm")
     def _compute_totals(self):
@@ -289,6 +290,8 @@ class CoretaxDokumenLain(models.Model):
                 error(_("Tanggal dokumen yang diganti wajib diisi untuk dokumen pengganti."))
         if keluaran:
             self._check_keluaran(error, kd)
+        elif self.objek_ids:
+            error(_("Dokumen masukan tidak memakai barang/jasa. Barang/jasa hanya untuk keluaran TD.00312 dan TD.00313."))
         return problems
 
     # ── kirim ke DJP ──────────────────────────────────────────────────
