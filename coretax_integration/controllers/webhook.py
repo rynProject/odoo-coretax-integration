@@ -34,6 +34,7 @@ class CoretaxWebhookController(http.Controller):
         if not verify_signature(connection.webhook_secret, header, raw):
             _logger.warning("Webhook PajakMu ditolak: tanda tangan tidak valid (koneksi %s)", connection_id)
             return request.make_json_response({"ok": False, "error": "invalid signature"}, status=401)
+        connection._touch_webhook()
         try:
             event = json.loads(raw or b"{}")
         except ValueError:
