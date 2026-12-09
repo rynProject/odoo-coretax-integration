@@ -316,7 +316,7 @@ class CoretaxConnection(models.Model):
         ], limit=REFRESH_BATCH, order="last_sync asc")
         for faktur in fakturs:
             try:
-                faktur._apply_remote(client.get_faktur(faktur.aksatax_id))
+                faktur._apply_remote(faktur._remote_get(client))
                 count += 1
             except AksaTaxError as exc:
                 if exc.code == "NOT_FOUND":
