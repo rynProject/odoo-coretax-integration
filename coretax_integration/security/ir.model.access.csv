@@ -32,3 +32,5 @@ access_coretax_dokumen_lain_import_line_user,coretax.dokumen.lain.import.line us
 access_coretax_faktur_masukan_user,coretax.faktur.masukan user,model_coretax_faktur_masukan,group_coretax_user,1,0,0,0
 access_coretax_faktur_masukan_sync_wizard_user,coretax.faktur.masukan.sync.wizard user,model_coretax_faktur_masukan_sync_wizard,group_coretax_user,1,1,1,1
 access_coretax_faktur_masukan_decision_wizard_user,coretax.faktur.masukan.decision.wizard user,model_coretax_faktur_masukan_decision_wizard,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_credit_wizard_user,coretax.dokumen.lain.credit.wizard user,model_coretax_dokumen_lain_credit_wizard,group_coretax_user,1,1,1,1
+access_coretax_dokumen_lain_pull_wizard_user,coretax.dokumen.lain.pull.wizard user,model_coretax_dokumen_lain_pull_wizard,group_coretax_user,1,1,1,1
