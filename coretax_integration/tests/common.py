@@ -38,7 +38,7 @@ class FakeAksaTax:
         # Unggahan multipart: `data` adalah isian formulir (dict), bukan JSON; `files` {bidang: (nama, isi, tipe)}.
         body = None if files is not None else (json.loads(data) if data else None)
         self.calls.append({"method": method, "path": path, "params": params, "headers": headers, "json": body,
-                           "files": files, "form": data if files is not None else None})
+                           "files": files, "form": data if files is not None else None, "timeout": timeout})
         for (route_method, route_path), answer in self.routes.items():
             if route_method == method and route_path == path:
                 if callable(answer):

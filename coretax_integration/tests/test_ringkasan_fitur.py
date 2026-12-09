@@ -184,3 +184,37 @@ class TestRingkasanFitur(DokumenLainCommon):
         self.assertEqual(stats["failed"]["context"], {"search_default_failed": 1})
         self.assertEqual({link["xmlid"] for link in section["links"]},
                          {"coretax_integration.action_coretax_spt_tahunan_create", "coretax_integration.action_coretax_spt_tahunan_sync"})
+
+    @freeze_time("2026-10-25")
+    def test_stat_filters_open_the_same_rows_as_the_count(self):
+        """Angka di kartu dan daftar yang dibuka kliknya harus sama: saringan awalnya memakai domain yang sama."""
+        from datetime import datetime, time
+
+        from dateutil.relativedelta import relativedelta
+        from lxml import etree
+
+        from odoo.tools.safe_eval import safe_eval
+
+        for state in ("new", "draft", "pending_approval", "submitted", "approved", "rejected", "error"):
+            self._retur(state)
+            self._bupot(state)
+        self._retur("approved", tanggal="2026-09-01")
+        self._bupot("approved", tanggal="2026-09-01")
+        for number, state in (("D1", "draft"), ("A1", "approved"), ("R1", "rejected"), ("S1", "submitted")):
+            self._doc(nomor_dokumen=number).write({"state": state})
+        self._doc(nomor_dokumen="A-SEP", tanggal_dokumen="2026-09-30").state = "approved"
+        names = {"context_today": lambda: datetime.now(), "datetime": datetime, "time": time, "relativedelta": relativedelta}
+        checked = 0
+        for feature in self._features().values():
+            for stat in feature["stats"]:
+                wanted = [key.removeprefix("search_default_") for key in stat["context"]]
+                action = self.env.ref(stat["xmlid"])
+                if not wanted or not action.res_model:
+                    continue
+                arch = self.env[action.res_model].get_view(view_id=action.search_view_id.id or False, view_type="search")["arch"]
+                node = etree.fromstring(arch).xpath(f"//filter[@name='{wanted[0]}']")[0]
+                domain = safe_eval(node.get("domain"), names)
+                rows = self.env[action.res_model].search_count(domain + [("company_id", "=", self.env.company.id)])
+                self.assertEqual(rows, stat["count"], f"{feature['key']}.{stat['key']}: kartu {stat['count']}, daftar {rows}")
+                checked += 1
+        self.assertGreater(checked, 10)
