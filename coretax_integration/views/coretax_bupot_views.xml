@@ -58,32 +58,31 @@
         <field name="arch" type="xml">
             <form string="Bukti Potong">
                 <header>
-                    <button name="action_send_draft" attrs="{'invisible': [('state', 'not in', ['new', 'error'])]}" type="object" string="Kirim draft ke PajakMu" class="btn-primary"
-                            icon="fa-paper-plane"/>
-                    <button name="action_refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" type="object" string="Perbarui status" icon="fa-refresh"/>
-                    <button name="action_open_aksatax" attrs="{'invisible': [('aksatax_id', '=', False)]}" type="object" string="Buka di PajakMu" icon="fa-external-link"/>
+                    <button name="action_send_draft" type="object" string="Kirim draft ke PajakMu" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('state', 'not in', ['new', 'error'])]}" />
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
+                    <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
                     <field name="state" widget="statusbar" statusbar_visible="new,draft,pending_approval,approved"/>
                 </header>
                 <sheet>
                     <field name="company_id" invisible="1"/>
                     <field name="aksatax_id" invisible="1"/>
-                    <div attrs="{'invisible': [('state', '!=', 'new')]}" class="alert alert-info" role="status">
+                    <div class="alert alert-info" role="status" attrs="{'invisible': [('state', '!=', 'new')]}">
                         <i title="Info" class="fa fa-info-circle"/> Bukti potong dikirim ke PajakMu sebagai <b>draft</b>.
                         Penandatanganan dan pengiriman ke DJP dilakukan di PajakMu (menu Bukti Potong Unifikasi).
                     </div>
-                    <div attrs="{'invisible': [('state', 'not in', ['draft', 'pending_approval', 'validated'])]}" class="alert alert-warning" role="status">
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': [('state', 'not in', ['draft', 'pending_approval', 'validated'])]}">
                         <i title="Draft" class="fa fa-pencil-square-o"/> Draft sudah ada di PajakMu. Lanjutkan penandatanganan &amp; kirim ke DJP dari
                         PajakMu - statusnya akan muncul di sini otomatis.
                     </div>
-                    <div attrs="{'invisible': [('state', '!=', 'approved')]}" class="alert alert-success" role="status">
+                    <div class="alert alert-success" role="status" attrs="{'invisible': [('state', '!=', 'approved')]}">
                         <i title="Berhasil" class="fa fa-check-circle"/> Disetujui DJP · Nomor bukti potong
                         <field name="nomor_bupot" class="d-inline fw-bold" readonly="1"/>
                     </div>
-                    <div attrs="{'invisible': [('state', 'not in', ['error', 'rejected'])]}" class="alert alert-danger" role="alert">
+                    <div class="alert alert-danger" role="alert" attrs="{'invisible': [('state', 'not in', ['error', 'rejected'])]}">
                         <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <b>Perlu tindakan:</b>
                         <field name="last_error" class="d-block" readonly="1"/>
                     </div>
-                    <div attrs="{'invisible': ['|', ('origin', '!=', 'bill'), '&amp;', ('pph_selisih', '&gt;', -1), ('pph_selisih', '&lt;', 1)]}" class="alert alert-warning" role="alert">
+                    <div class="alert alert-warning" role="alert" attrs="{'invisible': ['|', ('origin', '!=', 'bill'), '&amp;', ('pph_selisih', '&gt;', -1), ('pph_selisih', '&lt;', 1)]}">
                         <i title="Selisih" class="fa fa-exclamation-triangle"/> PPh di jurnal berbeda dengan perkiraan PPh DJP
                         (dibulatkan ke bawah). Periksa sebelum mengirim.
                     </div>
@@ -93,48 +92,47 @@
                     </div>
                     <group>
                         <group string="Penerima penghasilan">
-                            <field name="partner_id" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}"
-                                   options="{'no_create': True}"/>
+                            <field name="partner_id" options="{'no_create': True}" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" />
                             <field name="partner_match_state" widget="badge" readonly="1"
                                    decoration-success="partner_match_state == 'matched'"
                                    decoration-warning="partner_match_state == 'unmatched'"
                                    decoration-danger="partner_match_state == 'no_id'"/>
-                            <field name="jenis" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" widget="radio"/>
+                            <field name="jenis" widget="radio" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" />
                         </group>
                         <group string="Objek pajak">
-                            <field name="tax_object_id" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" options="{'no_create': True}"/>
-                            <field name="tarif" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}"/>
-                            <field name="tanggal_pemotongan" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="tax_object_id" options="{'no_create': True}" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" />
+                            <field name="tarif" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" />
+                            <field name="tanggal_pemotongan" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
                         </group>
                     </group>
                     <group>
                         <group string="Nilai">
-                            <field name="jumlah_bruto" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="kira_netto" attrs="{'invisible': [('jenis', '!=', 'BPNR')], 'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="jumlah_bruto" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="kira_netto" attrs="{'invisible': [('jenis', '!=', 'BPNR')], 'readonly': [('state', 'not in', ['new', 'error'])]}" />
                             <field name="pph_estimasi"/>
                             <field name="currency_id" invisible="1"/>
                         </group>
                         <group string="Fasilitas pajak">
-                            <field name="fasilitas" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="nomor_fasilitas" attrs="{'invisible': [('fasilitas', '=', 'NONE')], 'required': [('fasilitas', '!=', 'NONE')], 'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="tarif_fasilitas" attrs="{'invisible': [('fasilitas', '!=', 'SKD')], 'required': [('fasilitas', '=', 'SKD')], 'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="fasilitas" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="nomor_fasilitas" attrs="{'invisible': [('fasilitas', '=', 'NONE')], 'required': [('fasilitas', '!=', 'NONE')], 'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="tarif_fasilitas" attrs="{'invisible': [('fasilitas', '!=', 'SKD')], 'required': [('fasilitas', '=', 'SKD')], 'readonly': [('state', 'not in', ['new', 'error'])]}" />
                         </group>
                     </group>
                     <group string="Dokumen dasar">
                         <group>
-                            <field name="dok_jenis" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="dok_nomor" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="dok_tanggal" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="dok_jenis" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="dok_nomor" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="dok_tanggal" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
                         </group>
                         <group>
                             <field name="origin" readonly="1"/>
-                            <field name="move_id" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}"/>
-                            <field name="ajukan" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="move_id" attrs="{'readonly': ['|', ('state', 'not in', ['new', 'error']), ('origin', '=', 'bill')]}" />
+                            <field name="ajukan" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
                             <field name="company_id" groups="base.group_multi_company" readonly="1"/>
                         </group>
                     </group>
                     <notebook>
-                        <page attrs="{'invisible': [('origin', '!=', 'bill')]}" string="Sumber" name="source">
+                        <page string="Sumber" name="source" attrs="{'invisible': [('origin', '!=', 'bill')]}">
                             <group>
                                 <group>
                                     <field name="pph_gl"/>

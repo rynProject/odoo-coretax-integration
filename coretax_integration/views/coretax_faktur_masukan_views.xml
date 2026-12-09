@@ -25,7 +25,7 @@
                 <field name="masa_kredit" optional="show"/>
                 <field name="proses_status" optional="hide"/>
                 <field name="last_error" optional="hide"/>
-                <field name="currency_id" column_invisible="1"/>
+                <field name="currency_id" invisible="1" />
             </tree>
         </field>
     </record>
@@ -36,12 +36,9 @@
         <field name="arch" type="xml">
             <form string="Faktur Masukan" create="0" edit="0" delete="0">
                 <header>
-                    <button name="action_decide_kredit" type="object" string="Kreditkan" class="btn-primary"
-                            invisible="state in ('batal', 'invalid')"/>
-                    <button name="action_decide_tidak" type="object" string="Tidak dikreditkan"
-                            invisible="state in ('batal', 'invalid')"/>
-                    <button name="action_decide_invalid" type="object" string="Tidak valid"
-                            invisible="state in ('batal', 'invalid')"/>
+                    <button name="action_decide_kredit" type="object" string="Kreditkan" class="btn-primary" attrs="{'invisible': [('state', 'in', ['batal', 'invalid'])]}" />
+                    <button name="action_decide_tidak" type="object" string="Tidak dikreditkan" attrs="{'invisible': [('state', 'in', ['batal', 'invalid'])]}" />
+                    <button name="action_decide_invalid" type="object" string="Tidak valid" attrs="{'invisible': [('state', 'in', ['batal', 'invalid'])]}" />
                     <field name="state" widget="statusbar" statusbar_visible="prepopulated,dikreditkan"/>
                 </header>
                 <sheet>
@@ -73,7 +70,7 @@
                             <field name="synced_at"/>
                         </group>
                     </group>
-                    <field name="last_error" invisible="not last_error" readonly="1"/>
+                    <field name="last_error" readonly="1" attrs="{'invisible': [('last_error', '=', False)]}" />
                 </sheet>
             </form>
         </field>
@@ -144,7 +141,7 @@
                     Keputusan disimpan di PajakMu lalu dikonfirmasi ke DJP lewat antrean. Keputusan yang sudah dikonfirmasi
                     tidak bisa ditarik kembali dari Odoo. Faktur yang sudah batal atau tidak valid dilewati.
                 </div>
-                <div class="alert alert-danger" role="alert" invisible="mode != 'invalid'">
+                <div class="alert alert-danger" role="alert" attrs="{'invisible': [('mode', '!=', 'invalid')]}">
                     Tidak valid bersifat final: faktur ditandai tidak valid di DJP dan keputusannya tidak bisa dibatalkan.
                     Periksa lagi faktur yang dipilih sebelum melanjutkan.
                 </div>
@@ -153,16 +150,16 @@
                     <field name="count"/>
                     <field name="masukan_ids" widget="many2many_tags" readonly="1" options="{'no_open': True}"/>
                 </group>
-                <group invisible="mode != 'kredit'">
-                    <field name="masa_kredit" required="mode == 'kredit'"/>
+                <group attrs="{'invisible': [('mode', '!=', 'kredit')]}">
+                    <field name="masa_kredit" attrs="{'required': [('mode', '=', 'kredit')]}" />
                     <field name="tahun_kredit" options="{'enable_formatting': false}"/>
                 </group>
-                <group invisible="mode != 'tidak'">
-                    <field name="alasan" required="mode == 'tidak'" placeholder="Contoh: Bukan untuk kegiatan usaha"/>
+                <group attrs="{'invisible': [('mode', '!=', 'tidak')]}">
+                    <field name="alasan" placeholder="Contoh: Bukan untuk kegiatan usaha" attrs="{'required': [('mode', '=', 'tidak')]}" />
                 </group>
-                <group invisible="mode != 'invalid'">
-                    <field name="alasan_invalid" required="mode == 'invalid'"/>
-                    <field name="keterangan" required="mode == 'invalid'" placeholder="Jelaskan minimal 10 karakter"/>
+                <group attrs="{'invisible': [('mode', '!=', 'invalid')]}">
+                    <field name="alasan_invalid" attrs="{'required': [('mode', '=', 'invalid')]}" />
+                    <field name="keterangan" placeholder="Jelaskan minimal 10 karakter" attrs="{'required': [('mode', '=', 'invalid')]}" />
                 </group>
                 <footer>
                     <button name="action_confirm" type="object" string="Simpan keputusan" class="btn-primary"/>

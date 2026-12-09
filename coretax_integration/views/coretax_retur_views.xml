@@ -57,40 +57,40 @@
         <field name="arch" type="xml">
             <form string="Nota Retur" create="0">
                 <header>
-                    <button name="action_send" attrs="{'invisible': [('state', 'not in', ['new', 'draft', 'error'])]}" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"/>
-                    <button name="action_open_cancel_wizard" attrs="{'invisible': [('state', '!=', 'approved')]}" type="object" string="Batalkan nota retur" icon="fa-ban"/>
-                    <button name="action_refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" type="object" string="Perbarui status" icon="fa-refresh"/>
+                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('state', 'not in', ['new', 'draft', 'error'])]}" />
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan nota retur" icon="fa-ban" attrs="{'invisible': [('state', '!=', 'approved')]}" />
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
                     <field name="state" widget="statusbar" statusbar_visible="new,draft,submitted,approved"/>
                 </header>
                 <sheet>
                     <field name="company_id" invisible="1"/>
-                    <div attrs="{'invisible': [('state', '!=', 'pending_approval')]}" class="alert alert-warning" role="status">
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': [('state', '!=', 'pending_approval')]}">
                         <strong>Menunggu persetujuan di PajakMu.</strong> Setelah disetujui, PajakMu mengirim nota retur ini ke DJP;
                         Odoo memperbarui statusnya otomatis.
                     </div>
-                    <div attrs="{'invisible': [('last_error', '=', False)]}" class="alert alert-danger" role="alert">
+                    <div class="alert alert-danger" role="alert" attrs="{'invisible': [('last_error', '=', False)]}">
                         <field name="last_error" readonly="1"/>
                     </div>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
                     <group>
                         <group>
-                            <field name="sisi" attrs="{'readonly': [('state', '!=', 'new')]}"/>
-                            <field name="move_id" attrs="{'readonly': [('state', '!=', 'new')]}"/>
+                            <field name="sisi" attrs="{'readonly': [('state', '!=', 'new')]}" />
+                            <field name="move_id" attrs="{'readonly': [('state', '!=', 'new')]}" />
                             <field name="origin_move_id"/>
-                            <field name="faktur_id" attrs="{'readonly': [('state', '!=', 'new')], 'invisible': [('sisi', '!=', 'keluaran')]}"/>
-                            <field name="nomor_faktur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="partner_id" attrs="{'readonly': [('state', '!=', 'new')]}"/>
+                            <field name="faktur_id" attrs="{'readonly': [('state', '!=', 'new')], 'invisible': [('sisi', '!=', 'keluaran')]}" />
+                            <field name="nomor_faktur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="partner_id" attrs="{'readonly': [('state', '!=', 'new')]}" />
                         </group>
                         <group>
-                            <field name="nomor_dokumen_retur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="tanggal_retur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="nomor_dokumen_retur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="tanggal_retur" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
                             <field name="masa"/>
                             <field name="tahun"/>
                             <field name="nilai_dpp" readonly="1"/>
                             <field name="nilai_ppn" readonly="1"/>
                             <field name="nilai_ppnbm" readonly="1"/>
-                            <field name="is_creditable" attrs="{'invisible': [('sisi', '!=', 'masukan')], 'readonly': [('state', 'not in', ['new', 'error'])]}"/>
-                            <field name="referensi" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}"/>
+                            <field name="is_creditable" attrs="{'invisible': [('sisi', '!=', 'masukan')], 'readonly': [('state', 'not in', ['new', 'error'])]}" />
+                            <field name="referensi" attrs="{'readonly': [('state', 'not in', ['new', 'error'])]}" />
                             <field name="currency_id" invisible="1"/>
                         </group>
                     </group>
@@ -106,11 +106,11 @@
                             <field name="retur_ppnbm" optional="hide"/>
                         </tree>
                     </field>
-                    <group attrs="{'invisible': [('aksatax_id', '=', False)]}" string="PajakMu">
+                    <group string="PajakMu" attrs="{'invisible': [('aksatax_id', '=', False)]}">
                         <field name="aksatax_id"/>
-                        <field name="faktur_masukan_id" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}"/>
+                        <field name="faktur_masukan_id" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" />
                         <field name="last_sync"/>
-                        <field name="alasan_batal" attrs="{'invisible': [('alasan_batal', '=', False)]}"/>
+                        <field name="alasan_batal" attrs="{'invisible': [('alasan_batal', '=', False)]}" />
                     </group>
                 </sheet>
                 <div class="oe_chatter">

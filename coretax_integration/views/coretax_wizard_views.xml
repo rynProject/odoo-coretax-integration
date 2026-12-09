@@ -10,22 +10,22 @@
 
                 <!-- langkah 1: periksa -->
                 <div attrs="{'invisible': [('step', '!=', 'check')]}">
-                    <div attrs="{'invisible': [('connection_ready', '!=', False)]}" class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+                    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert" attrs="{'invisible': [('connection_ready', '!=', False)]}">
                         <span><i title="Koneksi" class="fa fa-plug"/> <field name="connection_message" class="d-inline" readonly="1"/></span>
                         <button name="action_open_connection" type="object" string="Atur koneksi" class="btn-secondary btn-sm"
                                 groups="coretax_integration.group_coretax_manager"/>
                     </div>
-                    <div attrs="{'invisible': ['|', ('connection_ready', '=', False), ('connection_message', '=', False)]}" class="alert alert-warning" role="status">
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': ['|', ('connection_ready', '=', False), ('connection_message', '=', False)]}">
                         <i title="Perhatian" class="fa fa-exclamation-circle"/> <field name="connection_message" class="d-inline" readonly="1"/>
                     </div>
                     <div class="d-flex flex-wrap gap-2 mb-3">
-                        <span attrs="{'invisible': [('ready_count', '=', False)]}" class="badge rounded-pill text-bg-success fs-6">
+                        <span class="badge rounded-pill text-bg-success fs-6" attrs="{'invisible': [('ready_count', '=', False)]}">
                             <i title="Siap" class="fa fa-check"/> <field name="ready_count" class="d-inline"/> siap
                         </span>
-                        <span attrs="{'invisible': [('warning_count', '=', False)]}" class="badge rounded-pill text-bg-warning fs-6">
+                        <span class="badge rounded-pill text-bg-warning fs-6" attrs="{'invisible': [('warning_count', '=', False)]}">
                             <i title="Catatan" class="fa fa-exclamation"/> <field name="warning_count" class="d-inline"/> siap, ada catatan
                         </span>
-                        <span attrs="{'invisible': [('blocked_count', '=', False)]}" class="badge rounded-pill text-bg-danger fs-6">
+                        <span class="badge rounded-pill text-bg-danger fs-6" attrs="{'invisible': [('blocked_count', '=', False)]}">
                             <i title="Belum bisa dikirim" class="fa fa-ban"/> <field name="blocked_count" class="d-inline"/> belum bisa dikirim
                         </span>
                     </div>
@@ -36,16 +36,16 @@
 
                 <!-- langkah 2: hasil -->
                 <div attrs="{'invisible': [('step', '!=', 'done')]}">
-                    <div attrs="{'invisible': [('sent_count', '=', False)]}" class="alert alert-success" role="status">
+                    <div class="alert alert-success" role="status" attrs="{'invisible': [('sent_count', '=', False)]}">
                         <i title="Berhasil" class="fa fa-check-circle"/> <field name="sent_count" class="d-inline fw-bold"/> e-Faktur berhasil dikirim.
                         Hasil dari DJP akan diperbarui otomatis.
                     </div>
-                    <div attrs="{'invisible': [('pending_count', '=', False)]}" class="alert alert-warning" role="status">
+                    <div class="alert alert-warning" role="status" attrs="{'invisible': [('pending_count', '=', False)]}">
                         <i title="Menunggu persetujuan" class="fa fa-hourglass-start"/> <field name="pending_count" class="d-inline fw-bold"/> e-Faktur
                         menunggu persetujuan di PajakMu dan belum terkirim ke DJP. Setelah disetujui, PajakMu mengirimnya ke DJP otomatis;
                         statusnya di Odoo diperbarui otomatis.
                     </div>
-                    <div attrs="{'invisible': [('failed_count', '=', False)]}" class="alert alert-danger" role="alert">
+                    <div class="alert alert-danger" role="alert" attrs="{'invisible': [('failed_count', '=', False)]}">
                         <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <field name="failed_count" class="d-inline fw-bold"/> e-Faktur gagal -
                         lihat keterangannya di bawah. Setelah diperbaiki, kirim ulang dari faktur atau menu <b>Perlu tindakan</b>.
                     </div>
@@ -60,12 +60,9 @@
                         <field name="invoice_date" optional="show"/>
                         <field name="amount_total"/>
                         <field name="currency_id" invisible="1"/>
-                        <field name="level" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" widget="badge"
-                               decoration-success="level == 'ok'" decoration-warning="level == 'warning'" decoration-danger="level == 'error'"/>
-                        <field name="messages" attrs="{'column_invisible': [('parent.step', '=', 'done')]}"/>
-                        <field name="result" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" widget="badge"
-                               decoration-success="result in ('sent', 'draft')" decoration-warning="result == 'pending'"
-                               decoration-danger="result == 'failed'"/>
+                        <field name="level" widget="badge" decoration-success="level == 'ok'" decoration-warning="level == 'warning'" decoration-danger="level == 'error'" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" />
+                        <field name="messages" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" />
+                        <field name="result" widget="badge" decoration-success="result in ('sent', 'draft')" decoration-warning="result == 'pending'" decoration-danger="result == 'failed'" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" />
                         <field name="result_message" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" />
                         <field name="needs_match" invisible="1" />
                         <button name="action_match_partner" type="object" string="Cocokkan pelanggan" icon="fa-link" class="btn-link" attrs="{'invisible': [('needs_match', '=', False)], 'column_invisible': [('parent.step', '!=', 'done')]}" />
@@ -75,10 +72,10 @@
                 </field>
 
                 <footer>
-                    <button name="action_send" attrs="{'invisible': [('step', '!=', 'check')]}" type="object" string="Kirim sekarang" class="btn-primary" icon="fa-paper-plane"/>
-                    <button attrs="{'invisible': [('step', '!=', 'check')]}" special="cancel" string="Batal"/>
-                    <button name="action_view_results" attrs="{'invisible': [('step', '!=', 'done')]}" type="object" string="Lihat e-Faktur" class="btn-primary"/>
-                    <button attrs="{'invisible': [('step', '!=', 'done')]}" special="cancel" string="Tutup"/>
+                    <button name="action_send" type="object" string="Kirim sekarang" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('step', '!=', 'check')]}" />
+                    <button special="cancel" string="Batal" attrs="{'invisible': [('step', '!=', 'check')]}" />
+                    <button name="action_view_results" type="object" string="Lihat e-Faktur" class="btn-primary" attrs="{'invisible': [('step', '!=', 'done')]}" />
+                    <button special="cancel" string="Tutup" attrs="{'invisible': [('step', '!=', 'done')]}" />
                 </footer>
             </form>
         </field>
@@ -97,7 +94,7 @@
                 <field name="move_id" readonly="1"/>
                 <field name="line_ids" nolabel="1">
                     <tree editable="bottom" create="0" delete="0">
-                        <field name="move_line_id" column_invisible="1"/>
+                        <field name="move_line_id" invisible="1" />
                         <field name="name" readonly="1"/>
                         <field name="product_id" readonly="1"/>
                         <field name="item_type"/>
@@ -124,17 +121,17 @@
                         <field name="partner_identity"/>
                     </group>
                     <group>
-                        <field name="current_counterparty" attrs="{'invisible': [('current_counterparty', '=', False)]}"/>
+                        <field name="current_counterparty" attrs="{'invisible': [('current_counterparty', '=', False)]}" />
                     </group>
                 </group>
                 <div class="d-flex gap-2 align-items-center mb-3">
                     <field name="search_term" placeholder="NPWP atau nama di PajakMu" class="flex-grow-1"/>
                     <button name="action_search" type="object" string="Cari" class="btn-primary" icon="fa-search"/>
                 </div>
-                <div attrs="{'invisible': [('message', '=', False)]}" class="alert alert-warning" role="status">
+                <div class="alert alert-warning" role="status" attrs="{'invisible': [('message', '=', False)]}">
                     <field name="message" readonly="1"/>
                 </div>
-                <field name="line_ids" attrs="{'invisible': [('line_ids', '=', False)]}" readonly="1" nolabel="1">
+                <field name="line_ids" readonly="1" nolabel="1" attrs="{'invisible': [('line_ids', '=', False)]}">
                     <tree create="0" delete="0" decoration-success="same_id">
                         <field name="nama"/>
                         <field name="npwp"/>
@@ -146,9 +143,8 @@
                 </field>
                 <footer>
                     <field name="searched" invisible="1"/>
-                    <button name="action_register" attrs="{'invisible': ['|', ('searched', '=', False), ('line_ids', '!=', False)]}" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus"
-                            class="btn-primary"/>
-                    <button name="action_register" attrs="{'invisible': ['|', ('searched', '=', False), ('line_ids', '=', False)]}" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus"/>
+                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus" class="btn-primary" attrs="{'invisible': ['|', ('searched', '=', False), ('line_ids', '!=', False)]}" />
+                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus" attrs="{'invisible': ['|', ('searched', '=', False), ('line_ids', '=', False)]}" />
                     <button special="cancel" string="Tutup"/>
                 </footer>
             </form>
@@ -167,13 +163,13 @@
                     <p class="text-muted">Kontak yang datanya lengkap didaftarkan sebagai <b>Lawan Transaksi</b> di PajakMu.
                         NPWP yang ternyata sudah terdaftar langsung ditautkan ke data yang ada.</p>
                     <div class="d-flex flex-wrap gap-2 mb-3">
-                        <span attrs="{'invisible': [('ready_count', '=', False)]}" class="badge rounded-pill text-bg-success fs-6">
+                        <span class="badge rounded-pill text-bg-success fs-6" attrs="{'invisible': [('ready_count', '=', False)]}">
                             <i title="Siap" class="fa fa-check"/> <field name="ready_count" class="d-inline"/> siap
                         </span>
-                        <span attrs="{'invisible': [('matched_count', '=', False)]}" class="badge rounded-pill text-bg-secondary fs-6">
+                        <span class="badge rounded-pill text-bg-secondary fs-6" attrs="{'invisible': [('matched_count', '=', False)]}">
                             <i title="Sudah tertaut" class="fa fa-link"/> <field name="matched_count" class="d-inline"/> sudah tertaut
                         </span>
-                        <span attrs="{'invisible': [('blocked_count', '=', False)]}" class="badge rounded-pill text-bg-danger fs-6">
+                        <span class="badge rounded-pill text-bg-danger fs-6" attrs="{'invisible': [('blocked_count', '=', False)]}">
                             <i title="Belum lengkap" class="fa fa-ban"/> <field name="blocked_count" class="d-inline"/> data belum lengkap
                         </span>
                     </div>
@@ -181,11 +177,11 @@
 
                 <!-- langkah 2: hasil -->
                 <div attrs="{'invisible': [('step', '!=', 'done')]}">
-                    <div attrs="{'invisible': [('registered_count', '=', False)]}" class="alert alert-success" role="status">
+                    <div class="alert alert-success" role="status" attrs="{'invisible': [('registered_count', '=', False)]}">
                         <i title="Berhasil" class="fa fa-check-circle"/> <field name="registered_count" class="d-inline fw-bold"/>
                         kontak kini tertaut ke Lawan Transaksi PajakMu.
                     </div>
-                    <div attrs="{'invisible': [('failed_count', '=', False)]}" class="alert alert-danger" role="alert">
+                    <div class="alert alert-danger" role="alert" attrs="{'invisible': [('failed_count', '=', False)]}">
                         <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <field name="failed_count" class="d-inline fw-bold"/>
                         kontak gagal didaftarkan - lihat keterangannya di bawah.
                     </div>
@@ -196,21 +192,18 @@
                           decoration-muted="level == 'matched'" decoration-success="result in ('created', 'linked')">
                         <field name="partner_id"/>
                         <field name="identity"/>
-                        <field name="level" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" widget="badge"
-                               decoration-success="level == 'ok'" decoration-danger="level == 'error'"/>
-                        <field name="messages" attrs="{'column_invisible': [('parent.step', '=', 'done')]}"/>
-                        <field name="result" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" widget="badge"
-                               decoration-success="result in ('created', 'linked')" decoration-danger="result == 'failed'"/>
-                        <field name="result_message" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}"/>
+                        <field name="level" widget="badge" decoration-success="level == 'ok'" decoration-danger="level == 'error'" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" />
+                        <field name="messages" attrs="{'column_invisible': [('parent.step', '=', 'done')]}" />
+                        <field name="result" widget="badge" decoration-success="result in ('created', 'linked')" decoration-danger="result == 'failed'" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" />
+                        <field name="result_message" attrs="{'column_invisible': [('parent.step', '!=', 'done')]}" />
                         <button name="action_open_partner" type="object" icon="fa-external-link" title="Buka kontak"/>
                     </tree>
                 </field>
 
                 <footer>
-                    <button name="action_register" attrs="{'invisible': [('step', '!=', 'check')]}" type="object" string="Daftarkan sekarang" class="btn-primary"
-                            icon="fa-user-plus"/>
-                    <button attrs="{'invisible': [('step', '!=', 'check')]}" special="cancel" string="Batal"/>
-                    <button attrs="{'invisible': [('step', '!=', 'done')]}" special="cancel" string="Tutup"/>
+                    <button name="action_register" type="object" string="Daftarkan sekarang" class="btn-primary" icon="fa-user-plus" attrs="{'invisible': [('step', '!=', 'check')]}" />
+                    <button special="cancel" string="Batal" attrs="{'invisible': [('step', '!=', 'check')]}" />
+                    <button special="cancel" string="Tutup" attrs="{'invisible': [('step', '!=', 'done')]}" />
                 </footer>
             </form>
         </field>
@@ -243,7 +236,7 @@
                     Nota retur meretur faktur masukan yang sudah ada di PajakMu, per barang/jasa. Periksa nilai retur
                     di bawah; nilainya tidak boleh melebihi sisa faktur asal.
                 </div>
-                <div attrs="{'invisible': [('lookup_message', '=', False)]}" class="alert alert-warning" role="alert">
+                <div class="alert alert-warning" role="alert" attrs="{'invisible': [('lookup_message', '=', False)]}">
                     <field name="lookup_message"/>
                 </div>
                 <group>
@@ -255,7 +248,7 @@
                             <button name="action_lookup" type="object" string="Cari ulang" icon="fa-search"
                                     class="btn-link"/>
                         </div>
-                        <field name="faktur_masukan_info" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}"/>
+                        <field name="faktur_masukan_info" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" />
                         <field name="is_creditable"/>
                     </group>
                     <group>
@@ -294,7 +287,7 @@
                     </group>
                 </group>
                 <footer>
-                    <button name="action_confirm" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" type="object" string="Kirim nota retur" class="btn-primary"/>
+                    <button name="action_confirm" type="object" string="Kirim nota retur" class="btn-primary" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" />
                     <button string="Tutup" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
@@ -306,13 +299,13 @@
         <field name="arch" type="xml">
             <form string="Impor Dokumen Lain">
                 <field name="step" invisible="1"/>
-                <div invisible="step != 'upload'">
+                <div attrs="{'invisible': [('step', '!=', 'upload')]}">
                     <div class="alert alert-info" role="status">
                         Unggah berkas CSV atau XLSX berkepala kolom sama dengan templat. Setiap nomor dokumen menjadi satu draf;
                         baris dengan nomor sama (atau tanpa nomor) menjadi barang/jasa tambahan. Nomor yang sudah ada dilewati.
                     </div>
                     <group>
-                        <field name="file" filename="filename" required="step == 'upload'"/>
+                        <field name="file" filename="filename" attrs="{'required': [('step', '=', 'upload')]}" />
                         <field name="filename" invisible="1"/>
                         <field name="send_after"/>
                     </group>
@@ -326,7 +319,7 @@
                         </div>
                     </group>
                 </div>
-                <div invisible="step != 'result'">
+                <div attrs="{'invisible': [('step', '!=', 'result')]}">
                     <div class="alert alert-success" role="status"><field name="summary" readonly="1"/></div>
                     <field name="line_ids" readonly="1">
                         <tree decoration-danger="level == 'error'" decoration-warning="level == 'warning'"
@@ -342,9 +335,8 @@
                     </field>
                 </div>
                 <footer>
-                    <button name="action_import" type="object" string="Impor" class="btn-primary" invisible="step != 'upload'"/>
-                    <button name="action_open_documents" type="object" string="Lihat dokumen" class="btn-primary"
-                            invisible="step != 'result'"/>
+                    <button name="action_import" type="object" string="Impor" class="btn-primary" attrs="{'invisible': [('step', '!=', 'upload')]}" />
+                    <button name="action_open_documents" type="object" string="Lihat dokumen" class="btn-primary" attrs="{'invisible': [('step', '!=', 'result')]}" />
                     <button string="Tutup" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
@@ -386,7 +378,7 @@
                     tidak bisa ditarik kembali dari Odoo. Hanya dokumen lain masukan hasil tarikan DJP yang bisa
                     dikreditkan; PajakMu menolak yang lain dengan penjelasannya.
                 </div>
-                <div class="alert alert-danger" role="alert" invisible="status != 'INVALID'">
+                <div class="alert alert-danger" role="alert" attrs="{'invisible': [('status', '!=', 'INVALID')]}">
                     Tidak valid bersifat final: dokumen ditandai tidak valid di DJP dan keputusannya tidak bisa dibatalkan.
                 </div>
                 <group>
@@ -394,8 +386,7 @@
                     <field name="status"/>
                     <field name="masa_kredit" required="1"/>
                     <field name="tahun_kredit" options="{'enable_formatting': false}"/>
-                    <field name="alasan" invisible="status != 'UNCREDITED'" required="status == 'UNCREDITED'"
-                           placeholder="Contoh: Bukan untuk kegiatan usaha"/>
+                    <field name="alasan" placeholder="Contoh: Bukan untuk kegiatan usaha" attrs="{'invisible': [('status', '!=', 'UNCREDITED')], 'required': [('status', '=', 'UNCREDITED')]}" />
                 </group>
                 <footer>
                     <button name="action_confirm" type="object" string="Simpan keputusan" class="btn-primary"/>

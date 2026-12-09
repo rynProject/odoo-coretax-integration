@@ -596,9 +596,11 @@ class TestDokumenLainAksi(DokumenLainCommon):
         arch = self.env["coretax.dokumen.lain"].get_view(view_type="form")["arch"]
         tree = etree.fromstring(arch)
         buttons = {b.get("name"): b for b in tree.iter("button")}
-        self.assertEqual(buttons["action_send"].get("invisible"), "state != 'draft'")
-        self.assertEqual(buttons["action_open_cancel_wizard"].get("invisible"), "state != 'approved'")
-        self.assertEqual(buttons["action_download_pdf"].get("invisible"), "state != 'approved'")
+        import json  # Odoo 16: attrs -> modifiers (JSON)
+        invisible = lambda name: json.loads(buttons[name].get("modifiers"))["invisible"]  # noqa: E731
+        self.assertEqual(invisible("action_send"), [["state", "!=", "draft"]])
+        self.assertEqual(invisible("action_open_cancel_wizard"), [["state", "!=", "approved"]])
+        self.assertEqual(invisible("action_download_pdf"), [["state", "!=", "approved"]])
         self.assertIn("action_refresh", buttons)
 
 

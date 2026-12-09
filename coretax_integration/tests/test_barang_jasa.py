@@ -202,6 +202,6 @@ class TestItemWizard(CoretaxTestCommon):
         arch = etree.fromstring(self.env["account.move"].get_view(
             self.env.ref("account.view_move_form").id, "form")["arch"])
         [button] = arch.xpath("//button[@name='action_coretax_open_item_wizard']")
-        self.assertIn("coretax_can_send", button.get("invisible"))
+        self.assertIn("coretax_can_send", button.get("modifiers"))  # Odoo 16: attrs -> modifiers (JSON)
         move = self._move()
         self.assertEqual(move.action_coretax_open_item_wizard()["res_model"], "coretax.item.wizard")

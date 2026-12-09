@@ -96,18 +96,13 @@
         <field name="arch" type="xml">
             <form string="e-Faktur" create="0">
                 <header>
-                    <button name="action_send_to_djp" attrs="{'invisible': ['|', ('state', 'not in', ['draft', 'validated']), ('aksatax_id', '=', False)]}" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"
-                            confirm="Kirim e-Faktur ini ke DJP sekarang?"/>
-                    <button name="action_refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" type="object" string="Perbarui status" icon="fa-refresh"/>
-                    <button name="action_recreate" attrs="{'invisible': ['|', ('state', 'not in', ['rejected', 'cancelled', 'error']), ('active', '=', False)]}" type="object" string="Buat ulang e-Faktur" class="btn-primary" icon="fa-repeat"/>
-                    <button name="action_open_cancel_wizard" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('active', '=', False)]}" type="object" string="Batalkan e-Faktur" icon="fa-ban"
-                            groups="coretax_integration.group_coretax_user"/>
+                    <button name="action_send_to_djp" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane" confirm="Kirim e-Faktur ini ke DJP sekarang?" attrs="{'invisible': ['|', ('state', 'not in', ['draft', 'validated']), ('aksatax_id', '=', False)]}" />
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
+                    <button name="action_recreate" type="object" string="Buat ulang e-Faktur" class="btn-primary" icon="fa-repeat" attrs="{'invisible': ['|', ('state', 'not in', ['rejected', 'cancelled', 'error']), ('active', '=', False)]}" />
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan e-Faktur" icon="fa-ban" groups="coretax_integration.group_coretax_user" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('active', '=', False)]}" />
                     <button name="action_replace" type="object" string="Ganti e-Faktur" icon="fa-exchange" groups="coretax_integration.group_coretax_user" confirm="Ganti e-Faktur ini? Penggantian dibuka dan faktur Odoo langsung dikembalikan ke draft supaya bisa diperbaiki. Setelah diposting ulang, e-Faktur pengganti dikirim sesuai pengaturan Koneksi PajakMu." attrs="{'invisible': ['|', '|', '|', ('state', '!=', 'approved'), ('replace_requested', '!=', False), ('replaces_id', '!=', False), ('active', '=', False)]}" />
-                    <button name="action_cancel_replacement" type="object" string="Batalkan penggantian" icon="fa-undo"
-                            invisible="not replace_requested or not active"
-                            groups="coretax_integration.group_coretax_user"/>
-                    <button name="action_download_pdf" attrs="{'invisible': ['|', ('state', 'not in', ['approved', 'cancel_requested', 'cancelled', 'replaced']), ('aksatax_id', '=', False)]}" type="object" string="Unduh PDF Faktur Pajak" icon="fa-download"
-                            groups="coretax_integration.group_coretax_user"/>
+                    <button name="action_cancel_replacement" type="object" string="Batalkan penggantian" icon="fa-undo" groups="coretax_integration.group_coretax_user" attrs="{'invisible': ['|', ('replace_requested', '=', False), ('active', '=', False)]}" />
+                    <button name="action_download_pdf" type="object" string="Unduh PDF Faktur Pajak" icon="fa-download" groups="coretax_integration.group_coretax_user" attrs="{'invisible': ['|', ('state', 'not in', ['approved', 'cancel_requested', 'cancelled', 'replaced']), ('aksatax_id', '=', False)]}" />
                     <button name="action_retry_pdf" type="object" string="Siapkan ulang PDF" icon="fa-repeat" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('pdf_state', '!=', 'failed')]}" />
                     <button name="action_refresh_pdf" type="object" string="Perbarui PDF" icon="fa-refresh" groups="coretax_integration.group_coretax_user" help="Ambil ulang PDF dari PajakMu dan timpa lampiran di faktur." attrs="{'invisible': [('pdf_state', '!=', 'ready')]}" />
                     <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
@@ -123,7 +118,7 @@
                             <field name="log_count" widget="statinfo" string="Riwayat"/>
                         </button>
                     </div>
-                    <widget name="web_ribbon" attrs="{'invisible': [('active', '!=', False)]}" title="Versi lama" bg_color="text-bg-secondary"/>
+                    <widget name="web_ribbon" title="Versi lama" bg_color="text-bg-secondary" attrs="{'invisible': [('active', '!=', False)]}" />
                     <field name="active" invisible="1"/>
                     <field name="aksatax_id" invisible="1"/>
                     <field name="attention" invisible="1"/>
@@ -152,7 +147,7 @@
                         <div>e-Faktur ini sudah diganti oleh <field name="replaced_by_id" class="d-inline fw-bold" readonly="1"/>.</div>
                     </div>
 
-                    <div attrs="{'invisible': [('state', '!=', 'approved')]}" class="alert alert-success d-flex gap-2" role="status">
+                    <div class="alert alert-success d-flex gap-2" role="status" attrs="{'invisible': [('state', '!=', 'approved')]}">
                         <i title="Berhasil" class="fa fa-check-circle fa-lg mt-1"/>
                         <div>
                             <strong>Disetujui DJP.</strong> Nomor Faktur Pajak <field name="nomor_faktur" class="d-inline fw-bold" readonly="1"/>.
@@ -176,7 +171,7 @@
                         <i title="Sedang diproses" class="fa fa-hourglass-half fa-lg mt-1"/>
                         <div><strong>Sedang diproses DJP.</strong> Odoo memperbarui status otomatis setiap menit - tidak perlu melakukan apa pun.</div>
                     </div>
-                    <div attrs="{'invisible': [('state', '!=', 'pending_approval')]}" class="alert alert-warning d-flex gap-2" role="status">
+                    <div class="alert alert-warning d-flex gap-2" role="status" attrs="{'invisible': [('state', '!=', 'pending_approval')]}">
                         <i title="Menunggu persetujuan" class="fa fa-hourglass-start fa-lg mt-1"/>
                         <div>
                             <strong>Menunggu persetujuan di PajakMu.</strong>
@@ -186,14 +181,14 @@
                             <div class="small">Faktur Odoo terkunci selama menunggu. Untuk mengubahnya, tarik dulu pengajuannya di PajakMu.</div>
                         </div>
                     </div>
-                    <div attrs="{'invisible': ['|', ('state', 'not in', ['draft', 'validated']), ('attention', '!=', False)]}" class="alert alert-warning d-flex gap-2" role="status">
+                    <div class="alert alert-warning d-flex gap-2" role="status" attrs="{'invisible': ['|', ('state', 'not in', ['draft', 'validated']), ('attention', '!=', False)]}">
                         <i title="Draft" class="fa fa-pencil-square-o fa-lg mt-1"/>
                         <div>
                             <strong>Masih draft di PajakMu.</strong> Klik <b>Kirim ke DJP</b>, atau setujui &amp; kirim dari PajakMu
                             (bila perusahaan Anda memakai alur persetujuan internal).
                         </div>
                     </div>
-                    <div attrs="{'invisible': [('attention', '=', False)]}" class="alert alert-danger d-flex gap-2" role="alert">
+                    <div class="alert alert-danger d-flex gap-2" role="alert" attrs="{'invisible': [('attention', '=', False)]}">
                         <i title="Perlu tindakan" class="fa fa-exclamation-triangle fa-lg mt-1"/>
                         <div>
                             <strong>Perlu tindakan.</strong>
@@ -217,8 +212,8 @@
                             <field name="invoice_date"/>
                             <field name="amount_total"/>
                             <field name="send_mode"/>
-                            <field name="replaces_id" attrs="{'invisible': [('replaces_id', '=', False)]}"/>
-                            <field name="replaced_by_id" attrs="{'invisible': [('replaced_by_id', '=', False)]}"/>
+                            <field name="replaces_id" attrs="{'invisible': [('replaces_id', '=', False)]}" />
+                            <field name="replaced_by_id" attrs="{'invisible': [('replaced_by_id', '=', False)]}" />
                         </group>
                         <group string="Faktur Pajak (DJP)">
                             <field name="nomor_faktur"/>
@@ -227,7 +222,7 @@
                             <div class="o_row"><field name="masa_pajak" options="{'enable_formatting': false}"/> / <field name="tahun_pajak" options="{'enable_formatting': false}"/></div>
                             <field name="kode_approval"/>
                             <field name="tanggal_approval"/>
-                            <field name="lapor_state" attrs="{'invisible': [('lapor_state', '=', False)]}"/>
+                            <field name="lapor_state" attrs="{'invisible': [('lapor_state', '=', False)]}" />
                         </group>
                     </group>
                     <group string="Nilai pajak (dihitung PajakMu)">
@@ -251,10 +246,10 @@
                                 </group>
                                 <group>
                                     <field name="submitted_at"/>
-                                    <field name="approval_step" attrs="{'invisible': [('approval_step', '=', False)]}"/>
+                                    <field name="approval_step" attrs="{'invisible': [('approval_step', '=', False)]}" />
                                     <field name="last_sync"/>
-                                    <field name="pdf_ready_at" invisible="not pdf_ready_at"/>
-                                    <field name="pdf_attempts" invisible="not pdf_attempts"/>
+                                    <field name="pdf_ready_at" attrs="{'invisible': [('pdf_ready_at', '=', False)]}" />
+                                    <field name="pdf_attempts" attrs="{'invisible': [('pdf_attempts', '=', False)]}" />
                                     <field name="company_id" groups="base.group_multi_company"/>
                                 </group>
                             </group>

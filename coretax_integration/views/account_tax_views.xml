@@ -6,8 +6,7 @@
         <field name="inherit_id" ref="account.view_tax_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='advanced_options']//field[@name='description']" position="after">
-                <field name="coretax_tax_object_id" attrs="{'invisible': [('type_tax_use', '!=', 'purchase')]}"
-                       options="{'no_create': True}"/>
+                <field name="coretax_tax_object_id" options="{'no_create': True}" attrs="{'invisible': [('type_tax_use', '!=', 'purchase')]}" />
             </xpath>
         </field>
     </record>

@@ -42,7 +42,7 @@
         <field name="arch" type="xml">
             <form string="Riwayat" create="0" edit="0">
                 <header>
-                    <button name="action_open_document" attrs="{'invisible': [('res_id', '=', False)]}" type="object" string="Buka dokumen" icon="fa-file-o"/>
+                    <button name="action_open_document" type="object" string="Buka dokumen" icon="fa-file-o" attrs="{'invisible': [('res_id', '=', False)]}" />
                 </header>
                 <sheet>
                     <field name="res_id" invisible="1"/>
@@ -59,7 +59,7 @@
                             <field name="duration_ms"/>
                         </group>
                     </group>
-                    <group attrs="{'invisible': [('message', '=', False)]}" string="Pesan">
+                    <group string="Pesan" attrs="{'invisible': [('message', '=', False)]}">
                         <field name="message" nolabel="1" colspan="2"/>
                     </group>
                     <notebook>
