@@ -55,6 +55,10 @@
                 <header>
                     <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"
                             invisible="state != 'draft'"/>
+                    <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download"
+                            invisible="state != 'approved'"/>
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban"
+                            invisible="state != 'approved'"/>
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
                             invisible="not aksatax_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>

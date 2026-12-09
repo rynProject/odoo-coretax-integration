@@ -115,6 +115,7 @@ class CoretaxDokumenLain(models.Model):
     last_error = fields.Text(string="Keterangan dari PajakMu/DJP", readonly=True, copy=False)
     version = fields.Integer(string="Versi", default=1, readonly=True, copy=False)
     send_attempt = fields.Integer(string="Percobaan kirim", default=0, readonly=True, copy=False)
+    cancel_attempt = fields.Integer(string="Percobaan batal", default=0, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
     submitted_at = fields.Datetime(string="Dikirim ke DJP", readonly=True, copy=False)
     kode_approval = fields.Char(string="Kode persetujuan", readonly=True, copy=False)
@@ -460,6 +461,52 @@ class CoretaxDokumenLain(models.Model):
                 "title": _("Dokumen Lain %s", self.display_name), "message": message, "type": kind, "sticky": False})
         except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
             _logger.warning("Notifikasi dokumen lain %s gagal dikirim", self.id, exc_info=True)
+
+    # ── batalkan dan PDF ──────────────────────────────────────────────
+    def action_open_cancel_wizard(self):
+        self.ensure_one()
+        if self.state != "approved":
+            raise UserError(_("Hanya dokumen lain yang sudah disetujui DJP yang bisa dibatalkan."))
+        return {
+            "type": "ir.actions.act_window", "name": _("Batalkan dokumen lain"),
+            "res_model": "coretax.dokumen.lain.cancel.wizard", "view_mode": "form", "target": "new",
+            "context": {"default_dokumen_id": self.id},
+        }
+
+    def _store_pdf(self, client):
+        """Ambil PDF resmi dari PajakMu dan simpan sebagai satu lampiran dokumen (ditimpa bila diambil ulang)."""
+        self.ensure_one()
+        try:
+            content = client.dokumen_lain_pdf(self.aksatax_id)
+        except AksaTaxError as exc:
+            if exc.code == "PDF_NOT_AVAILABLE":
+                raise UserError(_("PDF belum tersedia dari Coretax, coba lagi sebentar lagi.")) from exc
+            raise UserError(exc.full_message()) from exc
+        if not content:
+            raise UserError(_("PDF dari PajakMu kosong. Coba lagi nanti atau periksa dokumennya di PajakMu."))
+        if not content.startswith(b"%PDF-"):
+            raise UserError(_("Berkas dari PajakMu bukan PDF. Coba lagi nanti atau unduh dari PajakMu."))
+        name = f"Dokumen Lain {self.nomor_dokumen or self.aksatax_id}.pdf"
+        # Pengguna sudah lolos hak akses dokumen ini; lampiran milik dokumen, jadi ditulis sebagai sudo.
+        Attachment = self.env["ir.attachment"].sudo()
+        attachment = self.pdf_attachment_id.sudo() if self.pdf_attachment_id.exists() else Attachment.search([
+            ("res_model", "=", self._name), ("res_id", "=", self.id), ("name", "=", name)], limit=1)
+        if attachment:
+            attachment.write({"name": name, "raw": content, "mimetype": "application/pdf"})
+        else:
+            attachment = Attachment.create({"name": name, "raw": content, "mimetype": "application/pdf",
+                                            "res_model": self._name, "res_id": self.id})
+        self.write({"pdf_attachment_id": attachment.id})
+        return attachment
+
+    def action_download_pdf(self):
+        """Unduh PDF dokumen lain dari Coretax (hanya setelah disetujui DJP); selalu diambil ulang dari PajakMu."""
+        self.ensure_one()
+        if self.state != "approved" or not self.aksatax_id:
+            raise UserError(_("PDF dokumen lain baru tersedia setelah disetujui DJP. Perbarui status lalu coba lagi."))
+        client = self.env["coretax.connection"]._for_company(self.company_id)._client(self)
+        attachment = self._store_pdf(client)
+        return {"type": "ir.actions.act_url", "url": f"/web/content/{attachment.id}?download=true", "target": "self"}
 
     def action_refresh(self):
         """Perbarui status dari PajakMu. Dokumen yang menunggu DJP "disenggol" (periksa ke DJP sekarang)."""
