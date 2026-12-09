@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_coretax_dokumen_lain_search" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.search</field>
+        <field name="model">coretax.dokumen.lain</field>
+        <field name="arch" type="xml">
+            <search string="Cari dokumen lain">
+                <field name="name"/>
+                <field name="nama_lawan"/>
+                <field name="npwp_lawan"/>
+                <field name="referensi"/>
+                <filter name="keluaran" string="Keluaran" domain="[('sisi', '=', 'keluaran')]"/>
+                <filter name="masukan" string="Masukan" domain="[('sisi', '=', 'masukan')]"/>
+                <separator/>
+                <filter name="draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <filter name="submitted" string="Diproses" domain="[('state', 'in', ('submitted', 'cancel_requested'))]"/>
+                <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
+                <filter name="rejected" string="Ditolak DJP" domain="[('state', '=', 'rejected')]"/>
+                <group>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_sisi" string="Sisi" context="{'group_by': 'sisi'}"/>
+                    <filter name="group_month" string="Bulan" context="{'group_by': 'tanggal_dokumen:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_coretax_dokumen_lain_list" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.list</field>
+        <field name="model">coretax.dokumen.lain</field>
+        <field name="arch" type="xml">
+            <list string="Dokumen Lain" decoration-danger="state == 'rejected' or last_error"
+                  decoration-success="state == 'approved'" decoration-muted="state == 'cancelled'">
+                <field name="tanggal_dokumen"/>
+                <field name="name"/>
+                <field name="sisi"/>
+                <field name="detail_transaksi"/>
+                <field name="nama_lawan"/>
+                <field name="jumlah_dpp" sum="Total DPP"/>
+                <field name="jumlah_ppn" sum="Total PPN"/>
+                <field name="state" widget="badge" decoration-success="state == 'approved'"
+                       decoration-danger="state == 'rejected'" decoration-info="state in ('submitted', 'cancel_requested')"
+                       decoration-warning="state == 'draft'"/>
+                <field name="last_error" optional="hide" string="Keterangan"/>
+                <field name="currency_id" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_coretax_dokumen_lain_form" model="ir.ui.view">
+        <field name="name">coretax.dokumen.lain.form</field>
+        <field name="model">coretax.dokumen.lain</field>
+        <field name="arch" type="xml">
+            <form string="Dokumen Lain">
+                <header>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-danger" role="alert" invisible="not last_error">
+                        <field name="last_error" readonly="1"/>
+                    </div>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group string="Dokumen">
+                            <field name="sisi" readonly="state != 'draft'"/>
+                            <field name="detail_transaksi" readonly="state != 'draft'"/>
+                            <field name="kd_transaksi"/>
+                            <field name="kode_dokumen" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
+                            <field name="dokumen_transaksi" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
+                            <field name="keterangan_tambahan" readonly="state != 'draft'"
+                                   invisible="detail_transaksi not in ('TD.00307', 'TD.00308')"/>
+                            <field name="ref_doc" readonly="state != 'draft'" invisible="sisi != 'masukan'"/>
+                            <field name="nomor_dokumen" readonly="state != 'draft'"/>
+                            <field name="tanggal_dokumen" readonly="state != 'draft'"/>
+                            <field name="masa_pajak" readonly="state != 'draft'"/>
+                            <field name="tahun_pajak" readonly="state != 'draft'"/>
+                            <field name="referensi" readonly="state != 'draft'"/>
+                            <field name="fg_pengganti" readonly="state != 'draft'"/>
+                            <field name="nomor_dokumen_diganti" readonly="state != 'draft'" invisible="fg_pengganti != 'TD.00401'"/>
+                            <field name="tanggal_dokumen_diganti" readonly="state != 'draft'" invisible="fg_pengganti != 'TD.00401'"/>
+                        </group>
+                        <group string="Lawan transaksi">
+                            <field name="partner_id" readonly="state != 'draft'"/>
+                            <field name="npwp_lawan" readonly="state != 'draft'"/>
+                            <field name="nama_lawan" readonly="state != 'draft'"/>
+                            <field name="alamat_lawan" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
+                            <field name="jumlah_dpp" readonly="state != 'draft' or bool(objek_ids)"/>
+                            <field name="jumlah_ppn" readonly="state != 'draft' or bool(objek_ids)"/>
+                            <field name="jumlah_ppnbm" readonly="state != 'draft' or bool(objek_ids)"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Barang/jasa" name="objek"
+                              invisible="sisi != 'keluaran' or detail_transaksi not in ('TD.00312', 'TD.00313')">
+                            <field name="objek_ids" readonly="state != 'draft'">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="brg_jasa"/>
+                                    <field name="kd_brg_jasa_id"/>
+                                    <field name="nama"/>
+                                    <field name="satuan_id"/>
+                                    <field name="harga_satuan"/>
+                                    <field name="jumlah"/>
+                                    <field name="diskon" optional="show"/>
+                                    <field name="tarif_ppn" optional="show"/>
+                                    <field name="ppn" sum="Total PPN"/>
+                                    <field name="tarif_ppnbm" optional="hide"/>
+                                    <field name="ppnbm" optional="hide"/>
+                                    <field name="dpp" sum="Total DPP"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="PajakMu" name="pajakmu" invisible="not aksatax_id">
+                            <group>
+                                <field name="aksatax_id"/>
+                                <field name="kode_approval" invisible="not kode_approval"/>
+                                <field name="last_sync"/>
+                                <field name="alasan_batal" invisible="not alasan_batal"/>
+                                <field name="status_kredit" invisible="not status_kredit"/>
+                                <field name="pdf_attachment_id" invisible="not pdf_attachment_id"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_coretax_dokumen_lain" model="ir.actions.act_window">
+        <field name="name">Dokumen Lain</field>
+        <field name="res_model">coretax.dokumen.lain</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_coretax_dokumen_lain_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Belum ada dokumen lain</p>
+            <p>Dokumen lain (dipersamakan faktur pajak) untuk ekspor, penyerahan, dan impor. Isi di sini atau impor dari
+                berkas, lalu kirim ke DJP lewat PajakMu.</p>
+        </field>
+    </record>
+</odoo>
