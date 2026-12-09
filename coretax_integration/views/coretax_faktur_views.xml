@@ -48,6 +48,9 @@
                 <field name="state" widget="badge" decoration-success="state == 'approved'"
                        decoration-danger="state in ('rejected', 'error')" decoration-info="state in ('submitted', 'processing')"
                        decoration-warning="state in ('draft', 'pending_approval', 'validated', 'cancel_requested')"/>
+                <field name="replacement_state" widget="badge" optional="show"
+                       decoration-success="replacement_state == 'done'" decoration-info="replacement_state == 'processing'"
+                       decoration-warning="replacement_state == 'open'" decoration-danger="replacement_state == 'failed'"/>
                 <field name="pdf_state" widget="badge" optional="show" decoration-success="pdf_state == 'ready'"
                        decoration-warning="pdf_state == 'pending'" decoration-danger="pdf_state == 'failed'"/>
                 <field name="last_error" optional="show" string="Keterangan"/>
@@ -127,12 +130,25 @@
                     <field name="attention" invisible="1"/>
                     <field name="replace_requested" invisible="1"/>
                     <field name="pdf_state" invisible="1"/>
+                    <field name="replacement_state" invisible="1"/>
 
-                    <div attrs="{'invisible': [('replace_requested', '=', False)]}" class="alert alert-warning d-flex gap-2" role="status">
+                    <div class="alert alert-warning d-flex gap-2" role="status" attrs="{'invisible': [('replacement_state', '!=', 'open')]}">
                         <i title="Penggantian" class="fa fa-exchange fa-lg mt-1"/>
                         <div><strong>Penggantian dibuka.</strong> Reset faktur Odoo ke draft, perbaiki, posting, lalu klik Kirim e-Faktur.</div>
                     </div>
-                    <div attrs="{'invisible': [('state', '!=', 'replaced')]}" class="alert alert-secondary d-flex gap-2" role="status">
+                    <div class="alert alert-info d-flex gap-2" role="status" attrs="{'invisible': [('replacement_state', '!=', 'processing')]}">
+                        <i title="Penggantian diproses" class="fa fa-exchange fa-lg mt-1"/>
+                        <div><strong>Penggantian sedang diproses DJP.</strong> Odoo memperbarui status otomatis.</div>
+                    </div>
+                    <div class="alert alert-success d-flex gap-2" role="status" attrs="{'invisible': ['|', ('replaces_id', '=', False), ('replacement_state', '!=', 'done')]}">
+                        <i title="Penggantian selesai" class="fa fa-check-circle fa-lg mt-1"/>
+                        <div><strong>Penggantian selesai.</strong> Menggantikan <field name="replaces_id" class="d-inline fw-bold" readonly="1"/>.</div>
+                    </div>
+                    <div class="alert alert-danger d-flex gap-2" role="alert" attrs="{'invisible': [('replacement_state', '!=', 'failed')]}">
+                        <i title="Penggantian ditolak" class="fa fa-exclamation-triangle fa-lg mt-1"/>
+                        <div><strong>Penggantian ditolak:</strong> <field name="last_error" class="d-inline" readonly="1"/></div>
+                    </div>
+                    <div class="alert alert-secondary d-flex gap-2" role="status" attrs="{'invisible': [('state', '!=', 'replaced')]}">
                         <i title="Diganti" class="fa fa-exchange fa-lg mt-1"/>
                         <div>e-Faktur ini sudah diganti oleh <field name="replaced_by_id" class="d-inline fw-bold" readonly="1"/>.</div>
                     </div>

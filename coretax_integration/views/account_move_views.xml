@@ -9,6 +9,7 @@
                 <field name="coretax_can_send" invisible="1"/>
                 <field name="coretax_state" invisible="1"/>
                 <field name="coretax_pdf_state" invisible="1"/>
+                <field name="coretax_replacement_state" invisible="1"/>
                 <button name="action_coretax_send" type="object" string="Kirim e-Faktur" class="btn-primary"
                         icon="fa-paper-plane" invisible="not coretax_can_send"
                         groups="coretax_integration.group_coretax_user"
@@ -71,6 +72,16 @@
                      groups="coretax_integration.group_coretax_user">
                     <i title="Berhasil" class="fa fa-check-circle"/> e-Faktur disetujui DJP · Nomor Faktur Pajak
                     <field name="coretax_nomor_faktur" class="d-inline fw-bold" readonly="1"/>
+                </div>
+                <div class="alert alert-info py-2" role="status" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_replacement_state', '!=', 'processing')]}">
+                    <i title="Penggantian diproses" class="fa fa-exchange"/> Penggantian e-Faktur sedang diproses DJP. Status diperbarui otomatis.
+                </div>
+                <div class="alert alert-success py-2" role="status" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_replacement_state', '!=', 'done')]}">
+                    <i title="Penggantian selesai" class="fa fa-check-circle"/> Penggantian e-Faktur selesai di DJP.
+                </div>
+                <div class="alert alert-danger py-2" role="alert" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_replacement_state', '!=', 'failed')]}">
+                    <i title="Penggantian ditolak" class="fa fa-exclamation-triangle"/> Penggantian e-Faktur ditolak:
+                    <field name="coretax_last_error" class="d-inline" readonly="1"/>
                 </div>
                 <div class="alert alert-success py-2" role="status" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_pdf_state', '!=', 'ready')]}">
                     <i title="PDF siap" class="fa fa-file-pdf-o"/> PDF Faktur Pajak siap diunduh (tombol Unduh PDF Faktur Pajak).
