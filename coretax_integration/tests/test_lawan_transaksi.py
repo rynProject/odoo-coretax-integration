@@ -1,5 +1,6 @@
 from odoo.tests import tagged
 
+from ..tools.client import mask_personal
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
 
 CP_BARU = "33333333-3333-4333-8333-333333333333"
@@ -65,6 +66,30 @@ class TestLawanTransaksi(CoretaxTestCommon):
         [call] = fake.calls
         self.assertTrue(call["headers"].get("Idempotency-Key"))
         self.assertEqual(call["json"]["npwp"], "1234567890123457")
+
+    def test_register_log_masks_personal_data(self):
+        """Riwayat Sinkronisasi menyimpan data dikirim/jawaban PajakMu tanpa data pribadi utuh; NPWP tetap terlihat."""
+        _fake, patcher = self._patch({("POST", "/lawan-transaksi"): lambda params, body: (201, {
+            "id": CP_BARU, "npwp": body["npwp"], "nama": body["nama"], "alamat": body["alamat"], "email": body["email"],
+            "kontak": [{"NIK": "3171234567890123", "telepon": "081234567890"}]})})
+        with patcher:
+            self.partner_a._coretax_register(self.connection)
+        log = self.env["coretax.log"].search([("path", "like", "/lawan-transaksi")], limit=1)
+        logged = log.payload + log.response
+        for secret in ("Jl. Merdeka", "pajak@pelanggan.test", "3171234567890", "081234567890"):
+            self.assertNotIn(secret, logged)
+        self.assertIn("1234567890123457", log.payload)
+        self.assertIn('"***0123"', log.response)
+
+    def test_mask_personal_nested_and_case_insensitive(self):
+        data = {"pembeli": {"NIK": "3171234567890123", "Alamat": "Jl. X", "npwp": "1234567890123457",
+                            "alamatPembeli": "Jl. Y", "emailPembeli": "a@b.test"},
+                "items": [{"Phone": "+62811", "noTelepon": "0812"}], "kirimEmailPembeli": True, "nik": ""}
+        self.assertEqual(mask_personal(data), {
+            "pembeli": {"NIK": "***0123", "Alamat": "***", "npwp": "1234567890123457", "alamatPembeli": "***",
+                        "emailPembeli": "***"},
+            "items": [{"Phone": "***", "noTelepon": "***"}], "kirimEmailPembeli": True, "nik": ""})
+        self.assertEqual(data["pembeli"]["NIK"], "3171234567890123", "data asli tidak diubah")
 
     def test_register_existing_npwp_links_to_existing_counterparty(self):
         _fake, patcher = self._patch({
