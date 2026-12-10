@@ -218,7 +218,7 @@ class TestPdfSiap(CoretaxTestCommon):
         with patch.object(bus_cls, "_sendone") as sendone:
             faktur._notify_responsible("PDF siap")
         sendone.assert_called_once()
-        self.assertEqual(sendone.call_args.args[0], user)
+        self.assertEqual(sendone.call_args.args[0], user.partner_id)
         move.invoice_user_id = False
         with patch.object(bus_cls, "_sendone", side_effect=RuntimeError("bus mati")):
             faktur._notify_responsible("PDF siap")
