@@ -171,7 +171,7 @@ class TestRelinkByNomor(CoretaxTestCommon):
         staff = self.env["res.users"].create({
             "name": "Staf pajak", "login": "staf_pajak_relink", "company_id": company.id,
             "company_ids": [(6, 0, company.ids)],
-            "group_ids": [(6, 0, self.env.ref("coretax_integration.group_coretax_user").ids)]})
+            "groups_id": [(6, 0, self.env.ref("coretax_integration.group_coretax_user").ids)]})
         with self.assertRaises(AccessError):
             faktur.with_user(staff).action_coretax_release_link()
         self.assertEqual((faktur.state, faktur.aksatax_id), ("submitted", FAKTUR_ID))
