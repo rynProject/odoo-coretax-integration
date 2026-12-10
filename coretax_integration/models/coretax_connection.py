@@ -462,11 +462,11 @@ class CoretaxConnection(models.Model):
     def _refresh_pending_dokumen_lain(self, client):
         """Dokumen lain yang menunggu DJP: berjeda menurut umur (seperti e-Faktur), disenggol ke DJP paling banyak
         NUDGE_BATCH per putaran (jawabannya sudah dokumen terbaru), selebihnya dibaca biasa. RATE_LIMITED menghentikan
-        putaran; id yang hilang di PajakMu mengembalikan dokumen ke draft."""
+        putaran; dokumen yang tidak ditemukan PajakMu ditandai NOT_FOUND (status tetap) dan tidak dicek lagi di sini."""
         count = 0
         pending = self.env["coretax.dokumen.lain"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
-            ("state", "in", ["submitted", "cancel_requested"]),
+            ("state", "in", ["submitted", "cancel_requested"]), ("error_code", "!=", "NOT_FOUND"),
         ], order="last_sync asc, id asc")
         nudges = 0
         for doc in pending.filtered(lambda d: d._refresh_due())[:REFRESH_BATCH]:

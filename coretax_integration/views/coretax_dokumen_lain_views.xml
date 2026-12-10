@@ -19,6 +19,7 @@
                         domain="[('state', '=', 'approved'), ('tanggal_dokumen', '&gt;=', context_today().strftime('%Y-%m-01')),
                                  ('tanggal_dokumen', '&lt;', (context_today() + relativedelta(months=1)).strftime('%Y-%m-01'))]"/>
                 <filter name="rejected" string="Ditolak DJP" domain="[('state', '=', 'rejected')]"/>
+                <filter name="not_found" string="Tidak ditemukan di PajakMu" domain="[('error_code', '=', 'NOT_FOUND')]"/>
                 <group>
                     <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
                     <filter name="group_sisi" string="Sisi" context="{'group_by': 'sisi'}"/>
@@ -65,12 +66,20 @@
                     <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('sisi', '!=', 'masukan')]}"/>
                     <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban" attrs="{'invisible': [('state', '!=', 'approved')]}"/>
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}"/>
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                            groups="coretax_integration.group_coretax_manager"
+                            confirm="Lepas tautan dokumen ini dari PajakMu? Dokumen kembali ke draft tanpa ID PajakMu dan bisa dikirim ulang. Pastikan dulu dokumen ini memang tidak ada di DJP, supaya tidak terkirim dua kali." attrs="{'invisible': [('error_code', '!=', 'NOT_FOUND')]}" />
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
                 </header>
                 <sheet>
                     <div class="alert alert-danger" role="alert" attrs="{'invisible': [('last_error', '=', False)]}">
                         <field name="last_error" readonly="1"/>
                     </div>
+                    <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('send_queued', '=', False), ('state', '!=', 'draft')]}">
+                        Dijadwalkan dikirim ke DJP di latar belakang (impor dengan Langsung kirim ke DJP).
+                    </div>
+                    <field name="error_code" invisible="1"/>
+                    <field name="send_queued" invisible="1"/>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
                     <!-- Urutan dan isian mengikuti dialog "Buat dokumen lain" di PajakMu. Kolom hidden ikut disimpan
                          (diisi onchange); pilihan detail dan kode dokumen tampil bergantian menurut jenis transaksi. -->
