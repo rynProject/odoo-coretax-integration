@@ -7,12 +7,25 @@ UPDATE coretax_connection
        state = 'draft',
        last_error = NULL;
 
--- Faktur yang masih antre kirim otomatis tidak dikirim dari salinan.
-UPDATE account_move
-   SET coretax_send_queued = FALSE
- WHERE coretax_send_queued;
+-- Faktur yang masih antre kirim otomatis tidak dikirim dari salinan. Kolom antrean baru ada sejak 1.16.0: salinan dari
+-- database yang belum di-upgrade tetap dinetralkan (tanpa pemeriksaan ini seluruh berkas gagal dan API key tertinggal).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'account_move' AND column_name = 'coretax_send_queued') THEN
+        UPDATE account_move
+           SET coretax_send_queued = FALSE
+         WHERE coretax_send_queued;
+    END IF;
+END $$;
 
 -- Dokumen Lain hasil impor yang masih antre kirim juga tidak dikirim dari salinan.
-UPDATE coretax_dokumen_lain
-   SET send_queued = FALSE
- WHERE send_queued;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'coretax_dokumen_lain' AND column_name = 'send_queued') THEN
+        UPDATE coretax_dokumen_lain
+           SET send_queued = FALSE
+         WHERE send_queued;
+    END IF;
+END $$;
