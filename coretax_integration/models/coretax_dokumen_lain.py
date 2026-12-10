@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import AksaTaxError
 from ..tools.counts import SyncCount
@@ -75,13 +75,21 @@ TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEM
 OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
                        "lebih dulu.")
 NOT_FOUND_MESSAGE = "Dokumen lain tidak ditemukan di PajakMu. Kirim ulang dari Odoo."
+# PajakMu hanya membaca dokumen milik entitasnya: 404 untuk dokumen yang sudah dikirim berarti koneksi/NPWP entitas
+# berbeda, bukan dokumennya hilang di DJP. Status dan ID PajakMu tetap; hanya Administrator Coretax yang bisa melepasnya.
+NOT_FOUND_SENT_MESSAGE = ("Dokumen lain tidak ditemukan di PajakMu. Periksa koneksi PajakMu dan NPWP entitas perusahaan: "
+                          "dokumennya mungkin masih ada di DJP. Status dan ID PajakMu tidak diubah; bila dokumen memang "
+                          "tidak ada di PajakMu, Administrator Coretax dapat memakai Lepas tautan PajakMu.")
+MANAGER_GROUP = "coretax_integration.group_coretax_manager"
 # Tarik dokumen lain masukan yang sudah ada di PajakMu: halaman terbesar yang diizinkan dan batas halaman per putaran.
 PULL_PAGE = 200
 PULL_MAX_PAGES = 25
-# Kirim massal (impor "Langsung kirim", "Kirim terpilih"): satu permintaan Odoo dibatasi waktunya, dan PajakMu membatasi
-# 120 permintaan per menit (2 per dokumen). Sisanya tetap draf dan dikirim dari daftar.
+# Kirim massal dari daftar ("Kirim terpilih"): satu permintaan Odoo dibatasi waktunya, dan PajakMu membatasi 120
+# permintaan per menit (2 per dokumen). Sisanya tetap draf dan dikirim dari daftar. Impor "Langsung kirim" memakai cron.
 SEND_BATCH = 25
 MAX_CONSECUTIVE_FAILURES = 3
+# Sisa waktu cron (detik) minimal untuk mulai mengirim dokumen antrean berikutnya: satu kiriman 2-3 permintaan PajakMu.
+SEND_CRON_MIN_TIME = 60
 # Jawaban "nomor sudah dipakai" / "kunci idempotensi beda" pada buat bisa berarti draf yatim dari jawaban buat yang hilang.
 ORPHAN_CODES = ("DL_DUPLIKAT", "IDEMPOTENCY_CONFLICT")
 # Isian yang dikunci setelah dokumen dikirim ke DJP (status dan data PajakMu tetap bisa ditulis sistem).
@@ -157,6 +165,11 @@ class CoretaxDokumenLain(models.Model):
                              tracking=True, copy=False)
     aksatax_id = fields.Char(string="ID PajakMu", readonly=True, copy=False, index=True)
     last_error = fields.Text(string="Keterangan dari PajakMu/DJP", readonly=True, copy=False)
+    error_code = fields.Char(string="Kode galat", readonly=True, copy=False,
+                             help="NOT_FOUND: dokumen yang sudah dikirim tidak ditemukan di PajakMu; tidak dicek ulang "
+                                  "otomatis sampai ditemukan lagi (Perbarui status) atau tautannya dilepas.")
+    send_queued = fields.Boolean(string="Antre kirim ke DJP", readonly=True, copy=False, index=True,
+                                 help="Draf hasil impor dengan Langsung kirim ke DJP: dikirim di latar belakang.")
     version = fields.Integer(string="Versi", default=1, readonly=True, copy=False)
     send_attempt = fields.Integer(string="Percobaan kirim", default=0, readonly=True, copy=False)
     cancel_attempt = fields.Integer(string="Percobaan batal", default=0, readonly=True, copy=False)
@@ -614,6 +627,41 @@ class CoretaxDokumenLain(models.Model):
             message += "\n" + "\n".join(problems[:5]) + ("\n..." if len(problems) > 5 else "")
         return self._notification(message, "success" if sent == len(drafts) else "warning", reload=True)
 
+    @api.model
+    def _cron_send_queued(self):
+        """Kirim draf yang diantrekan impor "Langsung kirim ke DJP", satu per satu di luar transaksi impor. Tiap dokumen
+        disimpan sendiri (commit), jadi cron yang terhenti tidak mengulang kiriman yang sudah selesai; hasilnya tercatat
+        di dokumen (terkirim, atau tetap draf dengan keterangannya). Saat PajakMu membatasi permintaan, sisanya tetap
+        antre untuk putaran berikutnya. Setelah MAX_CONSECUTIVE_FAILURES kegagalan beruntun, sisanya dilepas dari antrean
+        dan dikirim dari daftar (sama dengan kirim massal)."""
+        queued = self.sudo().search([("send_queued", "=", True)], order="id")
+        failures, stop = 0, None
+        for index, doc in enumerate(queued, 1):
+            vals = {"send_queued": False}
+            if doc.state == "draft" and stop:
+                vals["last_error"] = stop
+            elif doc.state == "draft":
+                try:
+                    status, message = doc._send_quietly()
+                except Exception as exc:  # noqa: BLE001 - satu dokumen bermasalah tidak boleh menahan antrean
+                    _logger.exception("Mengirim dokumen lain %s dari antrean gagal", doc.id)
+                    status, message = "failed", _("Galat tak terduga: %s", exc)
+                if status == "throttled":
+                    # dokumen ini dan sisanya tetap antre; sisa 0 supaya cron tidak segera diulang selama dibatasi
+                    self.env["ir.cron"]._commit_progress(remaining=0)
+                    return
+                if status == "sent":
+                    failures = 0
+                else:
+                    failures += 1
+                    vals["last_error"] = message
+                    if failures >= MAX_CONSECUTIVE_FAILURES:
+                        stop = _("Belum dikirim: pengiriman dihentikan setelah %s kegagalan beruntun. Periksa galatnya, "
+                                 "lalu kirim dari daftar.", MAX_CONSECUTIVE_FAILURES)
+            doc.write(vals)
+            if self.env["ir.cron"]._commit_progress(1, remaining=len(queued) - index) < SEND_CRON_MIN_TIME:
+                break
+
     def _create_remote(self, client, base):
         """POST draf. Bila PajakMu menjawab nomor sudah dipakai atau kunci idempotensi beda, draf yatim dari jawaban
         buat yang hilang diadopsi (id-nya dipakai; isinya diperbarui lewat PUT). Hasil: True bila diadopsi."""
@@ -687,9 +735,38 @@ class CoretaxDokumenLain(models.Model):
         return self._notification(exc.full_message(), "danger", throttled=exc.code == "RATE_LIMITED")
 
     def _mark_not_found(self):
+        """PajakMu tidak menemukan dokumen ini. Draf menjadi draf baru tanpa ID PajakMu (dibuat ulang saat dikirim).
+        Dokumen yang sudah dikirim tetap pada status dan ID-nya, ditandai NOT_FOUND dan dilewati putaran sinkron sampai
+        ditemukan lagi (Perbarui status) atau tautannya dilepas (`action_coretax_release_link`)."""
         self.ensure_one()
-        self.write({"state": "draft", "aksatax_id": False, "version": self.version + 1, "send_attempt": 0,
-                    "last_error": _(NOT_FOUND_MESSAGE), "last_sync": fields.Datetime.now()})
+        now = fields.Datetime.now()
+        if self.state == "draft":
+            self.write({"aksatax_id": False, "version": self.version + 1, "send_attempt": 0,
+                        "last_error": _(NOT_FOUND_MESSAGE), "error_code": False, "last_sync": now})
+            return
+        first = self.error_code != "NOT_FOUND"
+        self.write({"last_error": _(NOT_FOUND_SENT_MESSAGE), "error_code": "NOT_FOUND", "last_sync": now})
+        if first:
+            self.message_post(body=_("Dokumen lain %(nomor)s: %(message)s", nomor=self.nomor_dokumen, message=self.last_error))
+
+    def action_coretax_release_link(self):
+        """Lepas tautan PajakMu dokumen yang tidak ditemukan di PajakMu (Administrator Coretax saja): dokumen kembali ke
+        draft tanpa ID PajakMu sehingga bisa diperbaiki dan dikirim ulang. PajakMu dan DJP tidak dihubungi."""
+        if not self.env.user.has_group(MANAGER_GROUP):
+            raise AccessError(_("Hanya Administrator Coretax yang boleh melepas tautan PajakMu."))
+        for rec in self:
+            if rec.error_code != "NOT_FOUND":
+                raise UserError(_("Tautan PajakMu dokumen lain %s hanya bisa dilepas bila dokumennya tidak ditemukan di "
+                                  "PajakMu.", rec.name))
+        labels = dict(DL_STATE_LABELS)
+        for rec in self:
+            old_id, old_state = rec.aksatax_id, labels[rec.state]
+            rec.write({"state": "draft", "aksatax_id": False, "version": rec.version + 1, "send_attempt": 0,
+                       "error_code": False, "last_error": False, "last_sync": fields.Datetime.now()})
+            rec.message_post(body=_("Tautan PajakMu %(id)s dilepas oleh %(user)s; dokumen kembali ke draft dari status "
+                                    "%(state)s. Pastikan dokumen ini tidak ada di DJP sebelum mengirim ulang.",
+                                    id=old_id, user=self.env.user.name, state=old_state))
+        return True
 
     # ── pembaruan dari PajakMu ────────────────────────────────────────
     def _remote_get(self, client):
@@ -739,6 +816,7 @@ class CoretaxDokumenLain(models.Model):
             vals["state"] = state
         if data.get("id"):
             vals["aksatax_id"] = data["id"]
+            vals["error_code"] = False  # ditemukan lagi di PajakMu
         for key, name in (("kodeApproval", "kode_approval"), ("alasanBatal", "alasan_batal"),
                           ("statusKredit", "status_kredit"), ("masaKredit", "masa_kredit"),
                           ("tahunKredit", "tahun_kredit"), ("kreditProses", "kredit_proses"),
@@ -906,6 +984,7 @@ class CoretaxDokumenLain(models.Model):
 
     def action_refresh(self):
         """Perbarui status dari PajakMu. Dokumen yang menunggu DJP "disenggol" (periksa ke DJP sekarang)."""
+        not_found = []
         for rec in self.filtered("aksatax_id"):
             client = self.env["coretax.connection"]._for_company(rec.company_id)._client(rec)
             try:
@@ -916,9 +995,12 @@ class CoretaxDokumenLain(models.Model):
             except AksaTaxError as exc:
                 if exc.code == "NOT_FOUND":
                     rec._mark_not_found()
+                    not_found.append(rec.last_error)
                     continue
                 raise UserError(exc.full_message()) from exc
             rec._apply_remote(data)
+        if not_found:
+            return self._notification("\n".join(dict.fromkeys(not_found)), "danger")
         return self._notification(_("Status dokumen lain diperbarui dari PajakMu."))
 
     def _check_keluaran(self, error, kd):

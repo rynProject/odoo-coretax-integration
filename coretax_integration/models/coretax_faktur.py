@@ -991,7 +991,8 @@ class CoretaxFaktur(models.Model):
                 ("approved_month", _("Disetujui bulan ini"), "success",
                  [("state", "=", "approved")] + month_domain("tanggal_dokumen"), "approved_month"),
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
-            ], ["|", ("state", "=", "rejected"), "&", ("state", "=", "draft"), ("last_error", "!=", False)],
+            ], ["|", "|", ("state", "=", "rejected"), ("error_code", "=", "NOT_FOUND"),
+                "&", ("state", "=", "draft"), ("last_error", "!=", False)],
             links=[(_("Impor"), "fa-upload", "coretax_integration.action_coretax_dokumen_lain_import")])
         retur = section(
             "retur", _("Nota Retur"), "fa-undo", "coretax.retur", "tanggal_retur", "coretax_integration.action_coretax_retur", [
