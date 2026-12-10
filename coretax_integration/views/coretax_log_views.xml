@@ -42,7 +42,7 @@
         <field name="arch" type="xml">
             <form string="Riwayat" create="0" edit="0">
                 <header>
-                    <button name="action_open_document" type="object" string="Buka dokumen" icon="fa-file-o" attrs="{'invisible': [('res_id', '=', False)]}" />
+                    <button name="action_open_document" type="object" string="Buka dokumen" icon="fa-file-o" attrs="{'invisible': [('res_id', '=', 0)]}" />
                 </header>
                 <sheet>
                     <field name="res_id" invisible="1"/>

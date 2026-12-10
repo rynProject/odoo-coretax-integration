@@ -179,7 +179,10 @@ class AccountMove(models.Model):
                 "hargaSatuan": float(val["Price"]),
                 "jumlahBarang": float(val["Qty"]),
                 "diskon": float(val["TotalDiscount"]),
-                "tarifPpnbm": float(val.get("STLGRate") or 0),
+                # STLGRate bawaan Odoo 16 = tarif pajak apa pun di grup barang mewah, termasuk PPN 12% barang mewah;
+                # tarif PPnBM hanyalah pajak positif di grup itu selain PPN 12%.
+                "tarifPpnbm": float(sum(tax.amount for tax in line.tax_ids
+                                        if tax.tax_group_id in luxury_groups and tax.amount > 0 and abs(tax.amount - 12) > 1e-9)),
                 "barangMewah": any(group in luxury_groups for group in line.tax_ids.tax_group_id),
                 "keterangan": (line.name or "")[:300] if line.name and line.name != val.get("Name") else "",
             })

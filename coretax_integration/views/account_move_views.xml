@@ -29,7 +29,7 @@
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="coretax_faktur_count" invisible="1"/>
                 <field name="coretax_retur_count" invisible="1"/>
-                <button name="action_coretax_view_retur" type="object" class="oe_stat_button" icon="fa-undo" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_retur_count', '=', False)]}">
+                <button name="action_coretax_view_retur" type="object" class="oe_stat_button" icon="fa-undo" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_retur_count', '=', 0)]}">
                     <div class="o_stat_info">
                         <span class="o_stat_text">Nota Retur</span>
                         <span class="o_stat_value"><field name="coretax_retur_count"/></span>
@@ -37,13 +37,13 @@
                 </button>
                 <field name="coretax_bupot_count" invisible="1" groups="coretax_integration.group_coretax_user"/>
                 <field name="coretax_has_pph" invisible="1" groups="coretax_integration.group_coretax_user"/>
-                <button name="action_coretax_view_bupot" type="object" class="oe_stat_button" icon="fa-file-text" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_bupot_count', '=', False)]}">
+                <button name="action_coretax_view_bupot" type="object" class="oe_stat_button" icon="fa-file-text" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_bupot_count', '=', 0)]}">
                     <div class="o_stat_info">
                         <span class="o_stat_text">Bukti Potong</span>
                         <span class="o_stat_value"><field name="coretax_bupot_count"/></span>
                     </div>
                 </button>
-                <button name="action_coretax_view_faktur" type="object" class="oe_stat_button" icon="fa-university" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_faktur_count', '=', False)]}">
+                <button name="action_coretax_view_faktur" type="object" class="oe_stat_button" icon="fa-university" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_faktur_count', '=', 0)]}">
                     <div class="o_stat_info">
                         <span class="o_stat_text">e-Faktur</span>
                         <span class="o_stat_value"><field name="coretax_state" readonly="1"/></span>

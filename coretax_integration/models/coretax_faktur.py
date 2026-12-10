@@ -736,7 +736,7 @@ class CoretaxFaktur(models.Model):
         if not user or user == self.env.ref("base.user_root"):
             return
         try:
-            self.env["bus.bus"]._sendone(user, "simple_notification", {
+            self.env["bus.bus"]._sendone(user.partner_id, "simple_notification", {
                 "title": _("e-Faktur %s", self.display_name), "message": message, "type": kind, "sticky": False})
         except Exception:  # noqa: BLE001 - notifikasi tidak boleh menggagalkan sinkronisasi
             _logger.warning("Notifikasi e-Faktur %s gagal dikirim", self.id, exc_info=True)

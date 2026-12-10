@@ -6,16 +6,25 @@
         <field name="model">res.config.settings</field>
         <field name="inherit_id" ref="account.res_config_settings_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//form" position="inside">
-                <app data-string="Coretax" string="Coretax (PajakMu)" name="coretax_integration"
+            <xpath expr="//div[hasclass('settings')]" position="inside">
+                <div class="app_settings_block" data-string="Coretax" string="Coretax (PajakMu)" data-key="coretax_integration"
                      groups="coretax_integration.group_coretax_manager">
-                    <block title="Coretax (PajakMu)" name="coretax_block">
-                        <setting string="Koneksi PajakMu" help="Kirim e-Faktur dan bukti potong ke DJP lewat PajakMu; status DJP kembali ke Odoo otomatis.">
-                            <button name="%(coretax_integration.action_coretax_connection_open)d" type="action"
-                                    string="Atur koneksi PajakMu" class="btn-link" icon="oi-arrow-right"/>
-                        </setting>
-                    </block>
-                </app>
+                    <h2>Coretax (PajakMu)</h2>
+                    <div class="row mt16 o_settings_container" name="coretax_block">
+                        <div class="col-12 col-lg-6 o_setting_box">
+                            <div class="o_setting_left_pane"/>
+                            <div class="o_setting_right_pane">
+                                <span class="o_form_label">Koneksi PajakMu</span>
+                                <div class="text-muted">Kirim e-Faktur dan bukti potong ke DJP lewat PajakMu; status DJP kembali ke Odoo otomatis.</div>
+                                <div class="mt8">
+                                    <button name="%(coretax_integration.action_coretax_connection_open)d" type="action" class="btn-link">
+                                        <i class="fa fa-fw fa-arrow-right"/> Atur koneksi PajakMu
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </xpath>
         </field>
     </record>

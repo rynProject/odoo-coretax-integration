@@ -71,18 +71,20 @@
                 <field name="currency_id"/>
                 <field name="attention"/>
                 <templates>
-                    <t t-name="card">
-                        <div class="d-flex justify-content-between">
-                            <field name="move_id" class="fw-bold"/>
-                            <field name="invoice_date" class="text-muted"/>
-                        </div>
-                        <field name="partner_id" class="text-truncate"/>
-                        <div class="d-flex justify-content-between mt-1">
-                            <span class="text-muted">PPN <field name="total_ppn" widget="monetary"/></span>
-                            <field name="nomor_faktur" class="small"/>
-                        </div>
-                        <div t-if="record.attention.raw_value" class="text-danger small mt-1 text-truncate">
-                            <i title="Perhatian" class="fa fa-exclamation-circle"/> <field name="last_error"/>
+                    <t t-name="kanban-box">
+                        <div class="oe_kanban_global_click">
+                            <div class="d-flex justify-content-between">
+                                <field name="move_id" class="fw-bold"/>
+                                <field name="invoice_date" class="text-muted"/>
+                            </div>
+                            <field name="partner_id" class="text-truncate"/>
+                            <div class="d-flex justify-content-between mt-1">
+                                <span class="text-muted">PPN <field name="total_ppn" widget="monetary"/></span>
+                                <field name="nomor_faktur" class="small"/>
+                            </div>
+                            <div t-if="record.attention.raw_value" class="text-danger small mt-1 text-truncate">
+                                <i title="Perhatian" class="fa fa-exclamation-circle"/> <field name="last_error"/>
+                            </div>
                         </div>
                     </t>
                 </templates>
@@ -249,7 +251,7 @@
                                     <field name="approval_step" attrs="{'invisible': [('approval_step', '=', False)]}" />
                                     <field name="last_sync"/>
                                     <field name="pdf_ready_at" attrs="{'invisible': [('pdf_ready_at', '=', False)]}" />
-                                    <field name="pdf_attempts" attrs="{'invisible': [('pdf_attempts', '=', False)]}" />
+                                    <field name="pdf_attempts" attrs="{'invisible': [('pdf_attempts', '=', 0)]}" />
                                     <field name="company_id" groups="base.group_multi_company"/>
                                 </group>
                             </group>

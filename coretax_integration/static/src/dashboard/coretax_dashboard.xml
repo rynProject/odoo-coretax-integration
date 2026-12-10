@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="coretax_integration.Dashboard">
+    <t t-name="coretax_integration.Dashboard" owl="1">
         <div class="o_coretax_dashboard h-100 overflow-auto">
             <div t-if="d" class="o_ctx_wrap">
                 <!-- kepala -->
