@@ -19,6 +19,7 @@
                         domain="[('state', '=', 'approved'), ('tanggal_pemotongan', '&gt;=', context_today().strftime('%Y-%m-01')),
                                  ('tanggal_pemotongan', '&lt;', (context_today() + relativedelta(months=1)).strftime('%Y-%m-01'))]"/>
                 <filter name="rejected" string="Ditolak DJP" domain="[('state', '=', 'rejected')]"/>
+                <filter name="not_found" string="Tidak ditemukan di PajakMu" domain="[('error_code', '=', 'NOT_FOUND')]"/>
                 <separator/>
                 <filter name="date" string="Tanggal pemotongan" date="tanggal_pemotongan"/>
                 <group>
@@ -63,11 +64,17 @@
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" invisible="not aksatax_id"/>
                     <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link"
                             invisible="not aksatax_id"/>
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                            groups="coretax_integration.group_coretax_manager"
+                            invisible="not aksatax_id or (error_code != 'NOT_FOUND' and state != 'replaced')"
+                            confirm="Lepas tautan bukti potong ini dari PajakMu? Bukti potong menjadi Gagal tanpa ID PajakMu, tagihannya tidak terkunci lagi, dan bukti potong bisa dikirim ulang. Pastikan dulu bukti potong ini memang tidak ada di PajakMu dan DJP, supaya tidak terkirim dua kali."/>
                     <field name="state" widget="statusbar" statusbar_visible="new,draft,pending_approval,approved"/>
                 </header>
                 <sheet>
                     <field name="company_id" invisible="1"/>
                     <field name="aksatax_id" invisible="1"/>
+                    <field name="error_code" invisible="1"/>
+                    <field name="is_foreign_currency" invisible="1"/>
                     <div class="alert alert-info" role="status" invisible="state != 'new'">
                         <i title="Info" class="fa fa-info-circle"/> Bukti potong dikirim ke PajakMu sebagai <b>draft</b>.
                         Penandatanganan dan pengiriman ke DJP dilakukan di PajakMu (menu Bukti Potong Unifikasi).
@@ -80,11 +87,21 @@
                         <i title="Berhasil" class="fa fa-check-circle"/> Disetujui DJP · Nomor bukti potong
                         <field name="nomor_bupot" class="d-inline fw-bold" readonly="1"/>
                     </div>
-                    <div class="alert alert-danger" role="alert" invisible="state not in ('error', 'rejected')">
+                    <div class="alert alert-danger" role="alert" invisible="state not in ('error', 'rejected') and error_code != 'NOT_FOUND'">
                         <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <b>Perlu tindakan:</b>
                         <field name="last_error" class="d-block" readonly="1"/>
                     </div>
-                    <div class="alert alert-warning" role="alert" invisible="origin != 'bill' or (pph_selisih &gt; -1 and pph_selisih &lt; 1)">
+                    <div class="alert alert-warning" role="status" invisible="state != 'replaced'">
+                        <i title="Diganti" class="fa fa-exclamation-triangle"/> Bukti potong ini diganti pembetulan di PajakMu
+                        yang tidak dikenal Odoo. Tagihannya tetap terkunci; Administrator Coretax dapat melepas tautan PajakMu
+                        setelah memeriksa pembetulannya di PajakMu.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not is_foreign_currency or kurs_pajak_checked">
+                        <i title="Kurs pajak" class="fa fa-exclamation-triangle"/> Tagihan dalam mata uang asing: DPP dihitung
+                        dengan kurs pajak. Isi <b>Kurs pajak (KMK)</b> yang berlaku pada tanggal pemotongan, atau centang
+                        <b>Kurs pajak sudah dicek</b> bila kurs tagihan sudah sama, sebelum mengirim.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="origin != 'bill' or pph_selisih == 0">
                         <i title="Selisih" class="fa fa-exclamation-triangle"/> PPh di jurnal berbeda dengan perkiraan PPh DJP
                         (dibulatkan ke bawah). Periksa sebelum mengirim.
                     </div>
@@ -110,6 +127,9 @@
                     </group>
                     <group>
                         <group string="Nilai">
+                            <field name="kurs_pajak" invisible="not is_foreign_currency" readonly="state not in ('new', 'error')"/>
+                            <field name="kurs_pajak_checked" invisible="not is_foreign_currency"
+                                   readonly="state not in ('new', 'error')"/>
                             <field name="jumlah_bruto" readonly="state not in ('new', 'error')"/>
                             <field name="kira_netto" invisible="jenis != 'BPNR'" readonly="state not in ('new', 'error')"/>
                             <field name="pph_estimasi"/>
