@@ -14,6 +14,7 @@ _logger = logging.getLogger(__name__)
 # Event PajakMu yang diikuti Odoo (lewat webhook maupun /public/events).
 EVENT_TYPES = [
     "faktur.submitted", "faktur.approved", "faktur.rejected", "faktur.cancelled", "faktur.amended", "faktur.reported",
+    "faktur.pdf_ready",
     "faktur.approval_rejected", "faktur.approval_withdrawn",
     "bupot.approved", "bupot.rejected", "bupot.cancelled", "bupot.amended",
     "retur.approved", "retur.rejected", "retur.cancelled",
