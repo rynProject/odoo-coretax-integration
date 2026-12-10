@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 
 from odoo import _, api, fields, models
@@ -21,16 +22,23 @@ LOCKED_STAGES = ("TERKIRIM", "BAYAR", "LAPOR")
 OLD_PAJAKMU_MESSAGE = "SPT Tahunan butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu lebih dulu."
 READ_ONLY_REASONS = {
     "BERKAS_BELUM_SIAP": "berkas DJP belum siap",
-    "KEPUTUSAN_DASAR": "data DJP berubah dan sumber datanya belum dipilih di PajakMu",
+    "KEPUTUSAN_DASAR": "data DJP berubah dan sumber datanya belum dipilih (tombol Pakai data DJP terbaru / Pertahankan isian saya)",
 }
+# Status efektif ID billing dari PajakMu.
+BILLING_STATUS = {"UNPAID": "Belum dibayar", "PAID": "Lunas", "EXPIRED": "Kedaluwarsa", "FAILED": "Gagal dibuat",
+                  "PENDING": "Menunggu PJAP"}
+BILLING_ACTIVE = ("UNPAID", "PENDING")
+MANAGER_GROUP = "coretax_integration.group_coretax_manager"
+SEND_TIMEOUT_MESSAGE = ("PajakMu belum menjawab. SPT mungkin sudah sampai ke DJP: segarkan statusnya dulu sebelum mengirim "
+                        "lagi (PajakMu membaca status DJP lebih dulu, jadi mengirim ulang tidak melapor dua kali).")
 
 
 class CoretaxSptTahunan(models.Model):
     """SPT Tahunan PPh Badan satu tahun pajak di PajakMu: status, isian lewat Excel, dan dokumennya.
 
     Cermin yang diisi dari PajakMu. Odoo bisa membuat SPT, memuat data awal, mengisi lewat templat Excel, mengecek
-    konsep, dan mengunduh SPT/BPE. Mengirim ke DJP (penandatangan dan pembayaran), keputusan data dasar DJP, dan
-    menghapus tidak ada di Odoo: lakukan di PajakMu."""
+    konsep, memutuskan sumber data DJP, mengirim ke DJP, membuat ID billing PPh Pasal 29, mengecek hasil, dan mengunduh
+    SPT/BPE/billing. Menghapus konsep dan membuat ulang rekaman yang hilang dilakukan di PajakMu."""
 
     _name = "coretax.spt.tahunan"
     _description = "SPT Tahunan PPh Badan Coretax"
@@ -58,6 +66,10 @@ class CoretaxSptTahunan(models.Model):
     perlu_keputusan_dasar = fields.Boolean(string="Perlu keputusan data DJP")
     isian_tersedia = fields.Boolean(string="Form isian tersedia", default=True)
     dasar_status = fields.Char(string="Data dasar DJP")
+    cadangan_ada = fields.Boolean(string="Ada isian cadangan")
+    jumlah_isian_cadangan = fields.Integer(string="Isian cadangan", aggregator=False)
+    keputusan_pilihan = fields.Char(string="Keputusan data DJP")
+    keputusan_pada = fields.Datetime(string="Diputuskan pada")
     kurang_bayar = fields.Monetary(string="Kurang bayar", currency_field="currency_id")
     ntte = fields.Char(string="NTTE (BPE)")
     tanggal_bpe = fields.Char(string="Tanggal BPE")
@@ -68,6 +80,10 @@ class CoretaxSptTahunan(models.Model):
     reported_at = fields.Datetime(string="Dilaporkan")
     remote_updated_at = fields.Datetime(string="Diperbarui di PajakMu")
     last_sync = fields.Datetime(string="Terakhir dibaca")
+    signer_ids = fields.One2many("coretax.spt.tahunan.signer", "spt_id", string="Penandatangan")
+    billing_ids = fields.One2many("coretax.spt.tahunan.billing", "spt_id", string="ID billing")
+    billing_active = fields.Boolean(string="Ada ID billing aktif", compute="_compute_billing_active")
+    can_send = fields.Boolean(string="Bisa dikirim ke DJP", compute="_compute_can_send")
 
     _remote_uniq = models.Constraint("unique(company_id, aksatax_id)", "SPT ini sudah ada di Odoo.")
 
@@ -78,6 +94,18 @@ class CoretaxSptTahunan(models.Model):
             if rec.masa_pajak and rec.masa_pajak != "0112":
                 label += f" ({rec.masa_pajak[:2]}–{rec.masa_pajak[2:]})"
             rec.name = label + (f" pembetulan {rec.pembetulan}" if rec.pembetulan else "")
+
+    @api.depends("billing_ids.status")
+    def _compute_billing_active(self):
+        for rec in self:
+            rec.billing_active = any(line.status in BILLING_ACTIVE for line in rec.billing_ids)
+
+    @api.depends("stage", "isian_tersedia", "perlu_keputusan_dasar")
+    def _compute_can_send(self):
+        for rec in self:
+            # Isian form PJAP mati: konsep DJP apa adanya boleh dikirim dari konsep siap, selain itu hanya draf/ditolak.
+            stages = ("KONSEP_SIAP", "DRAF", "TOLAK") if not rec.isian_tersedia else ("DRAF", "TOLAK")
+            rec.can_send = rec.stage in stages and not rec.perlu_keputusan_dasar
 
     # ── baca dari PajakMu ─────────────────────────────────────────────
     def _apply_spt(self, row):
@@ -98,6 +126,12 @@ class CoretaxSptTahunan(models.Model):
             vals["stage"] = row["stage"]
         if "kurangBayar" in row:
             vals["kurang_bayar"] = row["kurangBayar"] or 0
+        if "dasar" in row:
+            dasar = row.get("dasar") or {}
+            vals.update({"cadangan_ada": bool(dasar.get("cadanganAda")),
+                         "jumlah_isian_cadangan": dasar.get("jumlahIsianCadangan") or 0,
+                         "keputusan_pilihan": dasar.get("keputusanPilihan") or False,
+                         "keputusan_pada": _timestamp(dasar["keputusanPada"]) if dasar.get("keputusanPada") else False})
         if row.get("batasLapor"):
             try:
                 vals["batas_lapor"] = fields.Date.to_date(row["batasLapor"])
@@ -107,6 +141,35 @@ class CoretaxSptTahunan(models.Model):
             if key in row:
                 vals[name] = _timestamp(row[key]) if row.get(key) else False
         self.sudo().write(vals)
+        # Hanya detail yang membawa daftar ini (daftar SPT tidak): tanpa kuncinya baris yang ada dibiarkan.
+        if "penandatangan" in row:
+            self._sync_lines("signer_ids", row["penandatangan"], lambda r: {
+                "name": " – ".join(part for part in (r.get("nama"), r.get("jabatan")) if part) or r["id"],
+                "bawaan": bool(r.get("bawaan"))})
+        if "billing" in row:
+            self._sync_lines("billing_ids", row["billing"], lambda r: {
+                "kode_billing": r.get("kodeBilling") or False, "jumlah": r.get("jumlah") or 0,
+                "status": r.get("status") or False})
+
+    def _sync_lines(self, field_name, rows, make_vals):
+        """Samakan baris anak dengan daftar dari PajakMu (per ID PajakMu): ubah yang ada, tambah yang baru, hapus yang
+        sudah tidak ada. Urutan mengikuti PajakMu."""
+        self.ensure_one()
+        lines = self[field_name].sudo()
+        existing = {line.aksatax_id: line for line in lines}
+        Line = self.env[self._fields[field_name].comodel_name].sudo()
+        seen = set()
+        for order, row in enumerate(rows or []):
+            remote_id = row.get("id")
+            if not remote_id or remote_id in seen:
+                continue
+            seen.add(remote_id)
+            vals = {**make_vals(row), "sequence": order}
+            if remote_id in existing:
+                existing[remote_id].write(vals)
+            else:
+                Line.create({"spt_id": self.id, "aksatax_id": remote_id, **vals})
+        lines.filtered(lambda line: line.aksatax_id not in seen).unlink()
 
     @api.model
     def _upsert(self, company, row):
@@ -174,6 +237,118 @@ class CoretaxSptTahunan(models.Model):
         self._apply_spt(result.get("spt") or {})
         return self._notify(_("Data awal %s dimuat. Unduh templat Excel untuk mengisinya.", self.name))
 
+    # ── keputusan data DJP, kirim ke DJP, hasil, ID billing ───────────
+    def _check_manager(self):
+        """Pembuat keputusan, pengirim, dan pembuat ID billing: Administrator Coretax (seperti izin SPT di PajakMu)."""
+        if not self.env.user.has_group(MANAGER_GROUP):
+            raise UserError(_("Hanya Administrator Coretax yang boleh mengirim SPT, memutuskan data DJP, atau membuat ID billing."))
+
+    def _decide_base(self, choice):
+        self.ensure_one()
+        self._check_manager()
+        if not self.perlu_keputusan_dasar:
+            raise UserError(_("Data DJP tidak sedang menunggu keputusan. Segarkan statusnya dulu."))
+        result = self._call(
+            "decide_spt_tahunan_base", self.aksatax_id, choice, f"odoo-spt-tahunan-dasar-{uuid.uuid4().hex}",
+            timeout_message=_("PajakMu belum menjawab. Keputusan mungkin masih berjalan di PajakMu: segarkan statusnya "
+                              "dulu sebelum memilih lagi."))
+        self._apply_spt(result.get("spt") or {})
+        done = result.get("hasil") or {}
+        if choice == "DJP_TERBARU":
+            message = _("Data DJP terbaru dipakai untuk %s. Isian sebelumnya tersimpan sebagai cadangan; "
+                        "unduh templat Excel untuk mengisinya lagi atau pakai lagi isian cadangan.", self.name)
+        else:
+            message = _("Isian %(spt)s dipertahankan: %(dibawa)s isian dibawa, %(tidak)s tidak dipakai, %(konflik)s bentrok.",
+                        spt=self.name, dibawa=done.get("isianDibawa", 0), tidak=done.get("isianTidakDipakai", 0),
+                        konflik=done.get("konflik", 0))
+        return self._notify(message, kind="warning" if done.get("konflik") else "success", sticky=bool(done.get("konflik")))
+
+    def action_use_djp_data(self):
+        """Pakai data DJP terbaru: isian di PajakMu dibuang (tersimpan sebagai cadangan)."""
+        return self._decide_base("DJP_TERBARU")
+
+    def action_keep_my_data(self):
+        """Pertahankan isian yang sudah ada dan baca ulang konsep DJP."""
+        return self._decide_base("ISIAN_SAYA")
+
+    def action_apply_backup(self):
+        """Pakai lagi isian sebelum data DJP diperbarui."""
+        self.ensure_one()
+        self._check_manager()
+        if not self.cadangan_ada:
+            raise UserError(_("Tidak ada isian cadangan untuk dipakai lagi."))
+        result = self._call(
+            "apply_spt_tahunan_backup", self.aksatax_id, f"odoo-spt-tahunan-cadangan-{uuid.uuid4().hex}",
+            timeout_message=_("PajakMu belum menjawab. Periksa isian SPT dulu sebelum mencoba lagi."))
+        self._apply_spt(result.get("spt") or {})
+        done = result.get("hasil") or {}
+        return self._notify(_("Isian cadangan dipakai lagi: %(dibawa)s isian dibawa, %(tidak)s tidak dipakai, %(konflik)s bentrok.",
+                              dibawa=done.get("isianDibawa", 0), tidak=done.get("isianTidakDipakai", 0),
+                              konflik=done.get("konflik", 0)),
+                            kind="warning" if done.get("konflik") else "success", sticky=bool(done.get("konflik")))
+
+    def _send_blocked_reason(self):
+        self.ensure_one()
+        if self.stage in LOCKED_STAGES:
+            return _("SPT ini sudah dikirim ke DJP. Pantau hasilnya lewat Cek hasil DJP.")
+        if self.perlu_keputusan_dasar:
+            return _("Data DJP berubah. Pilih sumber datanya dulu (Pakai data DJP terbaru atau Pertahankan isian saya).")
+        if self.stage in KONSEP_STAGES:
+            return _("Konsep belum siap dikirim. Segarkan statusnya, lalu muat data awal.")
+        return _("SPT ini belum bisa dikirim pada tahap %s.", dict(TAHUNAN_STAGES).get(self.stage, self.stage))
+
+    def action_open_send(self):
+        """Buka konfirmasi kirim. Status, versi isian, dan penandatangan dibaca ulang dari PajakMu lebih dulu."""
+        self.ensure_one()
+        self._check_manager()
+        self._apply_spt((self._call("get_spt_tahunan", self.aksatax_id) or {}).get("spt") or {})
+        if not self.can_send:
+            raise UserError(self._send_blocked_reason())
+        if not self.signer_ids:
+            raise UserError(_("Belum ada penandatangan SPT yang aktif dan ber-NIK untuk entitas ini. Atur di PajakMu "
+                              "(Pengguna & peran › Akses Coretax), lalu segarkan SPT ini."))
+        return {"type": "ir.actions.act_window", "name": _("Kirim SPT Tahunan ke DJP"),
+                "res_model": "coretax.spt.tahunan.send.wizard", "view_mode": "form", "target": "new",
+                "context": {"default_spt_id": self.id}}
+
+    def action_check_result(self):
+        """Periksa DJP sekarang untuk SPT yang terkirim atau menunggu pembayaran."""
+        self.ensure_one()
+        if self.stage not in ("TERKIRIM", "BAYAR"):
+            raise UserError(_("Hasil DJP dicek untuk SPT yang sudah dikirim atau menunggu pembayaran."))
+        before = self.stage
+        result = self._call("check_spt_tahunan_result", self.aksatax_id, f"odoo-spt-tahunan-hasil-{uuid.uuid4().hex}")
+        self._apply_spt(result.get("spt") or {})
+        if self.stage == "LAPOR":
+            return self._notify(_("%s dilaporkan. SPT dan BPE bisa diunduh.", self.name))
+        if self.stage == "BAYAR":
+            message = (_("Pembayaran belum tercatat di DJP. Cek lagi setelah membayar.") if before == "BAYAR"
+                       else _("%s diterima DJP. Bayar kurang bayarnya, lalu cek hasil lagi.", self.name))
+            return self._notify(message, kind="warning")
+        if self.stage == "TOLAK":
+            return self._notify(_("DJP menolak %(spt)s: %(pesan)s", spt=self.name, pesan=self.pesan or _("lihat keterangan")),
+                                kind="danger", sticky=True)
+        return self._notify(_("DJP masih memproses %s. Cek lagi sebentar lagi.", self.name), kind="info")
+
+    def action_open_billing(self):
+        """Buka formulir ID billing PPh Pasal 29 untuk SPT yang menunggu pembayaran."""
+        self.ensure_one()
+        self._check_manager()
+        self._apply_spt((self._call("get_spt_tahunan", self.aksatax_id) or {}).get("spt") or {})
+        if self.stage != "BAYAR":
+            raise UserError(_("ID billing dibuat setelah SPT diterima DJP dan menunggu pembayaran. Cek hasil DJP dulu."))
+        paid = self.billing_ids.filtered(lambda line: line.status == "PAID")
+        if paid:
+            raise UserError(_("ID billing %s sudah dibayar. Cek hasil DJP: pembayarannya dicatat DJP sesudahnya.",
+                              paid[0].kode_label))
+        active = self.billing_ids.filtered(lambda line: line.status in BILLING_ACTIVE)
+        if active:
+            raise UserError(_("Sudah ada ID billing yang aktif: %s. Bayar dengan kode itu, lalu cek hasil DJP.",
+                              active[0].kode_label))
+        return {"type": "ir.actions.act_window", "name": _("Buat ID billing PPh Pasal 29"),
+                "res_model": "coretax.spt.tahunan.billing.wizard", "view_mode": "form", "target": "new",
+                "context": {"default_spt_id": self.id}}
+
     def _read_only_reason(self):
         self.ensure_one()
         if self.stage == "KONSEP_SIAP":
@@ -225,8 +400,52 @@ class CoretaxSptTahunan(models.Model):
         self.ensure_one()
         return self._download_pdf("spt", "SPT")
 
+    def action_download_billing(self):
+        self.ensure_one()
+        return self._download_pdf("billing", "Billing")
+
     def action_download_bpe(self):
         self.ensure_one()
         if not (self.ada_bpe or self.stage == "LAPOR"):
             raise UserError(_("BPE baru tersedia setelah SPT Tahunan dilaporkan ke DJP. Segarkan statusnya dulu."))
         return self._download_pdf("bpe", "BPE")
+
+
+class CoretaxSptTahunanSigner(models.Model):
+    """Penandatangan yang bisa dipilih saat mengirim SPT Tahunan (daftar dari PajakMu; NIK tidak pernah sampai ke Odoo)."""
+
+    _name = "coretax.spt.tahunan.signer"
+    _description = "Penandatangan SPT Tahunan Coretax"
+    _order = "sequence, id"
+
+    spt_id = fields.Many2one("coretax.spt.tahunan", string="SPT", required=True, ondelete="cascade", index=True)
+    company_id = fields.Many2one(related="spt_id.company_id", store=True, string="Perusahaan")
+    sequence = fields.Integer(default=10)
+    aksatax_id = fields.Char(string="ID PajakMu", required=True)
+    name = fields.Char(string="Penandatangan", required=True)
+    bawaan = fields.Boolean(string="Bawaan")
+
+
+class CoretaxSptTahunanBilling(models.Model):
+    """ID billing PPh Pasal 29 yang dibuat dari SPT Tahunan (daftar dari PajakMu, terbaru dulu)."""
+
+    _name = "coretax.spt.tahunan.billing"
+    _description = "ID billing SPT Tahunan Coretax"
+    _order = "sequence, id"
+
+    spt_id = fields.Many2one("coretax.spt.tahunan", string="SPT", required=True, ondelete="cascade", index=True)
+    company_id = fields.Many2one(related="spt_id.company_id", store=True, string="Perusahaan")
+    currency_id = fields.Many2one(related="spt_id.currency_id", string="Mata uang")
+    sequence = fields.Integer(default=10)
+    aksatax_id = fields.Char(string="ID PajakMu", required=True)
+    kode_billing = fields.Char(string="Kode billing")
+    kode_label = fields.Char(string="Kode billing", compute="_compute_labels")
+    jumlah = fields.Monetary(string="Jumlah", currency_field="currency_id")
+    status = fields.Char(string="Kode status")
+    status_label = fields.Char(string="Status", compute="_compute_labels")
+
+    @api.depends("kode_billing", "status")
+    def _compute_labels(self):
+        for rec in self:
+            rec.kode_label = re.sub(r"(\d{4})(?=\d)", r"\1 ", rec.kode_billing) if rec.kode_billing else _("Belum terbit")
+            rec.status_label = _(BILLING_STATUS.get(rec.status or "", rec.status or ""))
