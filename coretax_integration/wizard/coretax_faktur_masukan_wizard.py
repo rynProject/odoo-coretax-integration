@@ -17,6 +17,7 @@ CHUNK = 500  # batas ids per permintaan PajakMu
 MIN_ALASAN = 3
 MIN_KETERANGAN = 10
 SKIPPED_SHOWN = 5
+MAX_MASA_KREDIT = 3  # Pasal 9 ayat (9) UU PPN: masa faktur s.d. 3 masa sesudahnya (alasanTolakKredit PajakMu)
 
 
 class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
@@ -52,13 +53,14 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
             wiz.masa_kredit = str(first.masa_pajak) if first.masa_pajak else False
             wiz.tahun_kredit = first.tahun_pajak or fields.Date.context_today(wiz).year
 
-    def _validate(self):
+    def _validate(self, rows):
         self.ensure_one()
         if self.mode == "kredit":
             if not self.masa_kredit:
                 raise UserError(_("Pilih masa kredit."))
             if not 2020 <= (self.tahun_kredit or 0) <= 2100:
                 raise UserError(_("Tahun kredit harus antara 2020 dan 2100."))
+            self._validate_period(rows)
         elif self.mode == "tidak":
             if len((self.alasan or "").strip()) < MIN_ALASAN:
                 raise UserError(_("Alasan minimal %s karakter, agar keputusan tercatat di log audit.", MIN_ALASAN))
@@ -67,6 +69,21 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
                 raise UserError(_("Alasan penandaan wajib dipilih."))
             if len((self.keterangan or "").strip()) < MIN_KETERANGAN:
                 raise UserError(_("Keterangan minimal %s karakter.", MIN_KETERANGAN))
+
+    def _validate_period(self, rows):
+        """Masa kredit dihitung dari masa faktur, sama dengan PajakMu; ditolak sebelum ada yang dikirim."""
+        problems = []
+        for rec in rows.filtered(lambda r: r.masa_pajak and r.tahun_pajak):
+            gap = (self.tahun_kredit - rec.tahun_pajak) * 12 + (int(self.masa_kredit) - rec.masa_pajak)
+            nomor = rec.nomor_faktur or rec.aksatax_id
+            if gap < 0:
+                problems.append(_("%s: masa pengkreditan tidak boleh sebelum masa faktur", nomor))
+            elif gap > MAX_MASA_KREDIT:
+                problems.append(_("%s: melewati batas 3 masa setelah masa faktur", nomor))
+        if problems:
+            raise UserError("\n".join([_("Masa kredit %(masa)s/%(tahun)s tidak bisa dipakai untuk %(count)s faktur:",
+                                          masa=self.masa_kredit, tahun=self.tahun_kredit, count=len(problems))]
+                                       + problems))
 
     def _post(self, client, ids):
         key = f"odoo-faktur-masukan-{self.mode}-{uuid.uuid4().hex}"
@@ -81,27 +98,36 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
         rows = self.masukan_ids.filtered(lambda rec: rec.state not in VOID_STATES)
         if not rows:
             raise UserError(_("Faktur masukan yang dipilih tidak bisa diputuskan: sudah batal atau ditandai tidak valid."))
-        self._validate()
-        company = rows[0].company_id
-        connection = self.env["coretax.connection"]._for_company(company)
-        client = connection._client()
-        updated, skipped, pembetulan = 0, [], []
-        ids = rows.mapped("aksatax_id")
-        for start in range(0, len(ids), CHUNK):
-            try:
-                result = self._post(client, ids[start:start + CHUNK])
-            except AksaTaxError as exc:
-                raise UserError(exc.full_message()) from exc
-            updated += result.get("updated") or 0
-            skipped += result.get("skipped") or []
-            pembetulan += result.get("pembetulan") or []
-        notes = []
-        for masa, tahun in sorted({(rec.masa_pajak, rec.tahun_pajak) for rec in rows}):
-            try:
-                self.env["coretax.faktur.masukan"]._sync_period(connection, masa or None, tahun or None)
-            except UserError:
-                notes.append(_("Daftar belum bisa dibaca ulang dari PajakMu; segarkan manual."))
-                break
+        self._validate(rows)
+        # Tiap perusahaan punya koneksi (NPWP) PajakMu sendiri: kirim dan baca ulang per perusahaan.
+        batches = [(self.env["coretax.connection"]._for_company(company), company_rows)
+                   for company, company_rows in rows.grouped("company_id").items()]
+        updated, skipped, pembetulan, notes, sent = 0, [], [], [], []
+        for connection, company_rows in batches:
+            client = connection._client()
+            ids = company_rows.mapped("aksatax_id")
+            for start in range(0, len(ids), CHUNK):
+                try:
+                    result = self._post(client, ids[start:start + CHUNK])
+                except AksaTaxError as exc:
+                    message = exc.full_message()
+                    if len(batches) > 1:
+                        message = f"{connection.company_id.name}: {message}"
+                    if sent:
+                        message += "\n" + _("Keputusan untuk %s sudah diantrekan ke DJP.", ", ".join(sent))
+                    raise UserError(message) from exc
+                updated += result.get("updated") or 0
+                skipped += result.get("skipped") or []
+                pembetulan += result.get("pembetulan") or []
+            sent.append(connection.company_id.name)
+            for masa, tahun in sorted({(rec.masa_pajak, rec.tahun_pajak) for rec in company_rows}):
+                try:
+                    self.env["coretax.faktur.masukan"]._sync_period(connection, masa or None, tahun or None)
+                except UserError:
+                    notes.append(_("Daftar belum bisa dibaca ulang dari PajakMu; segarkan manual.") if len(batches) == 1
+                                 else _("Daftar %s belum bisa dibaca ulang dari PajakMu; segarkan manual.",
+                                        connection.company_id.name))
+                    break
         message = [_("%(done)s faktur masukan diputuskan dan diantrekan ke DJP.", done=updated)]
         if skipped:
             message.append(_("%s faktur dilewati PajakMu:", len(skipped)))
