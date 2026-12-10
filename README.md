@@ -158,6 +158,8 @@ dan **Penggantian ditolak** (alasannya tampil; perbaiki lalu kirim lagi).
 Begitu e-Faktur disetujui DJP, Odoo mengambil PDF resminya di latar belakang (cron setiap menit) dan menyimpannya
 sebagai satu lampiran di faktur, lalu menandai **PDF siap**. Coretax kadang belum selesai mencetak; Odoo mencoba lagi
 dengan jeda yang makin panjang dan berhenti setelah beberapa kali (tanda **PDF gagal**, tombol **Siapkan ulang PDF**).
+Begitu PDF dari Coretax terbit, PajakMu mengirim event `faktur.pdf_ready` dan Odoo langsung mencoba lagi PDF yang
+belum tersimpan, termasuk yang sudah **PDF gagal**.
 **Unduh PDF Faktur Pajak** memakai lampiran yang sudah ada, sehingga langsung; **Perbarui PDF** menimpanya dengan
 PDF terbaru dari PajakMu.
 
@@ -330,6 +332,13 @@ Versi 17.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 17.0.1.15.0: Odoo mengikuti event `faktur.pdf_ready`. Coretax kadang baru menerbitkan PDF beberapa jam sesudah
+e-Faktur disetujui; begitu event ini datang (putaran sinkron atau webhook), PDF Faktur Pajak yang belum tersimpan dicoba
+lagi saat itu juga, termasuk yang sudah ditandai **PDF gagal**. Status e-Faktur dan catatan chatter tidak berubah. Butuh
+PajakMu yang memancarkan `faktur.pdf_ready`; PajakMu lama tetap berjalan seperti sebelumnya (tipe yang tidak dikenal
+diabaikan). Webhook yang sudah ada tidak ikut otomatis: centang `faktur.pdf_ready` di PajakMu › Integrasi › Webhook, atau
+biarkan putaran sinkron yang mengambilnya. Tidak ada migrasi data.
 
 Versi 17.0.1.14.3: **Ringkasan** dirancang ulang untuk kerja harian. Daftar **Yang perlu dikerjakan** menjadi pusat
 halaman dan mengurutkan tindakan (ditolak atau gagal, menunggu Anda, data master); tombol pertamanya satu-satunya tombol
