@@ -34,6 +34,11 @@ class TestPenggantian(CoretaxTestCommon):
             **(extra or {}),
         }
 
+    def _run_send_cron(self):
+        # cron kirim otomatis menyimpan per faktur lewat ir.cron._commit_progress; commit dilarang di dalam uji
+        with patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=float("inf")):
+            self.env["account.move"]._cron_coretax_send_queued()
+
     def _event(self, kind, status, seq):
         return {"id": f"evt_{seq}", "sequence": seq, "type": kind,
                 "object": {"type": "faktur", "id": NEW_ID}, "data": {"id": NEW_ID, "status": status}}
@@ -126,6 +131,10 @@ class TestPenggantian(CoretaxTestCommon):
         fake, patcher = self._patch(self._routes())
         with patcher:
             move.action_post()
+            self.assertEqual(fake.calls, [], "dikirim cron sesudah posting, bukan di dalam transaksi posting")
+            self.assertTrue(move.coretax_send_queued)
+            self._run_send_cron()
+        self.assertFalse(move.coretax_send_queued)
         posts = [c for c in fake.calls if c["method"] == "POST" and c["path"] == "/faktur"]
         self.assertEqual(len(posts), 1)
         self.assertEqual(posts[0]["json"]["fgPengganti"], "1")
@@ -167,6 +176,8 @@ class TestPenggantian(CoretaxTestCommon):
         fake, patcher = self._patch(self._routes())
         with patcher:
             old.action_cancel_replacement()
+            self.assertFalse(move.coretax_send_queued, "posting ulang ini tidak masuk antrean kirim otomatis")
+            self._run_send_cron()
         self.assertEqual((move.state, old.replace_requested), ("posted", False))
         self.assertEqual([c for c in fake.calls if c["method"] == "POST"], [])
         self.assertIn("Penggantian e-Faktur dibatalkan", " ".join(move.message_ids.mapped("body")))

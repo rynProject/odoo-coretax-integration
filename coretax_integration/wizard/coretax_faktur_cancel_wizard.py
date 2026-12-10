@@ -34,8 +34,11 @@ class CoretaxFakturCancelWizard(models.TransientModel):
         try:
             result = connection._client(faktur).cancel_faktur(faktur.aksatax_id, alasan, key)
         except AksaTaxError as exc:
+            # notifikasi, bukan galat: galat membatalkan transaksi beserta keterangan yang disimpan di e-Faktur
             faktur.write({"last_error": exc.full_message()})
-            raise UserError(exc.full_message()) from exc
+            return {"type": "ir.actions.client", "tag": "display_notification",
+                    "params": {"title": _("Pembatalan e-Faktur gagal"), "message": exc.full_message(), "type": "danger",
+                               "sticky": True, "next": {"type": "ir.actions.act_window_close"}}}
         faktur.write({"state": REMOTE_STATES.get(result.get("status"), "cancel_requested"), "last_error": False,
                       "cancel_attempt": faktur.cancel_attempt + 1, "replace_requested": False})
         message = _("Pembatalan e-Faktur diajukan ke DJP. Alasan: %s", alasan)

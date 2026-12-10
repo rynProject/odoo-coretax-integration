@@ -2,6 +2,7 @@
 PajakMu lama menjawab 409; penyetuju menolak / pengajuan ditarik (DRAFT), atau disetujui tanpa terkirim
 (VALIDATED); event faktur.approval_rejected / faktur.approval_withdrawn."""
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import UserError
@@ -11,6 +12,7 @@ from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
 
 KIRIM = ("POST", f"/faktur/{FAKTUR_ID}/kirim")
 GET = ("GET", f"/faktur/{FAKTUR_ID}")
+PUT = ("PUT", f"/faktur/{FAKTUR_ID}")
 NO_EVENTS = {("GET", "/events"): (200, {"data": [], "next_after": 0, "has_more": False})}
 PERSETUJUAN = {"langkah": 1, "jumlah": 2, "peran": "ADMIN_PAJAK"}
 PENDING = (202, {"id": FAKTUR_ID, "status": "PENDING_APPROVAL", "attempt": None, "persetujuan": PERSETUJUAN})
@@ -113,8 +115,10 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
         self.assertTrue(faktur.attention)
         faktur = self._pending(state="draft", send_attempt=0)
         _fake, patcher = self._patch({KIRIM: CONFLICT, GET: (200, faktur_body("DRAFT"))})
-        with patcher, self.assertRaises(UserError):
-            faktur.action_send_to_djp()
+        with patcher:
+            action = faktur.action_send_to_djp()
+        self.assertEqual(action["params"]["type"], "danger")
+        self.assertIn("Faktur menunggu persetujuan", faktur.last_error)
 
     def test_non_conflict_error_does_not_read_status(self):
         _move, faktur, fake = self._send(kirim=(422, {"error": {"code": "VALIDATION", "message": "x"}}),
@@ -268,3 +272,97 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
         self.assertEqual((new.replaces_id, new.state), (old, "pending_approval"))
         with self.assertRaisesRegex(UserError, "sedang menunggu persetujuan di PajakMu"):
             move.button_draft()
+
+    # ── draft PajakMu diperbarui dengan isi faktur terkini (A4) ───────
+    def _draft(self):
+        """Faktur disimpan sebagai draft di PajakMu, lalu dikembalikan ke draft dan harganya diubah."""
+        move = self._invoice()
+        _fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body())})
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="draft", connection=self.connection)
+        self.assertEqual((faktur.state, faktur.aksatax_id), ("draft", FAKTUR_ID))
+        move.button_draft()  # draft PajakMu tidak mengunci faktur Odoo
+        move.invoice_line_ids.price_unit = 60000
+        return move, faktur
+
+    @staticmethod
+    def _routes_called(fake):
+        return [(c["method"], c["path"]) for c in fake.calls]
+
+    def test_repost_updates_pajakmu_draft(self):
+        move, faktur = self._draft()
+        fake, patcher = self._patch({})
+        with patcher:
+            move.action_post()
+        self.assertEqual(fake.calls, [], "PajakMu tidak dihubungi di dalam transaksi posting")
+        self.assertTrue(move.coretax_send_queued, "kirim manual: draft PajakMu yang sudah ada tetap diperbarui")
+        with patcher, patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=float("inf")):
+            self.env["account.move"]._cron_coretax_send_queued()
+        self.assertEqual(self._routes_called(fake), [PUT])
+        self.assertEqual(fake.calls[0]["json"]["items"][0]["hargaSatuan"], 60000.0)
+        self.assertEqual(move.coretax_faktur_id, faktur, "draft yang sama diperbarui, bukan e-Faktur baru")
+        self.assertEqual((faktur.version, faktur.state, faktur.send_mode), (1, "draft", "draft"))
+        self.assertEqual(faktur.total_dpp, 108000)
+        self.assertFalse(move.coretax_send_queued)
+        self.assertIn("e-Faktur diperbarui di PajakMu", self._bodies(move))
+
+    def test_send_wizard_updates_pajakmu_draft(self):
+        move, faktur = self._draft()
+        move.with_context(coretax_no_auto=True).action_post()
+        self.assertTrue(move.coretax_can_send, "draft PajakMu bisa dikirim lagi dari faktur")
+        self.assertFalse([m for _level, m in move._coretax_check(self.connection) if "Sudah punya" in m])
+        wizard = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+        wizard.mode = "send"
+        fake, patcher = self._patch({KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED", "attempt": 1})})
+        with patcher:
+            wizard.action_send()
+        self.assertEqual(wizard.line_ids.result, "sent", wizard.line_ids.result_message)
+        self.assertEqual(self._routes_called(fake), [PUT, KIRIM])
+        self.assertEqual(fake.calls[0]["json"]["items"][0]["hargaSatuan"], 60000.0)
+        self.assertEqual((move.coretax_faktur_id, faktur.state, faktur.send_attempt), (faktur, "submitted", 1))
+
+    def test_send_to_djp_updates_draft_and_checks_totals(self):
+        """Kirim ke DJP memperbarui draft dengan isi faktur terkini lalu membandingkan totalnya dengan Odoo: total
+        yang berbeda tidak dikirim (keterangannya tersimpan dan ditampilkan), yang sama dikirim."""
+        move, faktur = self._draft()
+        move.with_context(coretax_no_auto=True).action_post()
+        fake, patcher = self._patch({PUT: (200, faktur_body(totalDpp=108000, totalDppNilaiLain=108000, totalPpn=12960)),
+                                     KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            action = faktur.action_send_to_djp()
+        self.assertEqual(self._routes_called(fake), [PUT], "total berbeda: tidak dikirim ke DJP")
+        self.assertEqual(fake.calls[0]["json"]["items"][0]["hargaSatuan"], 60000.0)
+        self.assertEqual((action["tag"], action["params"]["type"]), ("display_notification", "danger"))
+        self.assertIn("Rp 12.960", action["params"]["message"])
+        self.assertEqual((faktur.state, faktur.error_code), ("draft", "TOTAL_MISMATCH"))
+        self.assertIn("Rp 12.960", faktur.last_error)
+        fake, patcher = self._patch({KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            self.assertIs(faktur.action_send_to_djp(), True)
+        self.assertEqual(self._routes_called(fake), [PUT, KIRIM])
+        self.assertEqual((faktur.state, faktur.send_attempt, faktur.last_error, faktur.error_code),
+                         ("submitted", 1, False, False))
+
+    def test_send_to_djp_failure_is_kept(self):
+        """Galat PajakMu saat Kirim ke DJP tersimpan di e-Faktur (notifikasi, bukan galat yang membatalkan catatannya)."""
+        faktur = self._pending(state="draft", send_mode="draft", send_attempt=0, approval_step=False)
+        _fake, patcher = self._patch({KIRIM: (422, {"error": {"code": "VALIDATION", "message": "NPWP pembeli salah"}})})
+        with patcher:
+            action = faktur.action_send_to_djp()
+        self.assertEqual((action["tag"], action["params"]["type"]), ("display_notification", "danger"))
+        self.assertIn("NPWP pembeli salah", action["params"]["message"])
+        self.assertEqual(faktur.state, "draft")
+        self.assertIn("NPWP pembeli salah", faktur.last_error)
+        self.assertTrue(faktur.attention)
+
+    def test_draft_already_submitted_in_pajakmu_is_not_sent_again(self):
+        move, faktur = self._draft()
+        move.with_context(coretax_no_auto=True).action_post()
+        fake, patcher = self._patch({
+            PUT: (409, {"error": {"code": "NOT_EDITABLE", "message": "Faktur berstatus SUBMITTED tidak dapat diubah"}}),
+            GET: (200, faktur_body("SUBMITTED")), KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            action = faktur.action_send_to_djp()
+        self.assertEqual(self._routes_called(fake), [PUT, GET])
+        self.assertEqual(faktur.state, "submitted", "status PajakMu yang sebenarnya diikuti")
+        self.assertIn("tidak dapat diubah", action["params"]["message"])

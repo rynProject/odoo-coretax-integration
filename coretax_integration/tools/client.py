@@ -234,6 +234,11 @@ class AksaTaxClient:
         return self.request("POST", "/faktur", payload=payload, idempotency_key=idempotency_key,
                             operation="Buat e-Faktur (draft)")
 
+    def update_faktur(self, faktur_id, payload):
+        """Ganti penuh isi faktur yang masih Draf/Siap kirim/Ditolak di PajakMu (body sama dengan POST /faktur; status
+        kembali DRAFT, total dihitung ulang). PUT idempoten, tanpa Idempotency-Key; status lain → 409 NOT_EDITABLE."""
+        return self.request("PUT", f"/faktur/{faktur_id}", payload=payload, operation="Perbarui e-Faktur (draft)")
+
     def get_faktur(self, faktur_id):
         return self.request("GET", f"/faktur/{faktur_id}", operation="Ambil e-Faktur")
 
