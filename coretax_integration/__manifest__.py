@@ -45,6 +45,15 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 19.0.1.16.0: perbaikan tinjauan kode. e-Faktur dikirim dengan koneksi
+perusahaan faktur, satuan jasa diperiksa, DPP nilai lain 11/12 dikirim dan total
+PajakMu dibandingkan dengan Odoo sebelum ke DJP, draft PajakMu diperbarui sebelum
+dikirim, kirim otomatis lewat antrean, dokumen 404 tetap terkunci, sinkron tahan
+event bermasalah dan tidak menerapkan event dua kali, data pribadi disamarkan di
+riwayat, salinan database yang dinetralkan tidak mengirim ke DJP. Bukti potong,
+nota retur, impor Dokumen Lain, faktur masukan, dan lawan transaksi ikut dibenahi.
+Butuh PajakMu yang menerima PUT /faktur/{id}.
+
 Versi 19.0.1.15.0: event PajakMu faktur.pdf_ready. PDF Faktur Pajak yang belum
 tersimpan (menunggu jeda atau gagal karena percobaan habis) langsung dicoba lagi
 begitu PajakMu mengabarkan PDF dari Coretax sudah terbit.
@@ -82,7 +91,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "19.0.1.15.0",
+    "version": "19.0.1.16.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",

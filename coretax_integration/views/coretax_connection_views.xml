@@ -9,8 +9,8 @@
                     <button name="action_test_connection" type="object" string="Uji koneksi" class="btn-primary" icon="fa-plug"/>
                     <button name="action_sync_now" type="object" string="Ambil status terbaru" icon="fa-refresh"
                             invisible="not has_api_key"/>
-                    <button name="action_match_all_partners" type="object" string="Cocokkan semua pelanggan" icon="fa-link"
-                            invisible="state != 'ok'" help="Cari semua pelanggan ber-NPWP yang belum cocok di PajakMu."/>
+                    <button name="action_match_all_partners" type="object" string="Cocokkan semua lawan transaksi" icon="fa-link"
+                            invisible="state != 'ok'" help="Cari semua pelanggan dan vendor (NPWP atau NIK) yang belum cocok di PajakMu."/>
                     <button name="action_open_aksatax" type="object" string="Buka PajakMu" icon="fa-external-link"/>
                     <field name="state" widget="statusbar"/>
                 </header>
