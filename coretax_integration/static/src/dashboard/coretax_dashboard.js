@@ -39,7 +39,7 @@ export class CoretaxDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        // busy: "" / "sync" (ambil status) / "match" (cocokkan pelanggan); selama ada, tombol yang memanggil server nonaktif.
+        // busy: "" / "sync" (ambil status) / "match" (cocokkan lawan transaksi); selama ada, tombol yang memanggil server nonaktif.
         this.state = useState({ data: null, error: "", loading: true, busy: "" });
         // Tidak ditunggu: halaman tampil dengan keadaan memuat, lalu terisi atau menampilkan galat.
         onWillStart(() => {
@@ -88,8 +88,8 @@ export class CoretaxDashboard extends Component {
             { done: Boolean(c && c.has_api_key), title: "Isi API key PajakMu",
               sub: "Salin dari PajakMu › Integrasi, tempel di Pengaturan › Koneksi PajakMu." },
             { done: this.connected, title: "Uji koneksi", sub: "Klik Uji koneksi sampai statusnya Terhubung." },
-            { done: this.d.counts.partners_unmatched === 0, title: "Cocokkan pelanggan",
-              sub: "Pelanggan ber-NPWP ditautkan ke Lawan Transaksi PajakMu." },
+            { done: this.d.counts.partners_unmatched === 0, title: "Cocokkan lawan transaksi",
+              sub: "Pelanggan dan vendor ber-NPWP/NIK ditautkan ke Lawan Transaksi PajakMu." },
             { done: this.d.recent.length > 0, title: "Kirim e-Faktur pertama",
               sub: "Pilih faktur ber-PPN di e-Faktur › Siap dikirim." },
         ];
@@ -137,7 +137,7 @@ export class CoretaxDashboard extends Component {
         }
         for (const f of this.d.features || []) {
             if (f.key === "partners") {
-                continue; // dicakup baris "Pelanggan belum dicocokkan" di bawah
+                continue; // dicakup baris "Lawan transaksi belum dicocokkan" di bawah
             }
             for (const stat of f.stats) {
                 if (!stat.count || !["danger", "warning"].includes(stat.tone)) {
@@ -150,9 +150,9 @@ export class CoretaxDashboard extends Component {
             }
         }
         if (c.partners_unmatched) {
-            data.push({ key: "partners_unmatched", count: c.partners_unmatched, title: "Pelanggan belum dicocokkan",
-                        detail: "Belum tertaut ke Lawan Transaksi PajakMu lewat NPWP",
-                        verb: this.connected ? "Cocokkan lewat NPWP" : "Lihat pelanggan",
+            data.push({ key: "partners_unmatched", count: c.partners_unmatched, title: "Lawan transaksi belum dicocokkan",
+                        detail: "Pelanggan dan vendor yang belum tertaut ke Lawan Transaksi PajakMu",
+                        verb: this.connected ? "Cocokkan" : "Lihat kontak",
                         busy: "match", busyVerb: "Mencocokkan…",
                         run: () => (this.connected ? this.matchAll() : this.openPartners()) });
         }
