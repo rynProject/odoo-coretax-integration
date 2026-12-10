@@ -306,6 +306,86 @@ class TestCoretaxFlow(CoretaxTestCommon):
         self.assertFalse(move.with_context(active_test=False).coretax_faktur_ids)
         commit.assert_called_once_with(remaining=0)
 
+    def test_auto_send_rate_limited_after_create_keeps_pajakmu_draft(self):
+        """Draft sudah dibuat di PajakMu, kirim ke DJP dibatasi: tautan draft disimpan (tanpa itu putaran berikutnya
+        membuat e-Faktur baru) dan faktur tetap antre; putaran berikutnya mengirim draft itu."""
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        kirim = ("POST", f"/faktur/{FAKTUR_ID}/kirim")
+        _fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body()), kirim: FakeResponse(
+            429, {"error": {"code": "RATE_LIMITED", "message": "Terlalu banyak permintaan"}}, headers={"Retry-After": "0"})})
+        with patcher:
+            commit = self._run_send_cron()
+        faktur = move.coretax_faktur_id
+        self.assertEqual((faktur.state, faktur.aksatax_id, faktur.error_code), ("draft", FAKTUR_ID, "RATE_LIMITED"))
+        self.assertIn("dibatasi", faktur.last_error)
+        self.assertIn("dicoba lagi", faktur.last_error)
+        self.assertTrue(move.coretax_send_queued, "tetap antre untuk putaran berikutnya")
+        self.assertFalse(move.activity_ids, "dicoba lagi otomatis: tidak perlu tindakan pengguna")
+        commit.assert_called_once_with(remaining=0)
+        fake, patcher = self._patch({kirim: (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            self._run_send_cron()
+        self.assertEqual([c["path"] for c in fake.calls], [f"/faktur/{FAKTUR_ID}/kirim"])
+        self.assertEqual((move.coretax_faktur_id, faktur.state, faktur.error_code), (faktur, "submitted", False))
+        self.assertFalse(faktur.last_error)
+        self.assertFalse(move.coretax_send_queued)
+
+    def test_queue_skips_invoice_no_longer_queued(self):
+        """Antrean dibaca sekali di awal cron: faktur yang sementara itu dikirim atau di-reset di transaksi lain (flag
+        antre sudah dihapus di database) tidak dikirim lagi."""
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move SET coretax_send_queued = FALSE WHERE id = %s", [move.id])
+        fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body()),
+                                     ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            self.assertTrue(move._coretax_send_from_queue())
+        self.assertEqual(fake.calls, [])
+        self.assertFalse(move.coretax_faktur_id)
+
+    def test_queue_clears_flag_in_database_before_sending(self):
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        seen = []
+
+        def create(params, body):
+            self.env.cr.execute("SELECT coretax_send_queued FROM account_move WHERE id = %s", [move.id])
+            seen.append(self.env.cr.fetchone()[0])
+            return 201, faktur_body()
+
+        _fake, patcher = self._patch({("POST", "/faktur"): create,
+                                      ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            self._run_send_cron()
+        self.assertEqual(seen, [False], "flag antre sudah tersimpan False sebelum PajakMu dihubungi")
+        self.assertEqual(move.coretax_state, "submitted")
+
+    def test_total_check_tolerates_price_rounding_per_quantity(self):
+        """PajakMu menghitung DPP dari harga satuan 2 desimal x jumlah: harga termasuk pajak 10.000 x 1.000 memberi
+        DPP Rp 8.928.570 di PajakMu dan Rp 8.928.571,43 di Odoo. Selisih pembulatan ini tidak menghentikan kiriman."""
+        luxury = self.env["account.chart.template"].with_company(self.company_data["company"]).ref("tax_ST3").copy(
+            {"name": "PPN mewah termasuk harga uji", "price_include_override": "tax_included"})
+        move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1000,
+                                                       "price_unit": 10000, "tax_ids": [(6, 0, luxury.ids)]})])
+        move.l10n_id_kode_transaksi = "01"
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        fake, patcher = self._patch({
+            ("POST", "/faktur"): (201, faktur_body()),
+            ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+        self.assertEqual(faktur.total_dpp_nilai_lain, 8928570)
+        self.assertEqual(faktur.state, "submitted", faktur.last_error)
+
     # ── hanya faktur ber-PPN (P2-a) ───────────────────────────────────
     def test_only_invoices_with_ppn_are_candidates(self):
         company = self.company_data["company"]
@@ -482,6 +562,8 @@ class TestCoretaxFlow(CoretaxTestCommon):
         self.assertEqual((len(log), log.res_model, log.res_id), (1, "coretax.faktur", bad.id))
 
     def test_cron_sync_failure_is_shown_on_connection(self):
+        # cron memproses semua koneksi ber-API key; koneksi lain di database uji tidak boleh ikut
+        self.env["coretax.connection"].sudo().search([("id", "!=", self.connection.id)]).write({"api_key": False})
         self.connection.write({"state": "ok", "last_error": False})
         self._faktur("2026-10-01", state="submitted", aksatax_id=FAKTUR_ID)
 

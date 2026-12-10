@@ -47,7 +47,8 @@ TAX_LINE_DEPENDS = (
 # kunci ini sudah membuat bukti potong di sana. Versi (kunci) tidak dinaikkan supaya tidak terbentuk bukti potong ganda.
 CONFLICT_MESSAGE = ("Bukti potong ini mungkin sudah ada di PajakMu: kiriman sebelumnya sudah diterima PajakMu dengan isi "
                     "yang berbeda. Periksa di PajakMu › Bukti Potong Unifikasi sebelum mengirim ulang, supaya tidak "
-                    "terbentuk bukti potong ganda.")
+                    "terbentuk bukti potong ganda. Bila belum ada di PajakMu, Administrator Coretax dapat memakai Lepas "
+                    "tautan PajakMu supaya bukti potong ini bisa dikirim ulang.")
 NOT_FOUND_DRAFT_MESSAGE = ("Draft bukti potong tidak ditemukan di PajakMu (mungkin dihapus di sana). Tautan PajakMu "
                            "dilepas; periksa isinya lalu kirim ulang dari Odoo.")
 # PajakMu hanya membaca bukti potong milik entitasnya: 404 untuk bukti potong yang sudah lewat draft bisa berarti
@@ -149,7 +150,9 @@ class CoretaxBupot(models.Model):
     last_error = fields.Text(string="Keterangan dari PajakMu/DJP", readonly=True, copy=False)
     error_code = fields.Char(string="Kode galat", readonly=True, copy=False,
                              help="NOT_FOUND: bukti potong yang sudah lewat draft tidak ditemukan di PajakMu; tidak dicek "
-                                  "ulang otomatis sampai ditemukan lagi (Perbarui status) atau tautannya dilepas.")
+                                  "ulang otomatis sampai ditemukan lagi (Perbarui status) atau tautannya dilepas. "
+                                  "IDEMPOTENCY_CONFLICT: kiriman bentrok dengan kiriman sebelumnya; Administrator "
+                                  "Coretax memeriksa PajakMu lalu melepasnya supaya bisa dikirim ulang.")
     version = fields.Integer(default=1, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
     last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
@@ -350,9 +353,10 @@ class CoretaxBupot(models.Model):
                 uuid = self.env["ir.config_parameter"].sudo().get_param("database.uuid", "odoo")
                 data = client.create_bupot_unifikasi(rec._payload(counterparty), f"odoo-{uuid}-bupot-{rec.id}-v{rec.version}")
             except AksaTaxError as exc:
-                vals = {"state": "error", "last_error": exc.full_message()}
+                vals = {"state": "error", "last_error": exc.full_message(), "error_code": False}
                 if exc.code == "IDEMPOTENCY_CONFLICT":
-                    vals["last_error"] = _(CONFLICT_MESSAGE)
+                    # kunci baru hanya lewat Lepas tautan PajakMu (Administrator Coretax, setelah memeriksa PajakMu)
+                    vals.update(last_error=_(CONFLICT_MESSAGE), error_code=exc.code)
                 elif exc.code not in TRANSIENT_CODES:
                     # galat sementara: kiriman belum tentu gagal di PajakMu, jadi kunci idempotensi dipakai ulang
                     vals["version"] = rec.version + 1
@@ -399,16 +403,27 @@ class CoretaxBupot(models.Model):
 
     def action_coretax_release_link(self):
         """Lepas tautan PajakMu (Administrator Coretax saja) bupot yang tidak ditemukan di PajakMu atau diganti pembetulan
-        yang tidak dikenal Odoo: bupot menjadi Gagal tanpa ID PajakMu sehingga tagihannya tidak terkunci lagi. PajakMu
-        dan DJP tidak dihubungi."""
+        yang tidak dikenal Odoo: bupot menjadi Gagal tanpa ID PajakMu sehingga tagihannya tidak terkunci lagi. Bupot yang
+        kirimannya bentrok (IDEMPOTENCY_CONFLICT) mendapat kunci kirim baru setelah administrator memeriksa PajakMu.
+        PajakMu dan DJP tidak dihubungi."""
         if not self.env.user.has_group(MANAGER_GROUP):
             raise AccessError(_("Hanya Administrator Coretax yang boleh melepas tautan PajakMu."))
         for rec in self:
-            if rec.error_code != "NOT_FOUND" and rec.state != "replaced":
+            if rec.error_code not in ("NOT_FOUND", "IDEMPOTENCY_CONFLICT") and rec.state != "replaced":
                 raise UserError(_("Tautan PajakMu bukti potong %s hanya bisa dilepas bila bukti potongnya tidak "
-                                  "ditemukan di PajakMu atau sudah diganti pembetulan.", rec.display_name))
+                                  "ditemukan di PajakMu, sudah diganti pembetulan, atau kirimannya bentrok dengan "
+                                  "kiriman sebelumnya.", rec.display_name))
         labels = dict(BUPOT_STATES)
         for rec in self:
+            if rec.error_code == "IDEMPOTENCY_CONFLICT":
+                # belum punya ID PajakMu: kunci idempotensi baru, supaya kirim ulang tidak bentrok lagi
+                rec.write({"version": rec.version + 1, "error_code": False,
+                           "last_error": _("Kunci kirim diperbarui. Kirim ulang membuat bukti potong baru di PajakMu: "
+                                           "pastikan bukti potong ini belum ada di PajakMu sebelum mengirim ulang.")})
+                rec.message_post(body=_("Kunci kirim bukti potong diperbarui oleh %s setelah kiriman bentrok dengan "
+                                        "kiriman sebelumnya. Kirim ulang membuat bukti potong baru di PajakMu; pastikan "
+                                        "bukti potong ini belum ada di PajakMu.", self.env.user.name))
+                continue
             old_id, old_state = rec.aksatax_id, labels[rec.state]
             rec.write({"state": "error", "aksatax_id": False, "version": rec.version + 1, "error_code": False,
                        "last_error": _("Tautan PajakMu dilepas. Pastikan bukti potong ini tidak ada di PajakMu dan DJP "

@@ -210,13 +210,19 @@ class CoretaxRetur(models.Model):
     def _credit_note_problems(self, move, lines):
         """Masalah bila total DPP/PPN/PPnBM retur (`lines`: barang/jasa nota retur atau wizard) melebihi nota kredit
         Odoo `move`. PPN nota kredit dibulatkan ke bawah per baris, sedangkan nilai DJP per barang/jasa bisa berbeda
-        pembulatannya: toleransi Rp1 per barang/jasa yang diretur."""
+        pembulatannya: toleransi Rp1 per barang/jasa yang diretur. DPP hanya dibatasi bila DPP nota kredit dikenali
+        (lebih dari 0) dan nota kreditnya Rupiah (nilai DJP valas memakai kurs KMK, bukan kurs pembukuan); PPN hanya bila
+        PPN nota kredit lebih dari 0 (mis. PPN masukan tidak dapat dikreditkan: 0 di Odoo, tidak 0 di DJP)."""
         lines = lines.filtered(lambda l: any(l[field] for field, _key, _asal in ITEM_VALUES))
         amounts = move._coretax_retur_amounts()
         currency = self.env.ref("base.IDR")
         problems = []
         for field, key, label in (("retur_dpp", "dpp", "DPP"), ("retur_ppn", "ppn", "PPN"),
                                   ("retur_ppnbm", "ppnbm", "PPnBM")):
+            if key == "dpp" and (amounts["dpp"] <= 0 or move.currency_id != currency):
+                continue
+            if key == "ppn" and amounts["ppn"] <= 0:
+                continue
             total = sum(lines.mapped(field))
             if total > amounts[key] + len(lines) + NOISE:
                 problems.append(_("Total %(label)s retur (%(total)s) melebihi %(label)s nota kredit %(move)s "
