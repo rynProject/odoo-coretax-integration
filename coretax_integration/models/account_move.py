@@ -8,7 +8,7 @@ import psycopg2.errors
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import SQL
+from odoo.tools import SQL, float_repr
 
 from ..tools.client import AksaTaxError
 from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES
@@ -212,13 +212,30 @@ class AccountMove(models.Model):
     # ── data yang dikirim ─────────────────────────────────────────────
     def _coretax_efaktur_lines(self):
         """(baris faktur, data baris XML Coretax Odoo) untuk setiap baris e-Faktur, dari penyusun data e-Faktur
-        bawaan Odoo (l10n_id_efaktur_coretax)."""
+        bawaan Odoo (l10n_id_efaktur_coretax), dengan DPP nilai lain baris non-mewah seperti Odoo 20."""
         self.ensure_one()
         vals = {}
         lines = self.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
         for line in lines:
             line._l10n_id_coretax_build_invoice_line_vals(vals)
-        return list(zip(lines, vals.get("lines", [])))
+        result = list(zip(lines, vals.get("lines", [])))
+        # Penyusun Odoo 19 memakai DPP nilai lain = DPP untuk kode 01, juga pada pajak grup non-mewah (PPN 11% =
+        # 12% x 11/12 DPP): PPN e-Faktur menjadi 12% x DPP, lebih besar dari PPN yang dibukukan. Seperti Odoo 20,
+        # baris berpajak grup non-mewah selalu memakai DPP nilai lain 11/12, apa pun kode transaksinya; grup dan
+        # kode lain tetap memakai nilai penyusun Odoo 19.
+        non_luxury = self.env["account.chart.template"].with_company(self.company_id).ref(
+            "l10n_id_tax_group_non_luxury_goods", raise_if_not_found=False)
+        if non_luxury:
+            idr = self.env.ref("base.IDR")
+            for line, val in result:
+                if non_luxury not in line.tax_ids.tax_group_id:
+                    continue
+                digits = line.currency_id.decimal_places
+                other_base = idr.round(float(val["TaxBase"]) * 11 / 12)
+                val["OtherTaxBase"] = float_repr(other_base, precision_digits=digits)
+                val["VAT"] = float_repr(idr.round(other_base * float(val["VATRate"]) / 100), precision_digits=digits)
+                val["STLG"] = float_repr(idr.round(float(val["STLGRate"]) * other_base / 100), precision_digits=digits)
+        return result
 
     def _coretax_line_vals(self):
         """Baris e-Faktur memakai penyusun data e-Faktur bawaan Odoo
