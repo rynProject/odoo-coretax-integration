@@ -183,8 +183,9 @@ class TestItemWizard(CoretaxTestCommon):
         move = self._move()
         wiz = self._wizard(move)
         wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
-        with self.assertRaisesRegex(UserError, "UM.0018"):
+        with self.assertRaises(UserError) as caught:  # assertRaises memutar balik savepoint; assertRaisesRegex tidak
             wiz.action_save()
+        self.assertIn("UM.0018", str(caught.exception))
         self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
 
     def test_wizard_blocked_when_efaktur_running(self):

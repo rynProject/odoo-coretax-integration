@@ -133,6 +133,15 @@ class CoretaxTestCommon(AccountTestInvoicingCommon):
         })
 
     @classmethod
+    def setup_other_currency(cls, code, rates):
+        """Odoo 16 belum punya setup_other_currency: aktifkan mata uang `code` dan isi kurs perusahaan uji."""
+        currency = cls.env.ref(f"base.{code}")
+        currency.active = True
+        cls.env["res.currency.rate"].create([{"name": name, "rate": rate, "currency_id": currency.id,
+                                              "company_id": cls.company_data["company"].id} for name, rate in rates])
+        return currency
+
+    @classmethod
     def _chart_ref(cls, xmlid, raise_if_not_found=True):
         return chart_ref(cls.env, cls.company_data["company"], xmlid, raise_if_not_found)
 

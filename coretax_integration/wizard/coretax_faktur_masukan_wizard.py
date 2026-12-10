@@ -100,8 +100,10 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
             raise UserError(_("Faktur masukan yang dipilih tidak bisa diputuskan: sudah batal atau ditandai tidak valid."))
         self._validate(rows)
         # Tiap perusahaan punya koneksi (NPWP) PajakMu sendiri: kirim dan baca ulang per perusahaan.
-        batches = [(self.env["coretax.connection"]._for_company(company), company_rows)
-                   for company, company_rows in rows.grouped("company_id").items()]
+        # Odoo 16 belum punya recordset.grouped()
+        batches = [(self.env["coretax.connection"]._for_company(company),
+                    rows.filtered(lambda rec, company=company: rec.company_id == company))
+                   for company in rows.company_id]
         updated, skipped, pembetulan, notes, sent = 0, [], [], [], []
         for connection, company_rows in batches:
             client = connection._client()

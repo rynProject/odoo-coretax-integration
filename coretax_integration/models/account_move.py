@@ -8,7 +8,7 @@ import psycopg2.errors
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import SQL
+from odoo.tools import float_repr
 
 from ..tools.client import AksaTaxError
 from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES
@@ -19,11 +19,13 @@ _logger = logging.getLogger(__name__)
 # Kode transaksi yang bisa dibuat lewat Public API PajakMu (01-10). 07/08 ikut
 # mengirim keterangan tambahan; 10 hanya diterima PajakMu versi terbaru.
 SUPPORTED_TRX_CODES = {"01", "02", "03", "04", "05", "06", "07", "08", "09", "10"}
-# Grup pajak PPN/PPnBM e-Faktur, sama dengan l10n_id_efaktur_coretax (_l10n_id_coretax_build_invoice_line_vals):
-# reguler (bawaan, non-mewah, dipungut pemungut PPN), mewah, PPnBM (STLG), 0% dan dibebaskan.
-PPN_TAX_GROUPS = ("default_tax_group", "l10n_id_tax_group_non_luxury_goods", "l10n_id_tax_group_vat_collector",
-                  "l10n_id_tax_group_luxury_goods", "l10n_id_tax_group_stlg", "l10n_id_tax_group_0",
-                  "l10n_id_tax_group_exempt")
+# Grup pajak PPN/PPnBM e-Faktur, sama dengan l10n_id_efaktur_coretax Odoo 17 (_l10n_id_coretax_build_invoice_line_vals):
+# reguler (bawaan, non-mewah), mewah (Odoo 16: PPN 12% barang mewah dan PPnBM satu grup), 0% dan dibebaskan. Odoo 16
+# belum punya grup pemungut PPN dan STLG; grup pajaknya global (bukan per perusahaan), grup bawaannya
+# account.tax_group_taxes.
+PPN_TAX_GROUPS = ("account.tax_group_taxes", "l10n_id.l10n_id_tax_group_non_luxury_goods",
+                  "l10n_id.l10n_id_tax_group_luxury_goods", "l10n_id.l10n_id_tax_group_0",
+                  "l10n_id.l10n_id_tax_group_exempt")
 # Tanggal faktur dinilai menurut waktu Indonesia, apa pun zona waktu pengguna atau cron.
 ID_TZ = "Asia/Jakarta"
 # Sisa waktu cron (detik) minimal untuk mulai mengirim e-Faktur antrean berikutnya: satu kiriman 2-4 permintaan PajakMu.
@@ -116,11 +118,11 @@ class AccountMove(models.Model):
 
     @api.model
     def _coretax_ppn_tax_groups(self, company=None):
-        """Grup pajak PPN/PPnBM perusahaan (PPN_TAX_GROUPS); pajak lain (mis. PPh) tidak membuat e-Faktur."""
-        template = self.env["account.chart.template"].with_company(company or self.env.company)
+        """Grup pajak PPN/PPnBM (PPN_TAX_GROUPS); pajak lain (mis. PPh) tidak membuat e-Faktur. Odoo 16: grup pajak
+        global, jadi sama untuk semua perusahaan (`company` diabaikan)."""
         groups = self.env["account.tax.group"]
         for xmlid in PPN_TAX_GROUPS:
-            groups |= template.ref(xmlid, raise_if_not_found=False) or groups
+            groups |= self.env.ref(xmlid, raise_if_not_found=False) or groups
         return groups
 
     def _coretax_ppn_lines(self):
@@ -212,13 +214,43 @@ class AccountMove(models.Model):
     # ── data yang dikirim ─────────────────────────────────────────────
     def _coretax_efaktur_lines(self):
         """(baris faktur, data baris XML Coretax Odoo) untuk setiap baris e-Faktur, dari penyusun data e-Faktur
-        bawaan Odoo (l10n_id_efaktur_coretax)."""
+        bawaan Odoo (l10n_id_efaktur_coretax), dengan DPP nilai lain baris non-mewah seperti Odoo 20 dan PPN 12% x DPP
+        nilai lain untuk semua grup PPN seperti Odoo 17."""
         self.ensure_one()
         vals = {}
         lines = self.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
         for line in lines:
             line._l10n_id_coretax_build_invoice_line_vals(vals)
-        return list(zip(lines, vals.get("lines", [])))
+        result = list(zip(lines, vals.get("lines", [])))
+        # Penyusun Odoo 16 memakai DPP nilai lain = DPP untuk semua kode selain 04 (04: 11/12 untuk semua grup) dan
+        # tarif PPN = tarif pajak selain grup mewah: pajak grup non-mewah (tarif 11 = 12% x 11/12) memberi PPN
+        # 11% x DPP tanpa DPP nilai lain, PPN 12% barang mewah masuk STLG (PPN 0), dan grup 0%/dibebaskan memberi
+        # PPN 0, padahal PajakMu menghitung PPN 12% x DPP nilai lain. Seperti Odoo 20, baris berpajak grup non-mewah
+        # selalu memakai DPP nilai lain 11/12, apa pun kode transaksinya; seperti Odoo 17, baris grup mewah memakai
+        # DPP nilai lain = DPP. PPN baris grup PPN ini adalah 12% x DPP nilai lain. Grup 0%/dibebaskan tetap memakai
+        # DPP nilai lain penyusun Odoo 16; grup lain tetap memakai nilai penyusun Odoo 16.
+        TaxGroup = self.env["account.tax.group"]
+        non_luxury, luxury, zero, exempt = (
+            self.env.ref("l10n_id.%s" % xmlid, raise_if_not_found=False) or TaxGroup
+            for xmlid in ("l10n_id_tax_group_non_luxury_goods", "l10n_id_tax_group_luxury_goods",
+                          "l10n_id_tax_group_0", "l10n_id_tax_group_exempt"))
+        idr = self.env.ref("base.IDR")
+        for line, val in result:
+            line_groups = line.tax_ids.tax_group_id
+            if line_groups & non_luxury:
+                other_base = idr.round(float(val["TaxBase"]) * 11 / 12)
+            elif line_groups & luxury:
+                other_base = float(val["TaxBase"])
+            elif line_groups & (zero | exempt):
+                other_base = float(val["OtherTaxBase"])
+            else:
+                continue
+            digits = line.currency_id.decimal_places
+            val["OtherTaxBase"] = float_repr(other_base, precision_digits=digits)
+            val["VATRate"] = 12
+            val["VAT"] = float_repr(idr.round(other_base * 12 / 100), precision_digits=digits)
+            val["STLG"] = float_repr(idr.round(float(val["STLGRate"]) * other_base / 100), precision_digits=digits)
+        return result
 
     def _coretax_line_vals(self):
         """Baris e-Faktur memakai penyusun data e-Faktur bawaan Odoo
@@ -591,8 +623,8 @@ class AccountMove(models.Model):
         self.ensure_one()
         try:
             with self.env.cr.savepoint():
-                self.env.cr.execute(SQL("SELECT id FROM account_move WHERE id = %s AND coretax_send_queued "
-                                        "FOR UPDATE NOWAIT", self.id))
+                self.env.cr.execute("SELECT id FROM account_move WHERE id = %s AND coretax_send_queued "
+                                    "FOR UPDATE NOWAIT", (self.id,))
                 locked = bool(self.env.cr.fetchone())
         except psycopg2.errors.LockNotAvailable:
             return False
@@ -723,7 +755,7 @@ class AccountMove(models.Model):
             return rules
         group = groups.get(tax.tax_group_id.id)
         if group in ("ppn_non_luxury", "ppn_luxury") and not tax.amount:
-            # tarif 0 di grup PPN (mis. tax_PT6 "12% NCR", PPN masukan tidak dapat dikreditkan): DPP tetap dihitung
+            # tarif 0 di grup PPN (mis. PPN masukan tidak dapat dikreditkan "12% NCR"): DPP tetap dihitung
             return [("ppn_zero", 0)]
         if group == "ppn_non_luxury" and abs(tax.amount - 11) > 1e-9:
             # hanya pajak 11% (DPP nilai lain 11/12) yang memakai aturan non-mewah PajakMu

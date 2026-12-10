@@ -498,7 +498,8 @@ class TestDokumenLainKirim(DokumenLainCommon):
         self.assertIsNotNone(button)
         self.assertEqual(button.get("string"), "Lepas tautan PajakMu")
         self.assertTrue(button.get("confirm"))
-        self.assertEqual(button.get("invisible"), "error_code != 'NOT_FOUND'")
+        import json  # Odoo 16: attrs -> modifiers (JSON)
+        self.assertEqual(json.loads(button.get("modifiers"))["invisible"], [["error_code", "!=", "NOT_FOUND"]])
         user = self._user("dl_release_view", "coretax_integration.group_coretax_user", "base.group_user")
         arch = self.env["coretax.dokumen.lain"].with_user(user).get_view(view_type="form")["arch"]
         self.assertIsNone(etree.fromstring(arch).find(".//button[@name='action_coretax_release_link']"))

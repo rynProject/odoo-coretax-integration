@@ -444,7 +444,8 @@ class TestRetur(CoretaxTestCommon):
     def test_credit_note_cap_non_creditable_input_vat(self):
         """PPN masukan tidak dapat dikreditkan (tax_PT6 "12% NCR", tarif 0 di grup non-mewah): DPP nota kredit tetap
         dikenali, dan PPN nota kredit 0 tidak membatasi PPN retur (PPN faktur masukan di DJP tidak 0)."""
-        retur = self._in_retur_for(self._chart_tax("tax_PT6"))
+        # Odoo 16 belum punya tax_PT6: salinan tax_PT1 (grup non-mewah) bertarif 0
+        retur = self._in_retur_for(self._chart_tax("tax_PT1").copy({"name": "12% NCR uji", "amount": 0.0}))
         self.assertEqual(retur.move_id._coretax_retur_amounts(), {"dpp": 100000, "ppn": 0, "ppnbm": 0, "tarif": 12})
         self.assertFalse(retur._check_before_send())
         retur.line_ids.retur_dpp = 100002

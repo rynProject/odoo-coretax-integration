@@ -336,11 +336,13 @@ pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokume
 Versi 16.0.1.16.0: perbaikan dari tinjauan kode modul.
 - **Kirim e-Faktur**: memakai koneksi PajakMu milik perusahaan faktur, bukan perusahaan yang sedang aktif. Satuan baris
   jasa diperiksa sebelum kirim: Unit (`UM.0018`) untuk jasa ditolak, pakai misalnya Jam, Hari, Kegiatan (`UM.0030`), atau
-  Lainnya (`UM.0033`). Baris PPN non-mewah dikirim dengan DPP nilai lain 11/12 seperti `l10n_id_efaktur_coretax`, dan
-  total PPN serta DPP nilai lain dari PajakMu dibandingkan dengan Odoo sebelum dikirim ke DJP. Bila berbeda lebih dari
-  selisih pembulatan (Rp1 + Rp0,005 x jumlah barang per baris), e-Faktur berhenti sebagai draft di PajakMu dengan
-  keterangan kedua angka. NITKU cabang pembeli ikut dikirim. Faktur yang hanya berisi PPh tidak lagi dianggap calon
-  e-Faktur. Cek "tanggal di masa depan" memakai WIB.
+  Lainnya (`UM.0033`). Baris PPN non-mewah dikirim dengan DPP nilai lain 11/12 apa pun kode transaksinya, termasuk
+  kode 01 (seperti `l10n_id_efaktur_coretax` Odoo 20; penyusun Odoo 16 memakai DPP penuh untuk semua kode selain 04),
+  dan baris PPN barang mewah dengan DPP nilai lain = DPP. Total PPN serta DPP nilai lain dari PajakMu dibandingkan
+  dengan Odoo (PPN 12% x DPP nilai lain) sebelum dikirim ke DJP. Bila berbeda lebih dari selisih pembulatan (Rp1 +
+  Rp0,005 x jumlah barang per baris), e-Faktur berhenti sebagai draft di PajakMu dengan keterangan kedua angka. NITKU
+  cabang pembeli ikut dikirim. Faktur yang hanya berisi PPh tidak lagi dianggap calon e-Faktur. Cek "tanggal di masa
+  depan" memakai WIB.
 - **Draft di PajakMu**: faktur yang e-Faktur-nya masih draft di PajakMu dan diposting ulang memperbarui draft itu
   (`PUT /faktur/{id}`) sebelum dikirim, hanya bila isinya berubah. e-Faktur **Siap dikirim** (sudah disetujui di
   PajakMu) yang isinya sama langsung dikirim tanpa persetujuan ulang. **Kirim ke DJP** menolak faktur Odoo yang belum

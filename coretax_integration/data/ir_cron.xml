@@ -37,6 +37,7 @@
         <field name="code">model._cron_coretax_send_queued()</field>
         <field name="interval_number">5</field>
         <field name="interval_type">minutes</field>
+        <field name="numbercall">-1</field>
         <field name="active" eval="True"/>
     </record>
 
@@ -49,6 +50,7 @@
         <field name="code">model._cron_send_queued()</field>
         <field name="interval_number">5</field>
         <field name="interval_type">minutes</field>
+        <field name="numbercall">-1</field>
         <field name="active" eval="True"/>
     </record>
 </odoo>

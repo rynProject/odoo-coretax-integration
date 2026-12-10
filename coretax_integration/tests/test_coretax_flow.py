@@ -141,7 +141,7 @@ class TestCoretaxFlow(CoretaxTestCommon):
     # ── koneksi milik perusahaan faktur (A1) ──────────────────────────
     def test_send_wizard_uses_connection_of_invoice_company(self):
         """Wizard memeriksa dan mengirim memakai koneksi PajakMu perusahaan faktur, bukan perusahaan aktif."""
-        data = self.setup_other_company(name="PT Cabang Uji")
+        data = self.setup_company_data("PT Cabang Uji")  # Odoo 16: belum ada setup_other_company
         company = data["company"]
         move = self.env["account.move"].with_company(company).create({
             "move_type": "out_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
@@ -187,7 +187,7 @@ class TestCoretaxFlow(CoretaxTestCommon):
         move.l10n_id_kode_transaksi = "01"
         [item] = move._coretax_payload(CP_ID)["items"]
         self.assertEqual((item["cekDppLain"], item["dppNilaiLain"]), (True, 82500.0))
-        luxury = self.env["account.chart.template"].with_company(move.company_id).ref("tax_ST3")
+        luxury = self._chart_ref("tax_ST3")
         move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1,
                                                        "price_unit": 100000, "tax_ids": [(6, 0, luxury.ids)]})])
         move.l10n_id_kode_transaksi = "01"
@@ -230,6 +230,73 @@ class TestCoretaxFlow(CoretaxTestCommon):
         for amount in ("Rp 10.800", "Rp 9.900", "Rp 90.000", "Rp 82.500"):
             self.assertIn(amount, faktur.last_error)
 
+    def test_kode_01_non_luxury_sends_dpp_nilai_lain_and_blocks_full_dpp_ppn(self):
+        """Kasus staging (Odoo 19): kode 01, pajak "12% (Non-Luxury Good)" (tarif 11, grup non-mewah), DPP 12.000.000,
+        PPN dibukukan 1.320.000. Penyusun Odoo 16 memakai DPP penuh untuk kode 01 (tanpa DPP nilai lain, PajakMu
+        menghitung PPN 1.440.000); e-Faktur mengirim DPP nilai lain 11.000.000 seperti Odoo 20, dan PPN PajakMu
+        1.440.000 tidak dikirim ke DJP."""
+        # tax_ST1 bawaan (tarif 11); di uji ini tax_sale_a = tax_ST1 yang tarifnya diubah ke 12, jadi disalin
+        tax = self._chart_ref("tax_ST1").copy({"name": "12% (Non-Luxury Good) staging", "amount": 11.0})
+        self.assertEqual(tax.tax_group_id, self._chart_ref("l10n_id_tax_group_non_luxury_goods"))
+
+        def invoice():
+            move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1,
+                                                           "price_unit": 12_000_000, "tax_ids": [(6, 0, tax.ids)]})])
+            move.l10n_id_kode_transaksi = "01"
+            return move
+
+        move = invoice()
+        self.assertEqual(move.amount_tax, 1_320_000)
+        [item] = move._coretax_payload(CP_ID)["items"]
+        self.assertEqual((item["cekDppLain"], item["dppNilaiLain"]), (True, 11_000_000.0))
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        fake, patcher = self._patch({
+            ("POST", "/faktur"): (201, faktur_body()),
+            ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+        self.assertEqual(faktur.state, "submitted", faktur.last_error)
+        self.assertEqual((faktur.total_dpp_nilai_lain, faktur.total_ppn), (11_000_000, 1_320_000))
+
+        move = invoice()
+        fake, patcher = self._patch({
+            ("POST", "/faktur"): (201, faktur_body(totalDpp=12_000_000, totalDppNilaiLain=12_000_000,
+                                                  totalPpn=1_440_000)),
+            ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+        self.assertFalse([call for call in fake.calls if call["path"].endswith("/kirim")], "tidak dikirim ke DJP")
+        self.assertEqual((faktur.state, faktur.error_code), ("draft", "TOTAL_MISMATCH"))
+        for amount in ("Rp 1.440.000", "Rp 1.320.000", "Rp 12.000.000", "Rp 11.000.000"):
+            self.assertIn(amount, faktur.last_error)
+
+    def test_total_check_uses_ppn_12_for_luxury_and_zero_rated_lines(self):
+        """Odoo 16: penyusun e-Faktur menaruh PPN 12% barang mewah di STLG (PPN 0), memberi PPN 0 untuk grup 0%, dan
+        DPP nilai lain 11/12 untuk barang mewah kode 04. Seperti Odoo 17, PPN Odoo untuk cek total adalah 12% x DPP
+        nilai lain dan barang mewah memakai DPP nilai lain = DPP, jadi faktur barang mewah dan kode 07 tidak diblok."""
+        luxury, zero = self._chart_ref("tax_ST3"), self._chart_ref("tax_ST0")
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        for index, (tax, code) in enumerate([(luxury, "01"), (luxury, "04"), (zero, "07")]):
+            with self.subTest(tax=tax.name, code=code):
+                move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1,
+                                                               "price_unit": 100_000, "tax_ids": [(6, 0, tax.ids)]})])
+                move.l10n_id_kode_transaksi = code
+                if code == "07":
+                    move.l10n_id_coretax_add_info_07 = "TD.00505"
+                [(_line, val)] = move._coretax_efaktur_lines()
+                self.assertEqual((float(val["OtherTaxBase"]), float(val["VAT"])), (100_000, 12_000))
+                faktur_id = f"11111111-1111-4111-8111-00000000000{index}"
+                _fake, patcher = self._patch({
+                    ("POST", "/faktur"): (201, faktur_body(id=faktur_id)),
+                    ("POST", f"/faktur/{faktur_id}/kirim"): (202, {"id": faktur_id, "status": "SUBMITTED"}),
+                })
+                with patcher:
+                    faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+                self.assertEqual(faktur.state, "submitted", faktur.last_error)
+                self.assertEqual(faktur.total_ppn, 12_000)
+
     def test_send_wizard_reports_total_mismatch(self):
         move = self._invoice()
         self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
@@ -255,12 +322,13 @@ class TestCoretaxFlow(CoretaxTestCommon):
             ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
         })
         cron = self.env.ref("coretax_integration.ir_cron_coretax_send")
-        with patcher, patch.object(type(cron), "_trigger") as trigger:
+        with patcher, patch.object(type(cron), "_trigger", autospec=True) as trigger:
             move = self._invoice()
         self.assertEqual(fake.calls, [], "posting tidak menghubungi PajakMu")
         self.assertTrue(move.coretax_send_queued)
         self.assertFalse(move.coretax_faktur_id)
-        trigger.assert_called_once()
+        # Odoo 16: account_edi juga memicu cron-nya sendiri saat faktur diposting
+        self.assertEqual([call.args[0] for call in trigger.call_args_list if call.args[0] == cron], [cron])
         with patcher:
             commit = self._run_send_cron()
         self.assertEqual(commit.call_count, 1, "disimpan per faktur")
@@ -371,8 +439,8 @@ class TestCoretaxFlow(CoretaxTestCommon):
     def test_total_check_tolerates_price_rounding_per_quantity(self):
         """PajakMu menghitung DPP dari harga satuan 2 desimal x jumlah: harga termasuk pajak 10.000 x 1.000 memberi
         DPP Rp 8.928.570 di PajakMu dan Rp 8.928.571,43 di Odoo. Selisih pembulatan ini tidak menghentikan kiriman."""
-        luxury = self.env["account.chart.template"].with_company(self.company_data["company"]).ref("tax_ST3").copy(
-            {"name": "PPN mewah termasuk harga uji", "price_include_override": "tax_included"})
+        # Odoo 16: harga termasuk pajak lewat price_include (belum ada price_include_override)
+        luxury = self._chart_ref("tax_ST3").copy({"name": "PPN mewah termasuk harga uji", "price_include": True})
         move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1000,
                                                        "price_unit": 10000, "tax_ids": [(6, 0, luxury.ids)]})])
         move.l10n_id_kode_transaksi = "01"
@@ -388,8 +456,8 @@ class TestCoretaxFlow(CoretaxTestCommon):
 
     # ── hanya faktur ber-PPN (P2-a) ───────────────────────────────────
     def test_only_invoices_with_ppn_are_candidates(self):
-        company = self.company_data["company"]
-        group = self.env["account.tax.group"].create({"name": "Pajak daerah uji", "company_id": company.id,
+        # Odoo 16: grup pajak tidak per perusahaan
+        group = self.env["account.tax.group"].create({"name": "Pajak daerah uji",
                                                       "country_id": self.env.ref("base.id").id})
         other_tax = self.tax_sale_a.copy({"name": "Pajak daerah uji 10%", "amount": 10.0, "tax_group_id": group.id})
         line = {"product_id": self.product_a.id, "quantity": 1, "price_unit": 1000}
@@ -426,8 +494,7 @@ class TestCoretaxFlow(CoretaxTestCommon):
     def test_payload_sends_buyer_tku_of_branch(self):
         move = self._invoice()
         self.assertNotIn("idtkuPembeli", move._coretax_payload(CP_ID), "TKU 000000 (pusat) = bawaan PajakMu")
-        self.partner_a.additional_identifiers = {"ID_TKU": "000001"}
-        self.assertEqual(self.partner_a._l10n_id_efaktur_tku_branch(), "000001")
+        self.partner_a.l10n_id_tku = "000001"  # Odoo 16: TKU cabang di field l10n_id_tku
         self.assertEqual(move._coretax_payload(CP_ID)["idtkuPembeli"], "1234567890123457000001")
         self.partner_a.write({"l10n_id_buyer_document_type": "NIK",
                               "l10n_id_buyer_document_number": "3171234567890123"})

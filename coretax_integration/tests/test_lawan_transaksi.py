@@ -223,7 +223,7 @@ class TestLawanTransaksi(CoretaxTestCommon):
         company = self.env.company
         return self.env["res.users"].create({
             "name": "Pengguna biasa", "login": "plain_" + "_".join(xmlids), "company_id": company.id,
-            "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+            "company_ids": [(6, 0, company.ids)], "groups_id": [(6, 0, groups.ids)]})
 
     def test_partner_buttons_refuse_users_without_coretax_group(self):
         """Tombol PajakMu pada kontak bisa dipanggil lewat RPC oleh pengguna internal mana pun."""
@@ -248,4 +248,6 @@ class TestLawanTransaksi(CoretaxTestCommon):
         self.partner_a.coretax_counterparty_id = CP_ID
         user = self._plain_user("coretax_integration.group_coretax_user", "base.group_partner_manager")
         self.partner_a.with_user(user).action_coretax_unlink()
+        # Odoo 16: cache field company_dependent env uji tidak ikut diperbarui saat pengguna lain menulisnya
+        self.partner_a.invalidate_recordset(["coretax_counterparty_id"])
         self.assertFalse(self.partner_a.coretax_counterparty_id)
