@@ -174,6 +174,20 @@ class TestEfakturFase1(CoretaxTestCommon):
         self.assertEqual(faktur.state, "cancelled")
         move.button_draft()
 
+    def test_send_to_djp_refused_while_invoice_not_posted(self):
+        """Draft PajakMu tidak mengunci faktur Odoo; selama fakturnya belum diposting lagi, isinya tidak dikirim."""
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        _fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body())})
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="draft", connection=self.connection)
+        move.button_draft()
+        fake, patcher = self._patch({})
+        with patcher, self.assertRaisesRegex(UserError, "belum diposting"):
+            faktur.action_send_to_djp()
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(faktur.state, "draft")
+
     def test_cancel_only_from_approved(self):
         move, faktur = self._approved_faktur()
         faktur.state = "processing"
@@ -191,7 +205,7 @@ class TestEfakturFase1(CoretaxTestCommon):
         self.assertEqual(fake.calls, [])
 
     def _cancel(self, faktur, alasan):
-        self.env["coretax.faktur.cancel.wizard"].create({"faktur_id": faktur.id, "alasan": alasan}).action_confirm()
+        return self.env["coretax.faktur.cancel.wizard"].create({"faktur_id": faktur.id, "alasan": alasan}).action_confirm()
 
     def _keys(self, fake):
         return [c["headers"]["Idempotency-Key"] for c in fake.calls if c["path"].endswith("/batal")]
@@ -218,11 +232,13 @@ class TestEfakturFase1(CoretaxTestCommon):
         move, faktur = self._approved_faktur()
         fake, patcher = self._patch(self._failing_cancel_routes())
         with patcher:
-            with self.assertRaises(UserError):
-                self._cancel(faktur, "Salah harga satuan")
-            self.assertEqual(faktur.cancel_attempt, 0)
-            with self.assertRaises(UserError):
-                self._cancel(faktur, "Salah jumlah barang")
+            action = self._cancel(faktur, "Salah harga satuan")
+            # gagal: keterangan tersimpan di e-Faktur dan ditampilkan sebagai notifikasi, bukan galat yang membatalkannya
+            self.assertEqual((action["tag"], action["params"]["type"]), ("display_notification", "danger"))
+            self.assertIn("sedang tidak tersedia", action["params"]["message"])
+            self.assertIn("sedang tidak tersedia", faktur.last_error)
+            self.assertEqual((faktur.state, faktur.cancel_attempt), ("approved", 0))
+            self._cancel(faktur, "Salah jumlah barang")
         keys = self._keys(fake)
         self.assertEqual(len(keys), 4)  # 2 percobaan x 1 ulang internal
         self.assertEqual(keys[0], keys[1])
@@ -235,8 +251,7 @@ class TestEfakturFase1(CoretaxTestCommon):
         fake, patcher = self._patch(self._failing_cancel_routes())
         with patcher:
             for _i in range(2):
-                with self.assertRaises(UserError):
-                    self._cancel(faktur, "Salah harga satuan")
+                self.assertEqual(self._cancel(faktur, "Salah harga satuan")["params"]["type"], "danger")
         keys = self._keys(fake)
         self.assertEqual(len(set(keys)), 1)
         self.assertEqual(faktur.cancel_attempt, 0)
