@@ -313,15 +313,12 @@ class TestSptTahunan(CoretaxTestCommon):
             spt.action_download_spt()
 
     # ── batas ─────────────────────────────────────────────────────────
-    def test_sending_to_djp_is_not_offered(self):
-        """Kirim ke DJP butuh penandatangan dan pembayaran: dilakukan di PajakMu."""
-        names = [name for name in dir(self.Spt) if name.startswith("action_")]
-        self.assertFalse([n for n in names if "send" in n or "kirim" in n or "submit" in n or "sign" in n])
+    def test_nik_and_passphrase_never_reach_odoo(self):
+        """Kirim ke DJP lewat PajakMu: penandatangan dipilih dari daftar, NIK dan passphrase tidak pernah disimpan di Odoo."""
+        for model in ("coretax.spt.tahunan", "coretax.spt.tahunan.signer", "coretax.spt.tahunan.send.wizard"):
+            self.assertFalse([f for f in self.env[model]._fields if "nik" in f or "passphrase" in f], model)
         arch = self.Spt.get_view(view_type="form")["arch"].lower()
-        for word in ('name="passphrase"', "action_send", "penandatangan"):
-            self.assertNotIn(word, arch.replace("penandatanganan", ""))
-        for name in ("passphrase", "penandatangan", "nik"):
-            self.assertFalse([f for f in self.Spt._fields if name in f])
+        self.assertNotIn('name="passphrase"', arch)
 
     def test_company_rule_isolates(self):
         other = self.env["res.company"].create({"name": "Perusahaan Lain"})

@@ -4,7 +4,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..models.coretax_spt import BULAN
-from ..models.coretax_spt_tahunan import JNS_SPT
+from ..models.coretax_spt_tahunan import JNS_SPT, SEND_TIMEOUT_MESSAGE
 from ..tools.client import AksaTaxError
 
 MAX_BYTES = 10 * 1024 * 1024  # sama dengan batas unggah di PajakMu
@@ -140,3 +140,123 @@ class CoretaxSptTahunanSyncWizard(models.TransientModel):
         return {"type": "ir.actions.client", "tag": "display_notification",
                 "params": {"title": _("SPT Tahunan Badan"), "type": "success", "next": action,
                            "message": _("%s SPT dibaca dari PajakMu.", count)}}
+
+
+class CoretaxSptTahunanSendWizard(models.TransientModel):
+    """Konfirmasi dan kirim SPT Tahunan ke DJP. Pengiriman tidak bisa ditarik kembali."""
+
+    _name = "coretax.spt.tahunan.send.wizard"
+    _description = "Kirim SPT Tahunan ke DJP"
+
+    spt_id = fields.Many2one("coretax.spt.tahunan", string="SPT", required=True, ondelete="cascade")
+    currency_id = fields.Many2one(related="spt_id.currency_id")
+    kurang_bayar = fields.Monetary(related="spt_id.kurang_bayar", currency_field="currency_id")
+    versi_spt = fields.Integer(related="spt_id.versi_spt", aggregator=False)
+    isian_tersedia = fields.Boolean(related="spt_id.isian_tersedia")
+    signer_id = fields.Many2one("coretax.spt.tahunan.signer", string="Penandatangan", required=True,
+                                domain="[('spt_id', '=', spt_id)]",
+                                help="Penandatangan terdaftar di PajakMu (Pengguna & peran › Akses Coretax). NIK-nya tidak "
+                                     "pernah dikirim lewat Odoo.")
+    pay_method = fields.Selection(
+        [("deposit", "Bayar dari deposit di mitra PJAP"), ("billing", "Pakai ID billing DJP (bayar sendiri setelah SPT diterima)")],
+        string="Cara bayar kurang bayar", default="deposit")
+    confirm_as_is = fields.Boolean(string="Konsep DJP apa adanya sudah benar")
+    expired_note = fields.Text(string="Catatan masa berlaku", readonly=True)
+    renew_expired = fields.Boolean(string="Lanjutkan walau Kode Otorisasi habis")
+    agree = fields.Boolean(string="Saya mengerti pengiriman ke DJP tidak bisa ditarik kembali")
+    token = fields.Char(default=lambda self: uuid.uuid4().hex)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        spt = self.env["coretax.spt.tahunan"].browse(values.get("spt_id") or self.env.context.get("default_spt_id"))
+        if spt.exists() and not values.get("signer_id"):
+            signer = spt.signer_ids.filtered("bawaan")[:1] or spt.signer_ids[:1]
+            values["signer_id"] = signer.id
+        return values
+
+    def _payload(self):
+        self.ensure_one()
+        spt = self.spt_id
+        payload = {"penandatanganId": self.signer_id.aksatax_id, "setuju": True}
+        if spt.isian_tersedia:
+            if spt.versi_spt:
+                payload["versiSpt"] = spt.versi_spt
+        else:
+            payload["kirimKonsepApaAdanya"] = True
+            if (spt.kurang_bayar or 0) > 0:
+                payload["bayarDenganDeposit"] = self.pay_method != "billing"
+        if self.renew_expired:
+            payload["lanjutkanMasaBerlaku"] = True
+        return payload
+
+    def action_send(self):
+        self.ensure_one()
+        spt = self.spt_id
+        spt._check_manager()
+        if not self.agree:
+            raise UserError(_("Centang pernyataan bahwa pengiriman ke DJP tidak bisa ditarik kembali."))
+        if self.signer_id.spt_id != spt:
+            raise UserError(_("Pilih penandatangan dari daftar SPT ini."))
+        if not spt.can_send:
+            raise UserError(spt._send_blocked_reason())
+        if not spt.isian_tersedia and not self.confirm_as_is:
+            raise UserError(_("Isian form SPT belum bisa dikirim lewat PajakMu, jadi yang dikirim ke DJP adalah konsep DJP "
+                              "apa adanya. Centang konfirmasi bahwa konsep itu sudah benar."))
+        try:
+            result = spt._client().send_spt_tahunan(spt.aksatax_id, self._payload(), f"odoo-spt-tahunan-kirim-{self.token}")
+        except AksaTaxError as exc:
+            if exc.code == "PENANDATANGAN_MASA_BERLAKU" and not self.renew_expired:
+                # Kode Otorisasi penandatangan habis: pengguna harus menyatakan lanjut (dicatat di PajakMu), lalu kirim lagi.
+                self.write({"expired_note": exc.user_message})
+                return {"type": "ir.actions.act_window", "name": _("Kirim SPT Tahunan ke DJP"), "res_model": self._name,
+                        "res_id": self.id, "view_mode": "form", "views": [(False, "form")], "target": "new"}
+            if exc.code == "TIMEOUT":
+                raise UserError(SEND_TIMEOUT_MESSAGE) from exc
+            raise UserError(spt._friendly(exc)) from exc
+        spt._apply_spt(result.get("spt") or {})
+        if spt.stage == "TERKIRIM":
+            message = _("%s dikirim ke DJP. Hasilnya biasanya keluar dalam beberapa menit: pakai Cek hasil DJP.", spt.name)
+        else:
+            message = _("%(spt)s: %(tahap)s.", spt=spt.name, tahap=dict(spt._fields["stage"].selection).get(spt.stage, spt.stage))
+        return spt._notify(message, kind="success" if spt.stage != "TOLAK" else "danger", sticky=spt.stage == "TOLAK")
+
+
+class CoretaxSptTahunanBillingWizard(models.TransientModel):
+    """Buat ID billing PPh Pasal 29 untuk kurang bayar SPT Tahunan (KAP 411126, KJS 200; masa dan tahun dari SPT)."""
+
+    _name = "coretax.spt.tahunan.billing.wizard"
+    _description = "Buat ID billing SPT Tahunan"
+
+    spt_id = fields.Many2one("coretax.spt.tahunan", string="SPT", required=True, ondelete="cascade")
+    currency_id = fields.Many2one(related="spt_id.currency_id")
+    kurang_bayar = fields.Monetary(related="spt_id.kurang_bayar", currency_field="currency_id")
+    jumlah = fields.Monetary(string="Jumlah setor", required=True, currency_field="currency_id")
+    token = fields.Char(default=lambda self: uuid.uuid4().hex)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        spt = self.env["coretax.spt.tahunan"].browse(values.get("spt_id") or self.env.context.get("default_spt_id"))
+        if spt.exists() and (spt.kurang_bayar or 0) > 0:
+            values.setdefault("jumlah", spt.kurang_bayar)
+        return values
+
+    def action_create(self):
+        self.ensure_one()
+        spt = self.spt_id
+        spt._check_manager()
+        if spt.stage != "BAYAR":
+            raise UserError(_("ID billing dibuat setelah SPT diterima DJP dan menunggu pembayaran."))
+        amount = int(round(self.jumlah or 0))
+        if amount < 1000:
+            raise UserError(_("Jumlah setor minimal Rp 1.000."))
+        result = spt._call("create_spt_tahunan_billing", spt.aksatax_id, amount, f"odoo-spt-tahunan-billing-{self.token}")
+        spt._apply_spt(result.get("spt") or {})
+        latest = spt.billing_ids[:1]
+        if latest and latest.kode_billing:
+            message = _("ID billing %(kode)s dibuat untuk %(spt)s. Bayar dengan kode itu, lalu cek hasil DJP.",
+                        kode=latest.kode_label, spt=spt.name)
+        else:
+            message = _("ID billing untuk %s diminta ke DJP. Segarkan SPT ini untuk melihat kodenya.", spt.name)
+        return spt._notify(message)

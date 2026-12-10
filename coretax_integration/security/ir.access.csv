@@ -46,7 +46,13 @@ access_coretax_spt_tahunan_user,coretax.spt.tahunan user,coretax.spt.tahunan,gro
 access_coretax_spt_tahunan_create_wizard_user,coretax.spt.tahunan.create.wizard user,coretax.spt.tahunan.create.wizard,group_coretax_user,crud,
 access_coretax_spt_tahunan_import_wizard_user,coretax.spt.tahunan.import.wizard user,coretax.spt.tahunan.import.wizard,group_coretax_user,crud,
 access_coretax_spt_tahunan_sync_wizard_user,coretax.spt.tahunan.sync.wizard user,coretax.spt.tahunan.sync.wizard,group_coretax_user,crud,
+access_coretax_spt_tahunan_signer_user,coretax.spt.tahunan.signer user,coretax.spt.tahunan.signer,group_coretax_user,r,
+access_coretax_spt_tahunan_billing_user,coretax.spt.tahunan.billing user,coretax.spt.tahunan.billing,group_coretax_user,r,
+access_coretax_spt_tahunan_send_wizard_manager,coretax.spt.tahunan.send.wizard manager,coretax.spt.tahunan.send.wizard,group_coretax_manager,crud,
+access_coretax_spt_tahunan_billing_wizard_manager,coretax.spt.tahunan.billing.wizard manager,coretax.spt.tahunan.billing.wizard,group_coretax_manager,crud,
 rule_coretax_spt_tahunan_company,SPT Tahunan Badan Coretax: perusahaan sendiri,coretax.spt.tahunan,,crud,"[('company_id', 'in', company_ids)]"
+rule_coretax_spt_tahunan_signer_company,Penandatangan SPT Tahunan Coretax: perusahaan sendiri,coretax.spt.tahunan.signer,,crud,"[('company_id', 'in', company_ids)]"
+rule_coretax_spt_tahunan_billing_company,ID billing SPT Tahunan Coretax: perusahaan sendiri,coretax.spt.tahunan.billing,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_spt_company,SPT Masa Coretax: perusahaan sendiri,coretax.spt,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_faktur_masukan_company,Faktur Masukan Coretax: perusahaan sendiri,coretax.faktur.masukan,,crud,"[('company_id', 'in', company_ids)]"
 rule_coretax_log_company,Riwayat PajakMu: perusahaan sendiri,coretax.log,,crud,"[('company_id', 'in', company_ids + [False])]"
