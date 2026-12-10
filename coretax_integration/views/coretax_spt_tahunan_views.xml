@@ -118,6 +118,7 @@
                                     <field name="kode_label"/>
                                     <field name="jumlah"/>
                                     <field name="status_label"/>
+                                    <field name="kedaluwarsa_pada" optional="show"/>
                                     <field name="currency_id" column_invisible="1"/>
                                 </list>
                             </field>
