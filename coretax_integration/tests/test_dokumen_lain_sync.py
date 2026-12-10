@@ -111,12 +111,23 @@ class TestDokumenLainSync(DokumenLainCommon):
         self.assertEqual(set(self._paths(fake)), {SEGARKAN})  # klien mengulang 429 sekali; GET tidak pernah dipanggil
         self.assertEqual((doc.state, count), ("submitted", 0))
 
-    def test_not_found_returns_to_draft(self):
+    def test_not_found_keeps_state_and_later_rounds_skip_it(self):
         doc = self._submitted(last_sync_seconds_ago=90)
-        _fake, _count = self._round({SEGARKAN: (404, {"error": {"code": "NOT_FOUND", "message": "Dokumen lain tidak ditemukan"}})})
-        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+        not_found = (404, {"error": {"code": "NOT_FOUND", "message": "Dokumen lain tidak ditemukan"}})
+        _fake, _count = self._round({SEGARKAN: not_found, GET: not_found})
+        self.assertEqual((doc.state, doc.aksatax_id, doc.error_code), ("submitted", DL_ID, "NOT_FOUND"))
         self.assertIn("tidak ditemukan di PajakMu", doc.last_error)
-        self.assertNotEqual(doc.state, "error")
+        # putaran berikutnya tidak lagi menanyakan dokumen ini sampai diperbaiki (Perbarui status atau Lepas tautan)
+        doc.last_sync = fields.Datetime.now() - timedelta(hours=1)
+        fake, count = self._round({SEGARKAN: not_found, GET: not_found})
+        self.assertEqual((fake.calls, count, doc.state), ([], 0, "submitted"))
+
+    def test_event_not_found_keeps_sent_document(self):
+        doc = self._submitted()
+        _fake, patcher = self._patch({GET: (404, {"error": {"code": "NOT_FOUND", "message": "Dokumen lain tidak ditemukan"}})})
+        with patcher:
+            self.connection._process_event(_event("approved"))
+        self.assertEqual((doc.state, doc.aksatax_id, doc.error_code), ("submitted", DL_ID, "NOT_FOUND"))
 
     def test_interval_follows_age(self):
         doc = self._submitted(age_minutes=5)
