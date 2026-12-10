@@ -20,7 +20,7 @@ class CoretaxItemWizard(models.TransientModel):
             res["line_ids"] = [(0, 0, {
                 "move_line_id": line.id, "item_type": line.coretax_item_type,
                 "product_code_id": line.coretax_product_code_id.id,
-            }) for line in move.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)]
+            }) for line in move._coretax_ppn_lines()]
         return res
 
     def action_save(self):
@@ -42,7 +42,7 @@ class CoretaxItemWizard(models.TransientModel):
         for wiz_line in changed:
             line = wiz_line.move_line_id.sudo()
             line.coretax_item_type, line.coretax_product_code_id = wiz_line.item_type, wiz_line.product_code_id
-            mismatch = line._coretax_item_mismatch()
+            mismatch = line._coretax_item_mismatch() or line._coretax_unit_mismatch()
             if mismatch:
                 raise UserError(mismatch)
         if changed:

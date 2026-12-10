@@ -14,6 +14,19 @@ _logger = logging.getLogger(__name__)
 # Kode transaksi yang bisa dibuat lewat Public API PajakMu (01-10). 07/08 ikut
 # mengirim keterangan tambahan; 10 hanya diterima PajakMu versi terbaru.
 SUPPORTED_TRX_CODES = {"01", "02", "03", "04", "05", "06", "07", "08", "09", "10"}
+# Grup pajak PPN/PPnBM e-Faktur, sama dengan l10n_id_efaktur_coretax (_l10n_id_coretax_build_invoice_line_vals):
+# reguler (bawaan, non-mewah, dipungut pemungut PPN), mewah, PPnBM (STLG), 0% dan dibebaskan.
+PPN_TAX_GROUPS = ("default_tax_group", "l10n_id_tax_group_non_luxury_goods", "l10n_id_tax_group_vat_collector",
+                  "l10n_id_tax_group_luxury_goods", "l10n_id_tax_group_stlg", "l10n_id_tax_group_0",
+                  "l10n_id_tax_group_exempt")
+# Tanggal faktur dinilai menurut waktu Indonesia, apa pun zona waktu pengguna atau cron.
+ID_TZ = "Asia/Jakarta"
+
+
+def _rupiah(amount):
+    """Nilai rupiah gaya Indonesia: Rp 1.320.000 (sen hanya bila ada, mis. Rp 91.666,67)."""
+    text = f"{amount:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return "Rp " + (text[:-3] if text.endswith(",00") else text)
 
 
 class AccountMove(models.Model):
@@ -76,14 +89,30 @@ class AccountMove(models.Model):
     def _coretax_is_candidate(self):
         self.ensure_one()
         return (self.move_type == "out_invoice" and self.state == "posted" and self.country_code == "ID"
-                and bool(self.invoice_line_ids.tax_ids))
+                and bool(self._coretax_ppn_lines()))
+
+    @api.model
+    def _coretax_ppn_tax_groups(self, company=None):
+        """Grup pajak PPN/PPnBM perusahaan (PPN_TAX_GROUPS); pajak lain (mis. PPh) tidak membuat e-Faktur."""
+        template = self.env["account.chart.template"].with_company(company or self.env.company)
+        groups = self.env["account.tax.group"]
+        for xmlid in PPN_TAX_GROUPS:
+            groups |= template.ref(xmlid, raise_if_not_found=False) or groups
+        return groups
+
+    def _coretax_ppn_lines(self):
+        """Baris produk faktur yang dikenai PPN/PPnBM: hanya baris ini yang masuk e-Faktur."""
+        self.ensure_one()
+        groups = self._coretax_ppn_tax_groups(self.company_id)
+        return self.invoice_line_ids.filtered(
+            lambda l: l.display_type == "product" and l.tax_ids.tax_group_id & groups)
 
     @api.model
     def _coretax_ready_domain(self):
         """Faktur pelanggan terposting ber-PPN yang belum punya e-Faktur aktif."""
         return [
             ("company_id", "=", self.env.company.id), ("move_type", "=", "out_invoice"), ("state", "=", "posted"),
-            ("invoice_line_ids.tax_ids", "!=", False),
+            ("invoice_line_ids.tax_ids.tax_group_id", "in", self._coretax_ppn_tax_groups().ids),
             "|", "|", ("coretax_faktur_id", "=", False), ("coretax_state", "in", list(RECREATE_STATES)),
             "&", ("coretax_state", "=", "approved"), ("coretax_faktur_id.replace_requested", "=", True),
         ]
@@ -108,11 +137,12 @@ class AccountMove(models.Model):
                                       "Klik Perbarui status di e-Faktur lama dulu.")))
         if self.currency_id != self.env.ref("base.IDR"):
             issues.append(("error", _("Mata uang faktur %s - e-Faktur harus dalam Rupiah (IDR).", self.currency_id.name)))
-        if not self.invoice_line_ids.tax_ids:
+        lines = self._coretax_ppn_lines()
+        if not lines:
             issues.append(("error", _("Tidak ada baris faktur yang dikenai PPN.")))
         if not self.invoice_date:
             issues.append(("error", _("Tanggal faktur belum diisi.")))
-        elif self.invoice_date > fields.Date.context_today(self):
+        elif self.invoice_date > fields.Date.context_today(self.with_context(tz=ID_TZ)):
             issues.append(("error", _("Tanggal faktur di masa depan - DJP menolak faktur bertanggal ke depan.")))
         code = self.l10n_id_kode_transaksi
         if not code:
@@ -132,16 +162,15 @@ class AccountMove(models.Model):
             else:
                 issues.append(("warning", _("Pelanggan %s belum dicocokkan dengan data di PajakMu - Odoo akan mencarinya "
                                             "otomatis lewat NPWP saat mengirim.", partner.display_name)))
-        lines = self.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
         no_code = lines.filtered(lambda l: not (l.coretax_product_code_id or l.product_id.l10n_id_product_code))
         if no_code:
             issues.append(("warning", _("%s baris tanpa Kode Barang/Jasa Coretax (produk: %s) - akan memakai kode "
                                         "umum 000000.", len(no_code),
                                         ", ".join(no_code.mapped("product_id.display_name")[:3]) or _("tanpa produk"))))
         for line in lines:
-            mismatch = line._coretax_item_mismatch()
-            if mismatch:
-                issues.append(("error", mismatch))
+            for mismatch in (line._coretax_item_mismatch(), line._coretax_unit_mismatch()):
+                if mismatch:
+                    issues.append(("error", mismatch))
         if hasattr(self, "_validate_tax_groups"):
             for message in self._validate_tax_groups() or []:
                 issues.append(("error", message))
@@ -150,25 +179,35 @@ class AccountMove(models.Model):
         except (UserError, ValidationError) as exc:
             issues.append(("error", str(exc.args[0] if exc.args else exc)))
         if connection is not None and not connection:
-            issues.insert(0, ("error", _("Koneksi PajakMu untuk perusahaan ini belum diatur.")))
+            issues.insert(0, ("error", _("Koneksi PajakMu untuk %s belum diatur. Buka Coretax › Pengaturan › "
+                                         "Koneksi PajakMu di perusahaan itu.", self.company_id.name)))
+        elif connection is not None and not connection.has_api_key:
+            issues.insert(0, ("error", _("API key PajakMu untuk %s belum diisi. Buka Coretax › Pengaturan › "
+                                         "Koneksi PajakMu di perusahaan itu.", self.company_id.name)))
         return issues
 
     # ── data yang dikirim ─────────────────────────────────────────────
-    def _coretax_line_vals(self):
-        """Baris e-Faktur memakai penyusun data e-Faktur bawaan Odoo
-        (l10n_id_efaktur_coretax), supaya angkanya sama dengan XML Coretax."""
+    def _coretax_efaktur_lines(self):
+        """(baris faktur, data baris XML Coretax Odoo) untuk setiap baris e-Faktur, dari penyusun data e-Faktur
+        bawaan Odoo (l10n_id_efaktur_coretax)."""
         self.ensure_one()
         vals = {}
         lines = self.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
         for line in lines:
             line._l10n_id_coretax_build_invoice_line_vals(vals)
+        return list(zip(lines, vals.get("lines", [])))
+
+    def _coretax_line_vals(self):
+        """Baris e-Faktur memakai penyusun data e-Faktur bawaan Odoo
+        (l10n_id_efaktur_coretax), supaya angkanya sama dengan XML Coretax."""
+        self.ensure_one()
         result = []
         # Odoo 16: grup pajak l10n_id bersifat global (bukan per perusahaan) dan belum ada grup STLG
         luxury_groups = {self.env.ref("l10n_id.l10n_id_tax_group_luxury_goods", raise_if_not_found=False)}
         luxury_groups.discard(None)
-        for line, val in zip(lines, vals.get("lines", [])):
+        for line, val in self._coretax_efaktur_lines():
             unit = val.get("Unit") or line.product_uom_id.name or "UNIT"
-            result.append({
+            item = {
                 "kodeObjek": (line.coretax_product_code_id.code or val.get("Code") or "000000")[:20],
                 # Opt bawaan Odoo: "A" barang, "B" jasa. Tanpa `jenis`, PajakMu menganggap semua baris BARANG.
                 # Pilihan pengguna pada baris (jenis, kode) menggantikan nilai bawaan dari produk.
@@ -185,8 +224,39 @@ class AccountMove(models.Model):
                                         if tax.tax_group_id in luxury_groups and tax.amount > 0 and abs(tax.amount - 12) > 1e-9)),
                 "barangMewah": any(group in luxury_groups for group in line.tax_ids.tax_group_id),
                 "keterangan": (line.name or "")[:300] if line.name and line.name != val.get("Name") else "",
-            })
+            }
+            if re.fullmatch(r"UM\.\d{4}", unit):
+                # kode satuan eksplisit; tanpa ini PajakMu menebak kode dari teks `satuan`
+                item["kodeSatuan"] = unit
+            # DPP nilai lain Odoo (OtherTaxBase: 11/12 DPP untuk non-mewah) dikirim agar PPN PajakMu (12% x DPP nilai
+            # lain) sama dengan PPN Odoo. Kode 04 selalu memakai DPP nilai lain di PajakMu (bawaan 11/12), jadi nilai
+            # Odoo juga dikirim untuk baris yang DPP nilai lainnya sama dengan DPP.
+            other_base = float(val["OtherTaxBase"])
+            if other_base != float(val["TaxBase"]) or self.l10n_id_kode_transaksi == "04":
+                item.update(cekDppLain=True, dppNilaiLain=other_base)
+            result.append(item)
         return result
+
+    def _coretax_total_mismatch(self, faktur):
+        """Pesan bila total PPN atau DPP nilai lain e-Faktur di PajakMu berbeda dengan Odoo (VAT dan OtherTaxBase XML
+        Coretax Odoo), selain itu False. Selisih pembulatan sampai Rp1 per baris diabaikan."""
+        self.ensure_one()
+        efaktur_lines = self._coretax_efaktur_lines()
+        tolerance = max(1, len(efaktur_lines))
+        odoo_ppn = sum(float(val["VAT"]) for _line, val in efaktur_lines)
+        odoo_dpp_lain = sum(float(val["OtherTaxBase"]) for _line, val in efaktur_lines)
+        differences = []
+        if abs(faktur.total_ppn - odoo_ppn) > tolerance:
+            differences.append(_("PPN di PajakMu %(pajakmu)s, di Odoo %(odoo)s",
+                                 pajakmu=_rupiah(faktur.total_ppn), odoo=_rupiah(odoo_ppn)))
+        if abs(faktur.total_dpp_nilai_lain - odoo_dpp_lain) > tolerance:
+            differences.append(_("DPP nilai lain di PajakMu %(pajakmu)s, di Odoo %(odoo)s",
+                                 pajakmu=_rupiah(faktur.total_dpp_nilai_lain), odoo=_rupiah(odoo_dpp_lain)))
+        if not differences:
+            return False
+        return _("Nilai e-Faktur di PajakMu berbeda dengan faktur Odoo (%s), jadi belum dikirim ke DJP. Draft-nya "
+                 "tetap di PajakMu: periksa pajak dan DPP nilai lain baris faktur, lalu perbaiki draft di PajakMu "
+                 "sebelum dikirim.", "; ".join(differences))
 
     def _coretax_keterangan_tambahan(self):
         """ID keterangan tambahan (mis. 'TD.00530' -> '30') untuk kode 07/08, '' bila tidak ada."""
@@ -197,7 +267,24 @@ class AccountMove(models.Model):
         value = self["l10n_id_coretax_add_info_%s" % code]
         return str(int(value[-2:])) if value else ""
 
-    def _coretax_payload(self, counterparty_id):
+    def _coretax_buyer_idtku(self, connection=None):
+        """IDTKU pembeli cabang (NPWP 16 digit + TKU 6 digit), seperti BuyerIDTKU Odoo; kosong untuk kantor pusat
+        (TKU 000000: PajakMu memakai TKU utama lawan transaksi) dan pembeli tanpa NPWP."""
+        self.ensure_one()
+        if connection is None:
+            connection = self.env["coretax.connection"]._for_company(self.company_id, raise_if_missing=False)
+        partner = self.commercial_partner_id.with_company(self.company_id)
+        if partner._coretax_kind(connection) != "NPWP":
+            return ""
+        tku = re.sub(r"\D", "", partner._coretax_value("tku", connection))
+        if not tku or tku == "000000":
+            return ""
+        npwp = re.sub(r"\D", "", partner._coretax_value("npwp", connection))
+        npwp = "0" + npwp if len(npwp) == 15 else npwp
+        idtku = npwp + tku if len(tku) == 6 and len(npwp) == 16 else tku
+        return idtku if len(idtku) == 22 else ""
+
+    def _coretax_payload(self, counterparty_id, connection=None):
         self.ensure_one()
         payload = {
             "counterpartyId": counterparty_id,
@@ -215,6 +302,9 @@ class AccountMove(models.Model):
         keterangan = self._coretax_keterangan_tambahan()
         if keterangan:
             payload["idKeteranganTambahan"] = keterangan
+        idtku = self._coretax_buyer_idtku(connection)
+        if idtku:
+            payload["idtkuPembeli"] = idtku
         if self.ref:
             payload["nomorDokumenPendukung"] = self.ref[:100]
         return payload
@@ -250,6 +340,11 @@ class AccountMove(models.Model):
         berstatus 'Gagal - perlu tindakan' dengan pesan yang bisa dibaca."""
         self.ensure_one()
         connection = connection or self.env["coretax.connection"]._for_company(self.company_id)
+        if connection.company_id != self.company_id:
+            # satu koneksi = satu NPWP di PajakMu: faktur perusahaan lain tidak boleh terbit atas NPWP itu
+            raise UserError(_("Faktur %(faktur)s milik %(perusahaan)s, tetapi koneksi PajakMu yang dipakai milik "
+                              "%(koneksi)s. Kirim memakai koneksi PajakMu %(perusahaan)s.", faktur=self.name,
+                              perusahaan=self.company_id.name, koneksi=connection.company_id.name))
         errors = [msg for level, msg in self._coretax_check(connection) if level == "error"]
         if errors:
             raise UserError("\n".join(errors))
@@ -270,8 +365,12 @@ class AccountMove(models.Model):
                     "Pelanggan %s (NPWP %s) belum terdaftar di PajakMu. Klik 'Daftarkan ke PajakMu' di "
                     "Coretax › Data Master › Lawan Transaksi, lalu kirim ulang.",
                     partner.display_name, partner._coretax_identity() or "-"), code="COUNTERPARTY_MISSING")
-            data = client.create_faktur(self._coretax_payload(counterparty), faktur._idempotency_base())
+            data = client.create_faktur(self._coretax_payload(counterparty, connection), faktur._idempotency_base())
             faktur._apply_remote(data)
+            mismatch = self._coretax_total_mismatch(faktur)
+            if mismatch:
+                # draft PajakMu tetap tertaut (aksatax_id), tidak dikirim ke DJP; dicatat seperti kirim yang gagal
+                raise AksaTaxError(mismatch, code="TOTAL_MISMATCH")
             if mode == "send":
                 try:
                     result = client.send_faktur(faktur.aksatax_id, f"{faktur._idempotency_base()}-kirim-1")

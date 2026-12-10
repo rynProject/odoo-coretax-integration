@@ -71,6 +71,42 @@ class TestBarangJasa(CoretaxTestCommon):
         self.assertFalse(any("jenis baris dipilih" in msg for msg in errors), errors)
         self.assertFalse(line._coretax_item_mismatch())
 
+    def test_unit_must_fit_line_type(self):
+        """Satuan Coretax harus cocok dengan jenis baris, seperti satuanCocokJenis PajakMu: UM.0023-UM.0031
+        khusus jasa, UM.0033 (Lainnya) untuk barang dan jasa."""
+        unit = self.env.ref("uom.product_uom_unit")
+        self.assertEqual(unit.l10n_id_uom_code.code, "UM.0018")
+
+        def unit_errors(move):
+            return [msg for level, msg in move._coretax_check() if level == "error" and "satuan" in msg]
+
+        service_move, goods_move = self._service_invoice(), self._invoice()
+        [error] = unit_errors(service_move)
+        for text in ("Jasa Konsultasi", "UM.0018", "Jam (UM.0027)", "Hari (UM.0026)", "Kegiatan (UM.0030)",
+                     "Lainnya (UM.0033)", "E-Faktur UoM code"):
+            self.assertIn(text, error)
+        self.assertFalse(unit_errors(goods_move))
+        unit.l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")  # Jam
+        self.assertFalse(unit_errors(service_move))
+        self.assertEqual(service_move._coretax_line_vals()[0]["kodeSatuan"], "UM.0027")
+        [error] = unit_errors(goods_move)
+        self.assertIn("UM.0027", error)
+        unit.l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")  # Lainnya
+        self.assertFalse(unit_errors(service_move))
+        self.assertFalse(unit_errors(goods_move))
+        unit.l10n_id_uom_code = False  # bawaan Odoo: Unit (UM.0018)
+        self.assertTrue(unit_errors(service_move))
+        # jenis pilihan pada baris yang dipakai, bukan jenis produk
+        self._line(goods_move).coretax_item_type = "service"
+        self.assertTrue(unit_errors(goods_move))
+        # baris negatif (diskon global, sering produk jasa bersatuan Unit) dibagikan ke baris lain, tidak dikirim
+        taxes = [(6, 0, self.tax_sale_a.ids)]
+        discounted = self._invoice(invoice_line_ids=[
+            (0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 100000, "tax_ids": taxes}),
+            (0, 0, {"product_id": self.service.id, "quantity": 1, "price_unit": -10000, "tax_ids": taxes}),
+        ])
+        self.assertFalse(unit_errors(discounted))
+
     def test_no_code_warning_considers_line_code(self):
         self.product_a.l10n_id_product_code = False
         move = self._invoice()
@@ -90,6 +126,8 @@ class TestItemWizard(CoretaxTestCommon):
         super().setUpClass()
         cls.code_service = cls.env.ref("l10n_id_efaktur_coretax.product_code_010101_service")
         cls.code_goods = cls.env.ref("l10n_id_efaktur_coretax.product_code_010000_goods")
+        # Satuan Lainnya (UM.0033) cocok untuk barang dan jasa, jadi jenis baris bebas diganti.
+        cls.env.ref("uom.product_uom_unit").l10n_id_uom_code = cls.env.ref("l10n_id_efaktur_coretax.uom_code_0033")
 
     def _move(self):
         """Faktur terposting dengan satu baris berpajak dan satu baris tanpa pajak."""
@@ -137,6 +175,16 @@ class TestItemWizard(CoretaxTestCommon):
         with self.assertRaises(UserError) as caught:  # assertRaises memutar balik savepoint; assertRaisesRegex tidak di Odoo 19
             wiz.action_save()
         self.assertIn("kode", str(caught.exception))
+        self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
+
+    def test_wizard_rejects_unit_that_does_not_fit(self):
+        """Baris yang dijadikan jasa harus memakai satuan jasa: Unit (UM.0018) hanya untuk barang."""
+        self.env.ref("uom.product_uom_unit").l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        move = self._move()
+        wiz = self._wizard(move)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id})
+        with self.assertRaisesRegex(UserError, "UM.0018"):
+            wiz.action_save()
         self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
 
     def test_wizard_blocked_when_efaktur_running(self):
