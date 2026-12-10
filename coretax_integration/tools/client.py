@@ -70,6 +70,42 @@ STATUS_ERRORS = {
     429: "RATE_LIMITED",
 }
 
+# Data pribadi yang disamarkan di Riwayat Sinkronisasi: kunci yang memuat salah satu kata ini (huruf besar/kecil
+# diabaikan; camelCase/snake_case dipisah per kata, jadi alamatPembeli dan no_telepon ikut). NPWP tetap terlihat.
+PERSONAL_WORDS = {"nik", "alamat", "email", "telepon", "telp", "phone"}
+KEY_WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
+
+
+def _personal_words(key):
+    return {word.lower() for word in KEY_WORDS.findall(str(key))} & PERSONAL_WORDS
+
+
+def mask_personal(value):
+    """Salinan `value` (dict/list bertingkat) dengan data pribadi disamarkan untuk dicatat: NIK hanya 4 karakter
+    terakhir, data pribadi lain ``***``. Nilai kosong dan ya/tidak dibiarkan."""
+    if isinstance(value, dict):
+        masked = {}
+        for key, item in value.items():
+            words = _personal_words(key)
+            if not words or item in (None, "") or isinstance(item, bool):
+                masked[key] = mask_personal(item)
+            elif words == {"nik"} and isinstance(item, (str, int)):
+                masked[key] = "***" + str(item)[-4:] if len(str(item)) > 4 else "***"
+            else:
+                masked[key] = "***"
+        return masked
+    if isinstance(value, list):
+        return [mask_personal(item) for item in value]
+    return value
+
+
+def _mask_text(text):
+    """Teks jawaban PajakMu (rincian teknis galat): disamarkan bila berupa JSON."""
+    try:
+        return json.dumps(mask_personal(json.loads(text)), ensure_ascii=False)
+    except ValueError:
+        return text
+
 
 class AksaTaxError(Exception):
     """Galat dari PajakMu atau jaringan, dengan pesan yang bisa dibaca
@@ -219,9 +255,10 @@ class AksaTaxClient:
                 "request_id": (response.headers.get("X-Request-Id") if response is not None else "") or "",
                 "duration_ms": int((time.monotonic() - started) * 1000),
                 "message": error.full_message() if error else "",
-                "technical": (error.technical if error else "")[:4000],
-                "payload": json.dumps(payload, ensure_ascii=False)[:8000] if payload is not None else "",
-                "response": json.dumps(body, ensure_ascii=False, default=str)[:8000] if body is not None else "",
+                "technical": _mask_text(error.technical if error else "")[:4000],
+                "payload": json.dumps(mask_personal(payload), ensure_ascii=False)[:8000] if payload is not None else "",
+                "response": json.dumps(mask_personal(body), ensure_ascii=False, default=str)[:8000]
+                if body is not None else "",
             })
         except Exception:  # noqa: BLE001 - log sinkronisasi tidak boleh menggagalkan proses utama
             _logger.exception("Gagal mencatat riwayat PajakMu")

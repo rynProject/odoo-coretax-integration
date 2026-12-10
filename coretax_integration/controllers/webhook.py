@@ -4,6 +4,7 @@ import logging
 from odoo import SUPERUSER_ID, http
 from odoo.http import request
 
+from ..tools.client import mask_personal
 from ..tools.signature import verify_signature
 
 _logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ class CoretaxWebhookController(http.Controller):
             "path": request.httprequest.path, "status_code": 200, "success": True,
             "request_id": headers.get("X-PajakMu-Delivery") or headers.get("AksaTax-Delivery", ""),
             "message": "Diproses" if handled else "Diabaikan (dokumen bukan dari Odoo)",
-            "response": raw.decode(errors="replace")[:8000],
+            # data pribadi (NIK, alamat, email, telepon) disamarkan seperti log panggilan API
+            "response": json.dumps(mask_personal(event), ensure_ascii=False, default=str)[:8000],
         })
         return request.make_json_response({"ok": True, "handled": bool(handled)})

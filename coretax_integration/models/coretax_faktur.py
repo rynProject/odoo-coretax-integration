@@ -71,6 +71,12 @@ NUDGE_STATES = ("processing", "cancel_requested")
 REFRESH_STATES = ("pending_approval", "validated", "submitted", "processing", "cancel_requested")
 PDF_STATE_LABELS = [("pending", "PDF disiapkan"), ("ready", "PDF siap diunduh"), ("failed", "PDF gagal disiapkan")]
 ATTENTION_STATES = ("rejected", "error")
+# Event status yang bisa terlambat dibanding status yang sudah diketahui Odoo (mis. faktur.submitted lama sesudah
+# e-Faktur disetujui, atau faktur.approved lama saat pembatalan diajukan): status dibaca ulang dari PajakMu dulu.
+REREAD_EVENTS = ("faktur.submitted", "faktur.approved", "faktur.rejected", "faktur.cancelled")
+# Urutan maju status e-Faktur. PajakMu tidak bisa dibaca: status dari event tidak boleh memundurkannya.
+STATE_RANK = {"draft": 0, "error": 0, "pending_approval": 1, "validated": 2, "submitted": 3, "processing": 4,
+              "approved": 5, "rejected": 5, "cancel_requested": 6, "cancelled": 7, "replaced": 8}
 # Sudah sampai ke DJP: dari "menunggu persetujuan" ke sini berarti disetujui lalu dikirim PajakMu.
 SENT_STATES = ("submitted", "processing", "approved", "rejected")
 # Peran penyetuju di PajakMu (`persetujuan.peran`), label seperti di aplikasi PajakMu.
@@ -155,6 +161,8 @@ class CoretaxFaktur(models.Model):
     approval_step = fields.Char(string="Tahap persetujuan", readonly=True, copy=False,
                                 help="Langkah persetujuan internal PajakMu yang sedang ditunggu.")
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
+    last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
+                                    help="Event PajakMu dengan urutan ini atau lebih lama sudah diterapkan dan diabaikan.")
     lapor_state = fields.Selection(LAPOR_STATES, string="Lapor SPT Masa PPN", readonly=True, copy=False,
                                    help="Status lapor dari PajakMu: apakah faktur ini sudah termasuk SPT Masa PPN "
                                         "yang terlapor di Coretax.")
@@ -217,6 +225,10 @@ class CoretaxFaktur(models.Model):
             # Pembatalan (juga dari PajakMu web) menutup penggantian yang masih dibuka.
             vals = {**vals, "replace_requested": False}
         entering_pdf = self.filtered(lambda r: r.state not in PDF_STATES) if state in PDF_STATES else self.browse()
+        # Disetujui/ditolak DJP dicatat sekali, saat statusnya benar-benar berubah (dari event, pengecekan berkala, atau
+        # Perbarui status). Kembali "approved" dari pembatalan diajukan dicatat sebagai pembatalan yang ditolak.
+        newly_approved = entering_pdf if state == "approved" else self.browse()
+        newly_rejected = self.filtered(lambda r: r.state != "rejected") if state == "rejected" else self.browse()
         left_approval = self.browse()
         if state and state != "pending_approval":
             left_approval = self.filtered(lambda r: r.state == "pending_approval")
@@ -241,6 +253,11 @@ class CoretaxFaktur(models.Model):
                 reason = re.sub(r"^Pembatalan ditolak:\s*", "", rec.last_error or "").strip().rstrip(".")
                 rec.move_id.message_post(body=_("Pembatalan e-Faktur tidak berhasil: %s. e-Faktur tetap berlaku.",
                                                 reason or _("tanpa keterangan")))
+        for rec in newly_approved:
+            rec.move_id.message_post(body=_("e-Faktur disetujui DJP. Nomor Faktur Pajak: %s", rec.nomor_faktur or "-"))
+        for rec in newly_rejected:
+            rec.move_id.message_post(body=_("e-Faktur ditolak DJP: %s", rec.last_error or _("tanpa keterangan")))
+            rec._schedule_fix_activity(_("e-Faktur ditolak DJP"))
         return result
 
     def _notify_approval_result(self):
@@ -406,8 +423,8 @@ class CoretaxFaktur(models.Model):
         self.write(vals)
 
     def _apply_event(self, event, connection):
-        """Event faktur.* (webhook / polling). Data event ringkas, jadi untuk
-        dokumen yang disetujui detailnya diambil lengkap (nomor, kode DJP)."""
+        """Event faktur.* (webhook / polling). Data event ringkas, jadi untuk event status dokumennya dibaca
+        lengkap dari PajakMu (status terkini, nomor, kode DJP)."""
         self.ensure_one()
         data = event.get("data") or {}
         vals = {"last_sync": fields.Datetime.now()}
@@ -430,12 +447,22 @@ class CoretaxFaktur(models.Model):
             "faktur.submitted": "submitted", "faktur.approved": "approved",
             "faktur.rejected": "rejected", "faktur.cancelled": "cancelled", "faktur.amended": "replaced",
         }.get(event.get("type"))
+        if event.get("type") in REREAD_EVENTS:
+            # Isi event ringkas dan bisa terlambat: status terkini (dan rinciannya) dibaca dari PajakMu. Catatan
+            # disetujui/ditolak ditulis write() hanya bila statusnya berubah.
+            try:
+                self._apply_remote(self._remote_get(connection._client(self)))
+                return
+            except AksaTaxError:
+                if state and STATE_RANK.get(state, 0) < STATE_RANK.get(self.state, 0):
+                    return  # event lama; status terkini menyusul saat sinkronisasi berikutnya
         if event.get("type") == "faktur.amended":
             state = "replaced"
             if self.state == "replaced":
                 state = None  # penggantian dari Odoo sudah tercatat
         if self.state == "replaced" and state == "approved":
             state = None  # PajakMu tidak tahu e-Faktur ini sudah diganti; tetap Diganti
+        replaced = state == "replaced" and self.state != "replaced"
         if state:
             vals["state"] = state
         if data.get("nomor"):
@@ -443,17 +470,7 @@ class CoretaxFaktur(models.Model):
         if data.get("alasan"):
             vals["last_error"] = data["alasan"]
         self.write(vals)
-        if state in ("approved", "rejected", "cancelled"):
-            try:
-                self._apply_remote(self._remote_get(connection._client(self)))
-            except AksaTaxError:
-                pass  # status sudah tercatat dari event; rincian menyusul saat sinkronisasi berikutnya
-        if state == "rejected":
-            self.move_id.message_post(body=_("e-Faktur ditolak DJP: %s", self.last_error or _("tanpa keterangan")))
-            self._schedule_fix_activity(_("e-Faktur ditolak DJP"))
-        elif state == "approved":
-            self.move_id.message_post(body=_("e-Faktur disetujui DJP. Nomor Faktur Pajak: %s", self.nomor_faktur or "-"))
-        elif state == "replaced":
+        if replaced:
             self.move_id.message_post(body=_(
                 "e-Faktur %(nomor)s diganti oleh faktur pengganti %(pengganti)s yang dibuat di PajakMu.",
                 nomor=self.nomor_faktur or "-", pengganti=data.get("nomorPengganti") or "-"))
