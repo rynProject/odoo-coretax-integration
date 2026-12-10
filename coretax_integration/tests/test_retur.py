@@ -81,7 +81,8 @@ class TestRetur(CoretaxTestCommon):
         bill = self.env["account.move"].create({
             "move_type": "in_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
             "coretax_vendor_tax_number": "040.002-26.00000099",
-            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 100000})],
+            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 100000,
+                                         "tax_ids": [(6, 0, self.tax_purchase_a.ids)]})],
         })
         bill.action_post()
         return bill
@@ -138,7 +139,8 @@ class TestRetur(CoretaxTestCommon):
         self.assertEqual(retur.aksatax_id, RETUR_ID)
         self.assertEqual(retur.send_attempt, 1)
         base = retur._idempotency_base()
-        self.assertEqual([c["headers"]["Idempotency-Key"] for c in fake.calls], [base, f"{base}-kirim-1"])
+        self.assertEqual([c["headers"]["Idempotency-Key"] for c in fake.calls if c["method"] == "POST"],
+                         [base, f"{base}-kirim-1"])
 
     def test_create_failure_sets_error_and_bumps_version(self):
         retur = self._in_retur()
@@ -396,6 +398,52 @@ class TestRetur(CoretaxTestCommon):
         wizard.line_ids.sorted("index")[0].retur_ppn = 11001
         with self.assertRaisesRegex(UserError, "product_a: PPN retur melebihi sisa faktur asal"):
             wizard.action_confirm()
+
+    def test_wizard_rejects_more_than_credit_note(self):
+        credit = self._in_credit()
+        _fake, patcher = self._patch(lookup_routes())
+        with patcher:
+            wizard = self._wizard(credit)
+        # masih dalam sisa faktur asal, tetapi melebihi nota kredit Odoo
+        wizard.line_ids.sorted("index")[1].write({"retur_dpp": 50000, "retur_ppn": 5500})
+        with self.assertRaisesRegex(UserError, "Total DPP retur .* melebihi DPP nota kredit"):
+            wizard.action_confirm()
+
+    def test_send_rejects_more_than_credit_note(self):
+        retur = self._in_retur()
+        amounts = retur.move_id._coretax_retur_amounts()
+        self.assertEqual(amounts["dpp"], 100000)
+        # toleransi Rp1 per barang/jasa (PPN nota kredit dibulatkan ke bawah per baris)
+        retur.line_ids.write({"retur_dpp": amounts["dpp"] + 1, "retur_ppn": amounts["ppn"] + 1})
+        self.assertFalse(retur._check_before_send())
+        retur.line_ids.write({"retur_dpp": amounts["dpp"] + 2, "retur_ppn": amounts["ppn"] + 2, "retur_ppnbm": 2})
+        problems = "\n".join(retur._check_before_send())
+        for label in ("DPP", "PPN", "PPnBM"):
+            self.assertRegex(problems, f"Total {label} retur .* melebihi {label} nota kredit")
+        fake, patcher = self._patch({})
+        with patcher, self.assertRaisesRegex(UserError, "melebihi DPP nota kredit"):
+            retur.action_send()
+        self.assertFalse(fake.calls)
+
+    def test_send_rechecks_remainder_of_faktur_masukan(self):
+        retur = self._in_retur()
+        zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}
+        done = [dict(zero, returDpp=95000, returDppLain=87083.33, returPpn=10450), dict(zero)]
+        routes = lookup_routes({
+            ("POST", "/nota-retur"): (201, retur_body()),
+            ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
+        }, items=fm_items(done=done))
+        fake, patcher = self._patch(routes)
+        with patcher, self.assertRaisesRegex(UserError, "product_a: DPP retur melebihi sisa faktur asal"):
+            retur.action_send()
+        self.assertFalse([c for c in fake.calls if c["method"] == "POST"])
+        # kiriman sebelumnya habis waktu (mungkin sudah diterima PajakMu): diulang dengan kunci yang sama, tanpa cek sisa
+        retur.write({"state": "error", "error_code": "TIMEOUT"})
+        fake, patcher = self._patch(routes)
+        with patcher:
+            retur.action_send()
+        self.assertEqual(retur.state, "submitted")
+        self.assertFalse([c for c in fake.calls if c["path"].endswith("/items")])
 
     def test_credit_note_locked_while_retur_live(self):
         retur = self._out_retur(state="approved", aksatax_id=RETUR_ID)

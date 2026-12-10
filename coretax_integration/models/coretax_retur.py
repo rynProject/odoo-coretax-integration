@@ -3,7 +3,7 @@ import re
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..tools.client import AksaTaxError
+from ..tools.client import TRANSIENT_CODES, AksaTaxError
 
 RETUR_STATES = [
     ("new", "Baru"),
@@ -25,8 +25,6 @@ REMOTE_RETUR_STATES = {
 LIVE_STATES = ("draft", "pending_approval", "submitted", "approved", "cancel_requested")
 SENDABLE_STATES = ("new", "draft", "error")
 ATTENTION_STATES = ("rejected", "error")
-# Galat sementara: kiriman belum tentu diterima PajakMu, jadi percobaan ulang memakai kunci idempotensi yang sama.
-TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEMPOTENCY_IN_PROGRESS")
 NOT_FOUND_MESSAGE = "Nota retur tidak ditemukan di PajakMu. Kirim ulang dari Odoo."
 # Aturan PajakMu/Coretax: retur atas faktur keluaran dibuat pembeli di Coretax, bukan oleh penjual.
 KELUARAN_MESSAGE = ("Retur atas faktur keluaran dibuat oleh pembeli di Coretax, bukan dari Odoo. "
@@ -40,6 +38,8 @@ ITEM_VALUES = [
     ("retur_ppn", "returPpn", "ppn"),
     ("retur_ppnbm", "returPpnbm", "ppnbm"),
 ]
+# Derau pecahan saat membandingkan nilai retur dengan sisa/nota kredit (bukan toleransi rupiah).
+NOISE = 1e-6
 
 
 class CoretaxRetur(models.Model):
@@ -185,8 +185,9 @@ class CoretaxRetur(models.Model):
             payload["nomorDokumenRetur"] = self.nomor_dokumen_retur[:50]
         return payload
 
-    def _check_before_send(self):
-        """Daftar masalah (kalimat Indonesia) yang menghalangi pengiriman; kosong = siap."""
+    def _check_before_send(self, client=None):
+        """Daftar masalah (kalimat Indonesia) yang menghalangi pengiriman; kosong = siap. Dengan `client`, sisa faktur
+        masukan di PajakMu juga dicek ulang sebelum nota retur dibuat."""
         self.ensure_one()
         if self.sisi == "keluaran":
             return [_(KELUARAN_MESSAGE)]
@@ -199,6 +200,51 @@ class CoretaxRetur(models.Model):
         indexes = self.line_ids.mapped("index")
         if len(indexes) != len(set(indexes)):
             problems.append(_("Barang/jasa yang sama tercantum dua kali."))
+        problems += self._credit_note_problems(self.move_id, self.line_ids)
+        # kiriman yang habis waktu dsb. diulang dengan kunci yang sama: nota retur mungkin sudah mengurangi sisanya
+        if client and not problems and not self.aksatax_id and self.error_code not in TRANSIENT_CODES:
+            problems += self._remainder_problems(client)
+        return problems
+
+    @api.model
+    def _credit_note_problems(self, move, lines):
+        """Masalah bila total DPP/PPN/PPnBM retur (`lines`: barang/jasa nota retur atau wizard) melebihi nota kredit
+        Odoo `move`. PPN nota kredit dibulatkan ke bawah per baris, sedangkan nilai DJP per barang/jasa bisa berbeda
+        pembulatannya: toleransi Rp1 per barang/jasa yang diretur."""
+        lines = lines.filtered(lambda l: any(l[field] for field, _key, _asal in ITEM_VALUES))
+        amounts = move._coretax_retur_amounts()
+        currency = self.env.ref("base.IDR")
+        problems = []
+        for field, key, label in (("retur_dpp", "dpp", "DPP"), ("retur_ppn", "ppn", "PPN"),
+                                  ("retur_ppnbm", "ppnbm", "PPnBM")):
+            total = sum(lines.mapped(field))
+            if total > amounts[key] + len(lines) + NOISE:
+                problems.append(_("Total %(label)s retur (%(total)s) melebihi %(label)s nota kredit %(move)s "
+                                  "(%(credit)s). Sesuaikan nilai retur dengan nota kreditnya.", label=label,
+                                  total=currency.format(total), move=move.name, credit=currency.format(amounts[key])))
+        return problems
+
+    def _remainder_problems(self, client):
+        """Cek ulang sisa per barang/jasa faktur masukan di PajakMu sebelum nota retur dibuat di sana (nilainya bisa
+        diubah setelah wizard). Bila sisa tidak terbaca, cek dilewati: PajakMu memeriksa sisa sendiri saat membuat."""
+        self.ensure_one()
+        try:
+            detail = client.retur_faktur_masukan_items(self.faktur_masukan_id)
+        except AksaTaxError:
+            return []
+        remaining = {line["index"]: line for line in self.env["coretax.retur.wizard"]._lines_from_detail(detail)}
+        problems = []
+        for line in self.line_ids.filtered(lambda l: l._has_value()):
+            rest = remaining.get(line.index)
+            if rest is None:
+                problems.append(_("%(nama)s: barang/jasa no. %(index)s tidak ada di faktur masukan asal.",
+                                  nama=line.nama or "-", index=line.index))
+                continue
+            for field, _key, _asal in ITEM_VALUES:
+                sisa = rest[f"sisa_{field[6:]}"]
+                if line[field] > sisa + NOISE:
+                    problems.append(_("%(nama)s: %(label)s retur melebihi sisa faktur asal (%(sisa)s).",
+                                      nama=line.nama or "-", label=line._fields[field].string, sisa=sisa))
         return problems
 
     def _record_error(self, exc, **extra):
@@ -210,11 +256,11 @@ class CoretaxRetur(models.Model):
         for rec in self:
             if rec.state not in SENDABLE_STATES:
                 raise UserError(_("Nota retur %s tidak bisa dikirim pada status ini.", rec.name))
-            problems = rec._check_before_send()
-            if problems:
-                raise UserError("\n".join(problems))
             connection = self.env["coretax.connection"]._for_company(rec.company_id)
             client = connection._client(rec)
+            problems = rec._check_before_send(client)
+            if problems:
+                raise UserError("\n".join(problems))
             base = rec._idempotency_base()
             if not rec.aksatax_id:
                 try:

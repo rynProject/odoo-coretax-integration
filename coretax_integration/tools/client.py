@@ -34,6 +34,8 @@ RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
 # Pesan NotFoundException NestJS untuk rute yang tidak ada ("Cannot POST /api/v1/public/…").
 ROUTE_NOT_FOUND = re.compile(r"^Cannot (GET|POST|PUT|PATCH|DELETE) ")
+# Galat sementara: kiriman belum tentu diterima PajakMu, jadi percobaan ulang memakai kunci idempotensi yang sama.
+TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEMPOTENCY_IN_PROGRESS")
 
 # Pesan galat untuk pengguna non-teknis, menurut kode galat PajakMu.
 FRIENDLY_ERRORS = {
