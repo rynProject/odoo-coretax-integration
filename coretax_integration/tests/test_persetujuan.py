@@ -240,7 +240,8 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
         faktur.write({"state": "submitted"})
         _fake, patcher = self._patch({GET: (500, {"error": {"code": "INTERNAL", "message": "x"}})})
         with patcher:
-            self.connection._process_event(self._event("faktur.approval_withdrawn", status="DRAFT"))
+            self.connection._process_event({**self._event("faktur.approval_withdrawn", status="DRAFT"),
+                                            "id": "evt_2", "sequence": 2})
         self.assertEqual(faktur.state, "submitted")
 
     # ── kunci faktur Odoo selama menunggu persetujuan ─────────────────

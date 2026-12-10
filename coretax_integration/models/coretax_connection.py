@@ -1,5 +1,6 @@
 import logging
 import re
+import traceback
 from datetime import timedelta
 
 from odoo import _, api, fields, models
@@ -44,6 +45,15 @@ DEFAULT_PARTNER_MAPPING = {
     "email": "email",
 }
 PARTNER_FIELD_DOMAIN = "[('model', '=', 'res.partner'), ('ttype', 'in', ('char', 'text', 'selection', 'many2one'))]"
+
+
+def _event_sequence(event):
+    """Urutan event PajakMu (`sequence`, atau angka di id "evt_<n>"); None untuk event tanpa urutan (mis. event uji)."""
+    sequence = event.get("sequence")
+    if isinstance(sequence, int) and not isinstance(sequence, bool):
+        return sequence
+    match = re.fullmatch(r"evt_(\d+)", str(event.get("id") or ""))
+    return int(match.group(1)) if match else None
 
 
 class CoretaxConnection(models.Model):
@@ -224,16 +234,35 @@ class CoretaxConnection(models.Model):
         document_name = res.display_name if res else False
 
         def logger(entry):
-            vals = dict(entry, connection_id=connection_id, company_id=company_id,
-                        res_model=res_model, res_id=res_id, document_name=document_name)
-            if odoo_module.current_test:
-                # saat pengujian: cursor yang sama (data uji belum di-commit)
-                self.env["coretax.log"].sudo().create(vals)
-                return
-            with self.env.registry.cursor() as cr:
-                self.env(cr=cr, su=True)["coretax.log"].create(vals)
+            self._create_log(dict(entry, connection_id=connection_id, company_id=company_id,
+                                  res_model=res_model, res_id=res_id, document_name=document_name))
 
         return AksaTaxClient(self.sudo().base_url, self.sudo().api_key, logger=logger, npwp=self.sudo().npwp_entitas)
+
+    def _create_log(self, vals):
+        """Satu baris Riwayat Sinkronisasi di cursor terpisah, supaya tetap tersimpan walau transaksinya dibatalkan."""
+        if odoo_module.current_test:
+            # saat pengujian: cursor yang sama (data uji belum di-commit)
+            self.env["coretax.log"].sudo().create(vals)
+            return
+        with self.env.registry.cursor() as cr:
+            self.env(cr=cr, su=True)["coretax.log"].create(vals)
+
+    def _log_sync_failure(self, operation, message, exc, record=None):
+        """Event atau dokumen yang gagal diproses saat sinkron: dicatat di log server dan Riwayat Sinkronisasi, lalu
+        sinkron berlanjut. Dipanggil dari dalam blok except (traceback ikut dicatat)."""
+        self.ensure_one()
+        _logger.exception("Sinkronisasi PajakMu %s: %s", self.company_id.name, operation)
+        try:
+            self._create_log({
+                "connection_id": self.id, "company_id": self.company_id.id, "operation": operation, "success": False,
+                "message": _("%(message)s Galat: %(error)s", message=message, error=str(exc) or type(exc).__name__),
+                "technical": traceback.format_exc()[-4000:],
+                "res_model": record._name if record else False, "res_id": record.id if record else False,
+                "document_name": record.display_name if record else False,
+            })
+        except Exception:  # noqa: BLE001 - catatan riwayat tidak boleh menghentikan sinkron
+            _logger.exception("Gagal mencatat riwayat PajakMu")
 
     # ── tombol ────────────────────────────────────────────────────────
     def _notify(self, title, message, kind="success", sticky=False):
@@ -288,18 +317,32 @@ class CoretaxConnection(models.Model):
             if not connection.api_key:
                 continue
             try:
-                connection._sync()
+                connection._sync(commit=True)
                 self.env.cr.commit()
             except AksaTaxError as exc:
                 self.env.cr.rollback()
                 _logger.warning("Sinkronisasi PajakMu %s gagal: %s", connection.company_id.name, exc.full_message())
-            except Exception:
+                connection._record_sync_error(exc.full_message())
+            except Exception as exc:  # noqa: BLE001
                 self.env.cr.rollback()
                 _logger.exception("Sinkronisasi PajakMu %s gagal", connection.company_id.name)
+                connection._record_sync_error(_("Sinkronisasi gagal karena galat di Odoo: %s", str(exc) or type(exc).__name__))
 
-    def _sync(self):
+    def _record_sync_error(self, message):
+        """Sinkron berkala gagal dan transaksinya sudah dibatalkan: status Gagal dan pesannya disimpan di koneksi, supaya
+        tidak tampil "Terhubung" yang sudah usang. Sinkron berikutnya yang berhasil mengembalikannya ke Terhubung."""
+        try:
+            self.write({"state": "error", "last_error": message})
+            self.env.cr.commit()
+        except Exception:  # noqa: BLE001
+            self.env.cr.rollback()
+            _logger.exception("Status galat sinkronisasi PajakMu %s tidak tersimpan", self.company_id.name)
+
+    def _sync(self, commit=False):
         """Ambil kabar terbaru dari PajakMu (event), lalu cek ulang dokumen
-        yang masih diproses DJP. Aman dijalankan berulang."""
+        yang masih diproses DJP. Aman dijalankan berulang. Event yang gagal diproses dicatat dan dilewati (tidak diulang;
+        statusnya menyusul lewat pengecekan berkala). Posisi event disimpan per halaman; `commit` (cron) menyimpannya
+        langsung, supaya halaman yang sudah diproses tidak diulang bila halaman berikutnya gagal."""
         self.ensure_one()
         self = self.with_company(self.company_id)
         client = self._client()
@@ -308,13 +351,25 @@ class CoretaxConnection(models.Model):
         for _page in range(EVENT_PAGES_PER_RUN):
             result = client.events(after=cursor, types=EVENT_TYPES, limit=200)
             for event in result.get("data") or []:
-                self._process_event(event)
+                try:
+                    with self.env.cr.savepoint():
+                        self._process_event(event)
+                except Exception as exc:  # noqa: BLE001 - satu event bermasalah tidak menghentikan sinkron
+                    info = event if isinstance(event, dict) else {}
+                    self._log_sync_failure(
+                        _("Event gagal diproses: %s", info.get("type") or "-"),
+                        _("Event %s dilewati; status dokumennya diperbarui lewat pengecekan berkala.",
+                          info.get("id") or "-"), exc)
                 processed += 1
             cursor = result.get("next_after") or cursor
+            if cursor != self.event_cursor:
+                self.sudo().write({"event_cursor": cursor})
+                if commit:
+                    self.env.cr.commit()
             if not result.get("has_more"):
                 break
         refreshed = self._refresh_pending(client)
-        self.sudo().write({"event_cursor": cursor, "last_sync": fields.Datetime.now(), "state": "ok", "last_error": False})
+        self.sudo().write({"last_sync": fields.Datetime.now(), "state": "ok", "last_error": False})
         return {"events": processed, "refreshed": refreshed}
 
     @api.model
@@ -352,16 +407,19 @@ class CoretaxConnection(models.Model):
         nudge_supported = True
         for faktur in fakturs.filtered(lambda f: f._refresh_due())[:REFRESH_BATCH]:
             try:
-                if nudge_supported and nudges < NUDGE_BATCH and faktur.state in NUDGE_STATES:
-                    nudges += 1
-                    nudge_supported = faktur._nudge(client)
-                faktur._apply_remote(faktur._remote_get(client))
+                with self.env.cr.savepoint():
+                    if nudge_supported and nudges < NUDGE_BATCH and faktur.state in NUDGE_STATES:
+                        nudges += 1
+                        nudge_supported = faktur._nudge(client)
+                    faktur._apply_remote(faktur._remote_get(client))
                 count += 1
             except AksaTaxError as exc:
                 if exc.code == "RATE_LIMITED":
                     return count  # batas laju: hentikan seluruh putaran, dicoba lagi di putaran berikut
                 if exc.code == "NOT_FOUND":
                     faktur._mark_not_found(exc.user_message)
+            except Exception as exc:  # noqa: BLE001 - satu dokumen bermasalah tidak menghentikan sinkron
+                self._log_refresh_failure(faktur, exc)
         bupots = self.env["coretax.bupot"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
             ("state", "in", ["pending_approval", "validated", "submitted", "processing", "cancel_requested"]),
@@ -369,12 +427,15 @@ class CoretaxConnection(models.Model):
         ], limit=REFRESH_BATCH, order="last_sync asc")
         for bupot in bupots:
             try:
-                bupot._apply_status(client.document_status("bupot-unifikasi", bupot.aksatax_id))
+                with self.env.cr.savepoint():
+                    bupot._apply_status(client.document_status("bupot-unifikasi", bupot.aksatax_id))
                 count += 1
             except AksaTaxError as exc:
                 if exc.code == "RATE_LIMITED":
                     return count  # batas laju: hentikan seluruh putaran
                 continue
+            except Exception as exc:  # noqa: BLE001
+                self._log_refresh_failure(bupot, exc)
         returs = self.env["coretax.retur"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
             ("state", "in", ["draft", "pending_approval", "submitted", "cancel_requested"]),
@@ -382,7 +443,8 @@ class CoretaxConnection(models.Model):
         ], limit=REFRESH_BATCH, order="last_sync asc")
         for retur in returs:
             try:
-                retur._apply_remote(client.get_retur(retur.aksatax_id))
+                with self.env.cr.savepoint():
+                    retur._apply_remote(client.get_retur(retur.aksatax_id))
                 count += 1
             except AksaTaxError as exc:
                 if exc.code == "RATE_LIMITED":
@@ -390,6 +452,8 @@ class CoretaxConnection(models.Model):
                 if exc.code == "NOT_FOUND":
                     retur._mark_not_found()
                 continue
+            except Exception as exc:  # noqa: BLE001
+                self._log_refresh_failure(retur, exc)
         return count + self._refresh_pending_dokumen_lain(client)
 
     def _refresh_pending_dokumen_lain(self, client):
@@ -404,19 +468,33 @@ class CoretaxConnection(models.Model):
         nudges = 0
         for doc in pending.filtered(lambda d: d._refresh_due())[:REFRESH_BATCH]:
             try:
-                if nudges < NUDGE_BATCH:
-                    nudges += 1
-                    data = client.refresh_dokumen_lain(doc.aksatax_id)
-                else:
-                    data = doc._remote_get(client)
-                doc._apply_remote(data)
+                with self.env.cr.savepoint():
+                    if nudges < NUDGE_BATCH:
+                        nudges += 1
+                        data = client.refresh_dokumen_lain(doc.aksatax_id)
+                    else:
+                        data = doc._remote_get(client)
+                    doc._apply_remote(data)
                 count += 1
             except AksaTaxError as exc:
                 if exc.code == "RATE_LIMITED":
                     break  # batas laju: hentikan putaran, dicoba lagi di putaran berikut
                 if exc.code == "NOT_FOUND":
                     doc._mark_not_found()
+            except Exception as exc:  # noqa: BLE001 - satu dokumen bermasalah tidak menghentikan sinkron
+                self._log_refresh_failure(doc, exc)
         return count
+
+    def _log_refresh_failure(self, record, exc):
+        """Dokumen yang gagal diperbarui di pengecekan berkala (savepoint-nya sudah dibatalkan): dicatat, lalu lanjut.
+        Waktu cek ulangnya tetap dimajukan, supaya dokumen ini tidak selalu di depan antrean dan dicatat tiap menit."""
+        self._log_sync_failure(_("Perbarui status gagal: %s", record.display_name),
+                               _("Dokumen ini dilewati dan dicek ulang di putaran sinkron berikutnya."), exc, record)
+        try:
+            with self.env.cr.savepoint():
+                record.write({"last_sync": fields.Datetime.now()})
+        except Exception:  # noqa: BLE001
+            _logger.exception("Waktu cek ulang %s tidak tersimpan", record.display_name)
 
     def _process_event(self, event):
         """Satu event PajakMu (dari /public/events atau webhook)."""
@@ -453,5 +531,12 @@ class CoretaxConnection(models.Model):
         if not record:
             # dokumen dibuat langsung di PajakMu, bukan dari Odoo - abaikan
             return False
+        sequence = _event_sequence(event)
+        if sequence and record.last_event_seq >= sequence:
+            # sudah diterapkan (webhook dan polling membawa event yang sama) atau lebih lama dari event yang sudah
+            # diterapkan: diabaikan, dianggap selesai
+            return True
         record._apply_event(event, self)
+        if sequence:
+            record.write({"last_event_seq": sequence})
         return True
