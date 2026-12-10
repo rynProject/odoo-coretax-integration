@@ -1,9 +1,22 @@
-// Ringkasan Coretax. Warna dari variabel SCSS Odoo (bukan var(--bs-*), yang
-// tidak didefinisikan di backend Odoo 19), jadi ikut tema dan mode gelap.
+// Ringkasan Coretax. Warna dari variabel SCSS Odoo (bukan var(--bs-*), yang tidak didefinisikan di backend
+// Odoo 19), jadi ikut tema perusahaan dan mode gelap.
+//
+// Alasan rancangan (satu baris tiap keputusan):
+// - Warna: netral Odoo + satu aksen ($primary) hanya pada tombol tindakan pertama dan langkah persiapan berikutnya;
+//   merah/hijau/kuning hanya untuk status nyata (ditolak, disetujui, sandbox), tidak pada angka nol.
+// - Tipografi: huruf bawaan Odoo supaya halaman terasa bagian dari Odoo; hierarki lewat ukuran dan tebal,
+//   angka selalu tabular supaya sejajar seperti kolom buku.
+// - Motif: garis tipis antarbaris dan garis ganda di bawah PPN (kebiasaan buku besar untuk angka total), serta rel
+//   alur e-Faktur yang menyambung empat tahap.
+// - Tata letak: daftar "Yang perlu dikerjakan" paling atas dan paling lebar karena itu keputusan harian pengguna;
+//   kolom samping memuat rel alur e-Faktur dan buku masa pajak; baris bawah memuat e-Faktur terakhir dan register
+//   modul lain (dial ENERGY 1 / RHYTHM 2 / MOTION 1: tenang, padat, hanya transisi hover).
+// - Tanpa bayangan dan tanpa ikon: panel rata dengan garis 1px; ikon Font Awesome tidak ada lagi di Odoo 20.
 $ctx-surface: $o-view-background-color;
 $ctx-page: $o-gray-100;
 $ctx-line: $border-color;
 $ctx-muted: $o-gray-600;
+$ctx-ink: $o-main-text-color;
 $ctx-tones: (
     "primary": $primary,
     "success": $o-success,
@@ -12,6 +25,12 @@ $ctx-tones: (
     "danger": $o-danger,
     "muted": $o-gray-500,
 );
+
+// Ukuran huruf dan kolom angka sebagai kelipatan ukuran dasar Odoo ($o-font-size-base: 13px di Odoo 16, 14px di 17-20).
+// Satuan rem tidak dipakai karena akar Odoo 16 12px dan Odoo 17+ 16px, sehingga halaman mengecil 25% di Odoo 16.
+@function ctx-fs($k) {
+    @return calc(var(--ctx-base) * #{$k});
+}
 
 @function ctx-tint($color, $amount: 14%) {
     @return mix($color, $ctx-surface, $amount);
@@ -26,247 +45,237 @@ $ctx-tones: (
 }
 
 .o_coretax_dashboard {
+    --ctx-base: #{$o-font-size-base};
     background: $ctx-page;
-    color: $o-main-text-color;
+    color: $ctx-ink;
+    font-size: var(--ctx-base);
 
-    h1, h2 {
+    h1, h2, h3, p, dl, dd, ol, ul {
         margin: 0;
-        color: $o-main-text-color;
     }
 
-    .o_ctx_wrap {
-        max-width: 1280px;
-        margin: 0 auto;
-        padding: 20px 16px 32px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
+    h1, h2, h3 {
+        color: $ctx-ink;
+    }
 
-        @include media-breakpoint-up(lg) {
-            padding: 28px 32px 40px;
+    button:focus-visible, a:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+    }
+
+    .o_ctx_muted {
+        color: $ctx-muted;
+    }
+
+    // ponsel: setiap tombol dan tautan tombol setinggi minimal 44px supaya mudah disentuh
+    @include media-breakpoint-down(sm) {
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
         }
     }
 
-    // ── kepala ────────────────────────────────────────────────────────
+    .o_ctx_wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 20px 14px 40px;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+
+        @include media-breakpoint-up(lg) {
+            padding: 32px 32px 56px;
+            gap: 28px;
+        }
+    }
+
+    // ── kepala ─────────────────────────────────────────────────────────
     .o_ctx_header {
         display: flex;
         flex-wrap: wrap;
-        align-items: flex-start;
+        align-items: flex-end;
         justify-content: space-between;
         gap: 12px 24px;
 
         h1 {
-            font-size: 1.6rem;
+            font-size: ctx-fs(1.771);
             font-weight: 600;
             line-height: 1.2;
+            letter-spacing: -0.01em;
         }
     }
 
+    // di atas latar halaman (abu muda) abu-600 hanya 4.45:1, jadi kepala memakai abu-700
     .o_ctx_meta {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 6px 14px;
+        gap: 4px 10px;
         margin-top: 6px;
-        color: $ctx-muted;
+        font-size: ctx-fs(1.029);
+        color: $o-gray-700;
     }
 
-    .o_ctx_status {
+    .o_ctx_sep {
+        color: $o-gray-400;
+    }
+
+    .o_ctx_conn {
         display: inline-flex;
         align-items: center;
         gap: 6px;
         font-weight: 500;
-        color: $o-main-text-color;
-
-        &.is-ok .o_ctx_dot { background: $o-success; box-shadow: 0 0 0 3px ctx-tint($o-success, 25%); }
-        &.is-error .o_ctx_dot { background: $o-danger; box-shadow: 0 0 0 3px ctx-tint($o-danger, 25%); }
+        color: $ctx-ink;
     }
 
-    .o_ctx_env {
-        font-size: .75rem;
-        font-weight: 600;
-        letter-spacing: .04em;
-        text-transform: uppercase;
-        padding: 1px 8px;
-        border-radius: 999px;
-        color: ctx-ink($o-warning, 22%);
-        background: ctx-tint($o-warning, 22%);
-    }
-
-    .o_ctx_actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .o_ctx_count {
-        display: inline-block;
-        min-width: 22px;
-        margin-left: 6px;
-        padding: 0 6px;
-        border-radius: 999px;
-        font-size: .8em;
-        font-weight: 600;
-        background: rgba(255, 255, 255, .25);
-    }
-
-    // label tombol disembunyikan di layar sempit, ikon tetap
-    .o_ctx_btn_label {
-        @include media-breakpoint-down(md) {
-            display: none;
-        }
-    }
-
-    // ── titik status ─────────────────────────────────────────────────
-    .o_ctx_dot {
-        display: inline-block;
+    // titik menandai status koneksi yang nyata; tanpa cahaya dan tanpa denyut
+    .o_ctx_conn_dot {
         width: 8px;
         height: 8px;
-        flex-shrink: 0;
         border-radius: 50%;
-        background: $o-gray-400;
-
-        @each $name, $color in $ctx-tones {
-            &.is-#{$name} { background: $color; }
-        }
+        background: $o-gray-500;
     }
 
-    // ── perlu tindakan ───────────────────────────────────────────────
-    .o_ctx_alert {
+    .o_ctx_conn.is-ok .o_ctx_conn_dot { background: $o-success; }
+    .o_ctx_conn.is-error .o_ctx_conn_dot { background: $o-danger; }
+    .o_ctx_conn.is-error { color: ctx-ink($o-danger, 12%); }
+
+    .o_ctx_env {
+        padding: 1px 7px;
+        border-radius: 4px;
+        font-size: ctx-fs(0.891);
+        font-weight: 600;
+        color: ctx-ink($o-warning, 30%);
+        background: ctx-tint($o-warning, 20%);
+    }
+
+    .o_ctx_header_actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 12px 16px;
-        padding: 12px 16px;
-        border: 1px solid ctx-tint($o-danger, 40%);
-        border-radius: $o-border-radius-lg;
-        background: ctx-tint($o-danger, 9%);
+        gap: 4px 8px;
+
+        .btn-link {
+            padding-left: 8px;
+            padding-right: 8px;
+        }
     }
 
-    .o_ctx_alert_icon {
-        display: grid;
-        place-items: center;
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        color: $o-danger;
-        background: ctx-tint($o-danger, 18%);
-    }
-
-    .o_ctx_alert_text {
-        flex: 1 1 260px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 10px;
-
-        span { color: $ctx-muted; }
-    }
-
-    // ── kartu ────────────────────────────────────────────────────────
-    .o_ctx_card {
+    // ── panel ──────────────────────────────────────────────────────────
+    .o_ctx_panel {
+        min-width: 0;
+        padding: 18px 18px 20px;
         background: $ctx-surface;
         border: 1px solid $ctx-line;
         border-radius: $o-border-radius-lg;
-        padding: 16px 18px;
-        min-width: 0;
+
+        @include media-breakpoint-up(md) {
+            padding: 20px 24px 22px;
+        }
     }
 
-    .o_ctx_card_head {
+    .o_ctx_panel_head {
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;
         justify-content: space-between;
-        gap: 4px 12px;
-        margin-bottom: 12px;
+        gap: 4px 16px;
+        margin-bottom: 14px;
 
         h2 {
-            font-size: 1rem;
+            font-size: ctx-fs(1.2);
             font-weight: 600;
         }
 
-        p {
-            margin: 4px 0 0;
-            color: $ctx-muted;
+        .btn-link {
+            padding: 0;
         }
     }
 
-    .o_ctx_section_title {
-        font-size: .8rem;
-        font-weight: 600;
-        letter-spacing: .06em;
-        text-transform: uppercase;
-        color: $ctx-muted;
-        margin-bottom: 10px;
-    }
-
-    .o_ctx_note {
-        margin: 12px 0 0;
-        font-size: .85rem;
+    .o_ctx_head_note {
+        font-size: ctx-fs(0.971);
         color: $ctx-muted;
     }
 
-    .o_ctx_empty {
+    // ── memuat / galat ─────────────────────────────────────────────────
+    .o_ctx_state {
         display: flex;
-        align-items: center;
-        gap: 10px;
-        margin: 0;
-        padding: 24px 4px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
         color: $ctx-muted;
 
-        .fa { font-size: 1.4rem; opacity: .6; }
+        .btn { margin-top: 8px; }
+
+        &.is-error {
+            border-color: ctx-tint($o-danger, 45%);
+
+            .o_ctx_state_title { color: ctx-ink($o-danger, 12%); }
+        }
     }
 
-    .o_ctx_empty_sm {
-        padding: 8px 0 0;
+    .o_ctx_state_title {
+        font-weight: 600;
+        color: $ctx-ink;
     }
 
-    // ── panduan awal ─────────────────────────────────────────────────
-    .o_ctx_onboarding {
-        border-color: ctx-tint($primary, 45%);
-        background: linear-gradient(180deg, ctx-tint($primary, 6%), $ctx-surface 70%);
-
-        .o_ctx_card_head h2 .fa { color: $primary; }
-    }
-
-    .o_ctx_steps {
+    // ── persiapan ──────────────────────────────────────────────────────
+    .o_ctx_setup_steps {
         list-style: none;
-        margin: 0;
         padding: 0;
         display: grid;
-        gap: 12px 20px;
-        grid-template-columns: 1fr;
+        gap: 14px 24px;
+        grid-template-columns: minmax(0, 1fr);
 
-        @include media-breakpoint-up(md) { grid-template-columns: repeat(2, 1fr); }
-        @include media-breakpoint-up(xl) { grid-template-columns: repeat(4, 1fr); }
+        @include media-breakpoint-up(md) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        @include media-breakpoint-up(xl) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
 
-    .o_ctx_step {
+    .o_ctx_setup_step {
         display: flex;
-        gap: 12px;
         align-items: flex-start;
+        gap: 10px;
     }
 
-    .o_ctx_step_mark {
+    .o_ctx_setup_mark {
+        position: relative;
         display: grid;
         place-items: center;
-        width: 28px;
-        height: 28px;
         flex-shrink: 0;
+        width: 24px;
+        height: 24px;
+        border: 1.5px solid $o-gray-400;
         border-radius: 50%;
-        border: 2px solid $ctx-line;
-        font-size: .85rem;
+        font-size: ctx-fs(0.914);
         font-weight: 600;
         color: $ctx-muted;
-        background: $ctx-surface;
+        font-variant-numeric: tabular-nums;
     }
 
-    .o_ctx_step.is-done .o_ctx_step_mark {
+    // centang dari garis CSS, bukan ikon
+    .o_ctx_setup_step.is-done .o_ctx_setup_mark {
         border-color: $o-success;
         background: $o-success;
-        color: #fff;
+
+        &::after {
+            content: "";
+            width: 6px;
+            height: 11px;
+            margin-top: -2px;
+            border: solid $ctx-surface;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
     }
 
-    .o_ctx_step_text {
+    .o_ctx_setup_step.is-next .o_ctx_setup_mark {
+        border-color: $primary;
+        color: $primary;
+        border-width: 2px;
+    }
+
+    .o_ctx_setup_text {
         display: flex;
         flex-direction: column;
         gap: 2px;
@@ -275,177 +284,346 @@ $ctx-tones: (
         small { color: $ctx-muted; }
     }
 
-    .o_ctx_step.is-done .o_ctx_step_text b {
-        color: $ctx-muted;
-        text-decoration: line-through;
-        text-decoration-color: ctx-tint($o-main-text-color, 35%);
+    .o_ctx_setup_step.is-done .o_ctx_setup_text b { color: $ctx-muted; font-weight: 500; }
+
+    .o_ctx_setup_foot {
+        margin-top: 16px;
     }
 
-    // ── alur e-Faktur ────────────────────────────────────────────────
-    .o_ctx_flow {
+    // ── atas: yang perlu dikerjakan + masa pajak ───────────────────────
+    .o_ctx_top {
         display: grid;
-        gap: 12px;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-
-        @include media-breakpoint-up(md) {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 22px;
-        }
-    }
-
-    .o_ctx_stage {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 4px;
-        padding: 14px 16px;
-        text-align: left;
-        color: inherit;
-        background: $ctx-surface;
-        border: 1px solid $ctx-line;
-        border-radius: $o-border-radius-lg;
-        transition: border-color .15s, box-shadow .15s;
-
-        &:hover {
-            border-color: ctx-tint($o-main-text-color, 40%);
-            box-shadow: 0 4px 14px rgba(0, 0, 0, .07);
-        }
-
-        &:focus-visible {
-            outline: 2px solid $primary;
-            outline-offset: 2px;
-        }
-
-        // panah ke tahap berikutnya, hanya bila keempat tahap sebaris
-        @include media-breakpoint-up(md) {
-            &:not(:last-child)::after {
-                content: "";
-                position: absolute;
-                top: 50%;
-                right: -15px;
-                width: 8px;
-                height: 8px;
-                border-top: 2px solid $o-gray-400;
-                border-right: 2px solid $o-gray-400;
-                transform: translateY(-50%) rotate(45deg);
-            }
-        }
-
-        @each $name, $color in $ctx-tones {
-            &.is-#{$name} {
-                box-shadow: inset 0 3px 0 $color;
-
-                &:hover { box-shadow: inset 0 3px 0 $color, 0 4px 14px rgba(0, 0, 0, .07); }
-
-                .o_ctx_stage_icon {
-                    color: $color;
-                    background: ctx-tint($color, 14%);
-                }
-            }
-        }
-
-        &.is-empty {
-            .o_ctx_stage_value { color: $o-gray-400; }
-            .o_ctx_stage_icon { filter: grayscale(1); opacity: .6; }
-        }
-    }
-
-    .o_ctx_stage_top {
-        display: flex;
-        width: 100%;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
-    .o_ctx_stage_icon {
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        border-radius: 8px;
-        font-size: 15px;
-    }
-
-    .o_ctx_stage_value {
-        font-size: 1.9rem;
-        font-weight: 700;
-        line-height: 1;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .o_ctx_stage_label {
-        margin-top: 6px;
-        font-weight: 600;
-    }
-
-    .o_ctx_stage_hint {
-        font-size: .82rem;
-        color: $ctx-muted;
-    }
-
-    // ── isi utama: aktivitas + samping ───────────────────────────────
-    .o_ctx_main {
-        display: grid;
-        gap: 20px;
+        gap: 24px;
         grid-template-columns: minmax(0, 1fr);
 
         @include media-breakpoint-up(lg) {
-            grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+            grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr);
             align-items: start;
         }
     }
 
-    .o_ctx_aside {
+    .o_ctx_side {
         display: grid;
-        gap: 20px;
+        gap: 24px;
         min-width: 0;
 
-        // di layar sedang kedua kartu samping sejajar
+        // tablet: kedua panel samping bersebelahan di bawah daftar tindakan
         @include media-breakpoint-only(md) {
             grid-template-columns: repeat(2, minmax(0, 1fr));
             align-items: start;
         }
     }
 
-    // ── aktivitas terbaru ────────────────────────────────────────────
-    .o_ctx_recent {
-        padding-bottom: 6px;
+    .o_ctx_todo {
+        .o_ctx_panel_head h2 {
+            font-size: ctx-fs(1.429);
+        }
     }
 
-    .o_ctx_rows {
+    .o_ctx_group {
+        & + .o_ctx_group { margin-top: 18px; }
+
+        h3 {
+            margin-bottom: 2px;
+            font-size: ctx-fs(0.937);
+            font-weight: 600;
+            color: $ctx-muted;
+        }
+
+        &.is-danger {
+            h3, .o_ctx_task_count { color: ctx-ink($o-danger, 12%); }
+        }
+    }
+
+    .o_ctx_task_list {
         list-style: none;
-        margin: 0 -18px;
         padding: 0;
-
-        li + li { border-top: 1px solid $ctx-line; }
     }
 
-    .o_ctx_row {
+    .o_ctx_task {
         display: grid;
-        // kolom status selebar label terpanjang, supaya nomor dokumen sejajar
-        grid-template-columns: 10rem minmax(0, 1fr) auto;
+        grid-template-columns: ctx-fs(2.571) minmax(0, 1fr) auto;
         align-items: center;
         gap: 4px 14px;
+        padding: 11px 0;
+        border-top: 1px solid $ctx-line;
+
+        @include media-breakpoint-down(sm) {
+            grid-template-columns: ctx-fs(2.286) minmax(0, 1fr);
+
+            .btn {
+                grid-column: 2;
+                justify-self: start;
+            }
+        }
+    }
+
+    .o_ctx_task_count {
+        font-size: ctx-fs(1.657);
+        font-weight: 600;
+        line-height: 1.1;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_ctx_task_text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+
+        b { font-weight: 600; }
+        small { font-size: ctx-fs(0.96); color: $ctx-muted; }
+    }
+
+    .o_ctx_clear {
+        padding: 10px 0 4px;
+        border-top: 1px solid $ctx-line;
+
+        p + p { margin-top: 4px; }
+    }
+
+    .o_ctx_clear_title {
+        padding-top: 10px;
+        font-size: ctx-fs(1.143);
+        font-weight: 600;
+    }
+
+    // ── masa pajak: buku kecil ─────────────────────────────────────────
+    .o_ctx_period_note {
+        margin: -8px 0 10px;
+        font-size: ctx-fs(0.971);
+    }
+
+    .o_ctx_ledger {
+        > div {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 9px 0;
+            border-top: 1px solid $ctx-line;
+        }
+
+        dt {
+            font-weight: 400;
+            color: $ctx-muted;
+        }
+
+        dd {
+            font-weight: 600;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere;
+        }
+
+        // garis ganda di bawah angka total, seperti buku besar
+        dd.is-total {
+            font-size: ctx-fs(1.257);
+            padding-bottom: 2px;
+            border-bottom: 3px double $ctx-ink;
+        }
+    }
+
+    .o_ctx_sub {
+        margin: 18px 0 8px;
+        font-size: ctx-fs(0.937);
+        font-weight: 600;
+        color: $ctx-muted;
+    }
+
+    .o_ctx_bar {
+        display: flex;
+        gap: 2px;
+        height: 8px;
+
+        span {
+            min-width: 4px;
+            border-radius: 2px;
+
+            @each $name, $color in $ctx-tones {
+                &.is-#{$name} { background: $color; }
+            }
+        }
+    }
+
+    .o_ctx_legend {
+        list-style: none;
+        padding: 0;
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 18px;
+        font-size: ctx-fs(0.971);
+
+        li {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+        }
+
+        b {
+            margin-left: auto;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+
+    .o_ctx_legend_label {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        color: $ctx-muted;
+    }
+
+    .o_ctx_swatch {
+        flex-shrink: 0;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+
+        @each $name, $color in $ctx-tones {
+            &.is-#{$name} { background: $color; }
+        }
+    }
+
+    // ── alur e-Faktur: rel ─────────────────────────────────────────────
+    // Rel vertikal di kolom samping (lg+) dan di ponsel; tidak dibuat mendatar karena kolom samping sempit.
+    .o_ctx_rail {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .o_ctx_stop {
+        position: relative;
+
+        // ruas rel ke tahap berikutnya
+        &:not(:last-child)::after {
+            content: "";
+            position: absolute;
+            background: $o-gray-300;
+            left: 7px;
+            top: 24px;
+            bottom: -2px;
+            width: 2px;
+        }
+    }
+
+    .o_ctx_stop_btn {
+        position: relative;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: baseline;
+        gap: 0 12px;
         width: 100%;
-        padding: 10px 18px;
+        min-height: 44px;
+        padding: 0 8px 16px 30px;
         text-align: left;
         color: inherit;
         background: transparent;
         border: 0;
+        border-radius: 4px;
 
-        &:hover { background: ctx-tint($o-main-text-color, 4%); }
-
-        &:focus-visible {
-            outline: 2px solid $primary;
-            outline-offset: -2px;
+        &:hover .o_ctx_stop_label {
+            text-decoration: underline;
+            text-underline-offset: 3px;
         }
+    }
+
+    .o_ctx_stop_node {
+        position: absolute;
+        left: 0;
+        top: 4px;
+        width: 16px;
+        height: 16px;
+        border: 2px solid $o-gray-400;
+        border-radius: 50%;
+        background: $ctx-surface;
+    }
+
+    .o_ctx_stop.has-items .o_ctx_stop_node {
+        border-color: $ctx-ink;
+        background: $ctx-ink;
+    }
+
+    .o_ctx_stop:last-child.has-items .o_ctx_stop_node {
+        border-color: $o-success;
+        background: $o-success;
+    }
+
+    .o_ctx_stop_value {
+        grid-row: span 2;
+        min-width: 2ch;
+        font-size: ctx-fs(1.714);
+        font-weight: 400;
+        line-height: 1.1;
+        color: $ctx-muted;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_ctx_stop.has-items .o_ctx_stop_value {
+        font-weight: 600;
+        color: $ctx-ink;
+    }
+
+    .o_ctx_stop_label {
+        font-weight: 600;
+    }
+
+    .o_ctx_stop_hint {
+        font-size: ctx-fs(0.96);
+        color: $ctx-muted;
+    }
+
+    // ── bawah: e-Faktur terakhir + modul lain ──────────────────────────
+    .o_ctx_bottom {
+        display: grid;
+        gap: 24px;
+        grid-template-columns: minmax(0, 1fr);
+
+        // kolom sama dengan baris atas supaya tepi panel sejajar seperti kolom buku
+        @include media-breakpoint-up(lg) {
+            grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr);
+            align-items: start;
+        }
+    }
+
+    .o_ctx_empty {
+        padding: 12px 0 4px;
+        border-top: 1px solid $ctx-line;
+    }
+
+    .o_ctx_rows {
+        list-style: none;
+        padding: 0;
+
+        li { border-top: 1px solid $ctx-line; }
+    }
+
+    .o_ctx_row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto ctx-fs(8.571);
+        align-items: center;
+        gap: 4px 14px;
+        width: calc(100% + 16px);
+        margin: 0 -8px;
+        padding: 10px 8px;
+        text-align: left;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        border-radius: 4px;
+        transition: background-color .1s;
+
+        &:hover { background: ctx-tint($ctx-ink, 5%); }
 
         @include media-breakpoint-down(sm) {
             grid-template-columns: minmax(0, 1fr) auto;
 
-            .o_ctx_chip { grid-column: 1 / -1; justify-self: start; }
+            .o_ctx_row_main { grid-column: 1 / -1; }
         }
     }
 
@@ -460,7 +638,10 @@ $ctx-tones: (
         white-space: nowrap;
         text-overflow: ellipsis;
 
-        b { font-variant-numeric: tabular-nums; }
+        b {
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
     }
 
     .o_ctx_row_partner {
@@ -469,219 +650,114 @@ $ctx-tones: (
     }
 
     .o_ctx_row_error {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        font-size: .82rem;
-        color: $o-danger;
+        font-size: ctx-fs(0.96);
+        color: ctx-ink($o-danger, 12%);
     }
 
     .o_ctx_row_time {
-        font-size: .82rem;
+        font-size: ctx-fs(0.96);
+        text-align: right;
         color: $ctx-muted;
         white-space: nowrap;
     }
 
-    .o_ctx_chip {
+    // label status e-Faktur: status nyata dari PajakMu/DJP
+    .o_ctx_state_tag {
         justify-self: start;
         max-width: 100%;
         overflow: hidden;
-        padding: 2px 10px;
-        border-radius: 999px;
-        font-size: .78rem;
+        padding: 1px 7px;
+        border-radius: 4px;
+        font-size: ctx-fs(0.891);
         font-weight: 600;
         white-space: nowrap;
         text-overflow: ellipsis;
 
+        // kuning butuh penggelapan lebih besar supaya teksnya tetap ≥ 4.5:1
         @each $name, $color in $ctx-tones {
             &.is-#{$name} {
-                color: ctx-ink($color, 12%);
-                background: ctx-tint($color, 16%);
+                color: ctx-ink($color, if($name == "warning", 30%, 18%));
+                background: ctx-tint($color, 15%);
             }
         }
     }
 
-    // ── fitur lain ────────────────────────────────────────────────────
-    .o_ctx_features {
-        display: grid;
-        gap: 14px;
-        grid-template-columns: minmax(0, 1fr);
-
-        @include media-breakpoint-up(md) {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        @include media-breakpoint-up(xl) {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
-    }
-
-    .o_ctx_feature {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-
-        .o_ctx_card_head { margin-bottom: 0; }
-    }
-
-    .o_ctx_feature_stats {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-        margin: 0;
-        padding: 0;
+    // ── modul lain: register ───────────────────────────────────────────
+    .o_ctx_module_list {
         list-style: none;
+        padding: 0;
     }
 
-    .o_ctx_feature_stat {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        width: 100%;
-        padding: 8px 10px;
-        text-align: left;
-        border: 1px solid $ctx-line;
-        border-radius: 8px;
-        background: $ctx-surface;
-
-        &:hover { background: ctx-tint($primary, 6%); }
-        &.is-empty { opacity: .6; }
-
-        @each $name, $color in $ctx-tones {
-            &.is-#{$name} .o_ctx_feature_value { color: ctx-ink($color, 12%); }
-        }
+    .o_ctx_module {
+        padding: 11px 0 9px;
+        border-top: 1px solid $ctx-line;
     }
 
-    .o_ctx_feature_value {
-        font-size: 1.35rem;
-        font-weight: 600;
-        line-height: 1.2;
-    }
-
-    .o_ctx_feature_label {
-        font-size: .8rem;
-        color: $ctx-muted;
-    }
-
-    .o_ctx_feature_foot {
+    .o_ctx_module_head {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: auto;
-    }
+        align-items: baseline;
+        gap: 2px 10px;
 
-    // ── masa pajak ───────────────────────────────────────────────────
-    .o_ctx_metrics {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-        gap: 12px;
-        margin: 0 0 14px;
-
-        dt {
-            font-size: .8rem;
-            font-weight: 500;
-            color: $ctx-muted;
-        }
-
-        dd {
-            margin: 2px 0 0;
-            font-size: 1.15rem;
+        h3 {
+            font-size: ctx-fs(1.086);
             font-weight: 600;
-            font-variant-numeric: tabular-nums;
-            overflow-wrap: anywhere;
         }
+
+        > .o_ctx_muted { font-size: ctx-fs(0.96); }
     }
 
-    .o_ctx_bar {
-        display: flex;
-        height: 10px;
-        overflow: hidden;
-        border-radius: 999px;
-        background: $o-gray-200;
+    .o_ctx_module_links {
+        margin-left: auto;
 
-        span {
-            height: 100%;
-
-            & + span { border-left: 2px solid $ctx-surface; }
-
-            @each $name, $color in $ctx-tones {
-                &.is-#{$name} { background: $color; }
-            }
-        }
+        .btn { padding: 0 0 0 10px; }
     }
 
-    .o_ctx_legend {
+    .o_ctx_module_stats {
         list-style: none;
+        padding: 0;
+        margin-top: 4px;
         display: flex;
         flex-wrap: wrap;
-        gap: 6px 16px;
-        margin: 10px 0 0;
-        padding: 0;
-        font-size: .82rem;
+        gap: 0 16px;
+    }
+
+    .o_ctx_stat {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
+        min-height: 30px;
+        padding: 2px 0;
+        font-size: ctx-fs(0.983);
         color: $ctx-muted;
-
-        li {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        b { color: $o-main-text-color; }
-    }
-
-    // ── perlu dirapikan ──────────────────────────────────────────────
-    .o_ctx_todo {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-
-        li {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 10px 0;
-
-            & + li { border-top: 1px solid $ctx-line; }
-        }
-
-        li.is-done {
-            .o_ctx_todo_icon { color: $o-success; background: ctx-tint($o-success, 14%); }
-            .o_ctx_todo_count { color: $o-gray-400; }
-        }
-    }
-
-    .o_ctx_todo_icon {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        flex-shrink: 0;
-        border-radius: 8px;
-        color: $o-warning;
-        background: ctx-tint($o-warning, 16%);
-    }
-
-    .o_ctx_todo_text {
-        flex: 1 1 auto;
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        padding: 0;
-        text-align: left;
-        color: inherit;
         background: transparent;
         border: 0;
 
-        small { color: $ctx-muted; }
+        @include media-breakpoint-down(sm) {
+            min-height: 44px;
+        }
 
-        &:hover b { text-decoration: underline; }
+        &:hover .o_ctx_stat_label {
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+
+        &.has-items {
+            color: $ctx-ink;
+
+            .o_ctx_stat_value { font-weight: 600; }
+        }
+
+        &.is-danger {
+            color: ctx-ink($o-danger, 12%);
+        }
     }
 
-    .o_ctx_todo_count {
-        font-size: 1.15rem;
-        font-weight: 700;
+    .o_ctx_stat_value {
         font-variant-numeric: tabular-nums;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .o_ctx_row { transition: none; }
     }
 }
