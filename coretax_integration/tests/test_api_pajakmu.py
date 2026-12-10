@@ -4,6 +4,7 @@ import json
 import time
 
 from odoo.exceptions import UserError
+from odoo.modules.neutralize import get_neutralization_queries
 from odoo.tests import HttpCase, tagged
 
 from ..tools.signature import compute_signature
@@ -137,6 +138,87 @@ class TestApiPajakMu(PphTestCommon):
         # Batas `type` di PajakMu 1000 karakter (200 sebelum 8 Des 2026: setiap sinkron ditolak 422).
         self.assertLessEqual(len(fake.calls[0]["params"]["type"]), 1000)
 
+    # ── event diterapkan sekali dan berurutan (P2-g) ──────────────────
+    def test_same_event_from_webhook_and_polling_applied_once(self):
+        faktur = self._approved_faktur()
+        faktur.write({"state": "submitted"})
+        event = {**self._event("faktur.approved", FAKTUR_ID, status="APPROVED"), "id": "evt_5", "sequence": 5}
+        fake, patcher = self._patch({("GET", f"/faktur/{FAKTUR_ID}"): (
+            200, faktur_body("APPROVED", nomorFaktur="04002600000000001"))})
+        with patcher:
+            self.assertTrue(self.connection._process_event(event))  # webhook
+            self.assertTrue(self.connection._process_event(event))  # polling membawa event yang sama
+            # event yang lebih lama dari yang sudah diterapkan diabaikan
+            self.assertTrue(self.connection._process_event(
+                {**self._event("faktur.submitted", FAKTUR_ID, status="SUBMITTED"), "id": "evt_4", "sequence": 4}))
+        self.assertEqual((faktur.state, faktur.last_event_seq), ("approved", 5))
+        self.assertEqual(len(fake.calls), 1, "event yang sama tidak diproses dua kali")
+        bodies = faktur.move_id.message_ids.mapped("body")
+        self.assertEqual(sum("disetujui DJP" in body for body in bodies), 1)
+
+    def test_event_sequence_from_id_for_every_document(self):
+        bill = self._bill([(1_000_000, self.pph23, self.obj_teknik)])
+        bupot = bill.coretax_bupot_ids
+        bupot.write({"aksatax_id": BUPOT_ID, "state": "approved"})
+        event = self._event("bupot.amended", BUPOT_ID, status="AMENDED")
+        del event["sequence"]
+        event["id"] = "evt_12"
+        self.connection._process_event(event)
+        self.assertEqual((bupot.state, bupot.last_event_seq), ("replaced", 12))
+        bupot.write({"state": "approved"})
+        self.connection._process_event(event)
+        self.assertEqual(bupot.state, "approved", "event yang sama tidak diterapkan lagi")
+        # event uji PajakMu (id evt_test_…, sequence null) tidak punya urutan: selalu diterapkan
+        self.connection._process_event({**event, "id": "evt_test_1700000000000", "sequence": None})
+        self.assertEqual((bupot.state, bupot.last_event_seq), ("replaced", 12))
+        for model in ("coretax.faktur", "coretax.retur", "coretax.dokumen.lain", "coretax.bupot"):
+            self.assertIn("last_event_seq", self.env[model]._fields, model)
+
+    def test_stale_faktur_event_does_not_undo_newer_status(self):
+        faktur = self._approved_faktur()
+        move = faktur.move_id
+        messages = len(move.message_ids)
+        get = ("GET", f"/faktur/{FAKTUR_ID}")
+        submitted = {**self._event("faktur.submitted", FAKTUR_ID, status="SUBMITTED"), "id": "evt_10", "sequence": 10}
+        # status terkini dibaca dari PajakMu, bukan diambil dari event yang terlambat
+        _fake, patcher = self._patch({get: (200, faktur_body("APPROVED", nomorFaktur="04002600000000001"))})
+        with patcher:
+            self.connection._process_event(submitted)
+        self.assertEqual(faktur.state, "approved")
+        # PajakMu tidak bisa dibaca: event lama tidak memundurkan status, dan tidak ada catatan ganda/palsu
+        _fake, patcher = self._patch({get: (500, {"error": {"code": "INTERNAL", "message": "x"}})})
+        with patcher:
+            self.connection._process_event({**submitted, "id": "evt_11", "sequence": 11})
+            self.assertEqual(faktur.state, "approved")
+            self.connection._process_event({**self._event("faktur.approved", FAKTUR_ID, status="APPROVED"),
+                                            "id": "evt_12", "sequence": 12})
+            faktur.write({"state": "cancel_requested"})
+            messages_cancel = len(move.message_ids)
+            self.connection._process_event({**self._event("faktur.approved", FAKTUR_ID, status="APPROVED"),
+                                            "id": "evt_13", "sequence": 13})
+        self.assertEqual(faktur.state, "cancel_requested")
+        self.assertEqual(len(move.message_ids), messages_cancel, "tanpa pesan palsu 'pembatalan tidak berhasil'")
+        self.assertEqual(messages_cancel, messages)
+        self.assertFalse(move.activity_ids)
+
+    # ── database salinan (P2-h) ───────────────────────────────────────
+    def test_neutralized_copy_cannot_send(self):
+        self.connection.write({"webhook_secret": "whsec_uji", "auto_mode": "send", "state": "ok",
+                               "last_error": "galat lama"})
+        move = self._invoice()
+        move.coretax_send_queued = True
+        self.env.flush_all()
+        queries = list(get_neutralization_queries(["coretax_integration"]))
+        self.assertTrue(queries)
+        for query in queries:
+            self.env.cr.execute(query)
+        self.env.invalidate_all()
+        connection = self.connection.sudo()
+        self.assertFalse(connection.api_key)
+        self.assertFalse(connection.webhook_secret)
+        self.assertEqual((connection.auto_mode, connection.state, connection.last_error), ("manual", "draft", False))
+        self.assertFalse(move.coretax_send_queued)
+
 
 @tagged("post_install", "-at_install")
 class TestWebhookHeaders(HttpCase):
@@ -148,9 +230,9 @@ class TestWebhookHeaders(HttpCase):
             self.env["coretax.connection"].create({"company_id": company.id})
         self.connection.webhook_secret = "whsec_uji"
 
-    def _post(self, headers):
-        body = json.dumps({"id": "evt_9", "type": "faktur.approved", "object": {"type": "faktur", "id": "lain"},
-                           "data": {"id": "lain", "status": "APPROVED"}}).encode()
+    def _post(self, headers, event=None):
+        body = json.dumps(event or {"id": "evt_9", "type": "faktur.approved", "object": {"type": "faktur", "id": "lain"},
+                                    "data": {"id": "lain", "status": "APPROVED"}}).encode()
         ts = str(int(time.time()))
         signature = f"t={ts},v1={compute_signature('whsec_uji', ts, body)}"
         return self.url_open(f"/coretax/webhook/{self.connection.id}", data=body,
@@ -170,3 +252,17 @@ class TestWebhookHeaders(HttpCase):
     def test_bad_signature_rejected(self):
         response = self._post({"X-PajakMu-Signature": "t=1,v1=00"})
         self.assertEqual(response.status_code, 401)
+
+    def test_personal_data_masked_in_log(self):
+        event = {"id": "evt_9", "type": "faktur.approved", "object": {"type": "faktur", "id": "lain"},
+                 "data": {"id": "lain", "status": "APPROVED",
+                          "pembeli": {"npwp": "1234567890123457", "NIK": "3171234567890123", "nama": "Budi",
+                                      "alamat": "Jl. Rahasia 9", "Email": "budi@contoh.test"},
+                          "kontak": [{"telepon": "081234567890", "phone": "+62811"}]}}
+        response = self._post({"X-PajakMu-Signature": "SIG", "X-PajakMu-Delivery": "dlv_pribadi"}, event)
+        self.assertEqual(response.status_code, 200)
+        log = self.env["coretax.log"].search([("request_id", "=", "dlv_pribadi")])
+        for secret in ("3171234567890", "Jl. Rahasia", "budi@contoh", "081234567890", "+62811"):
+            self.assertNotIn(secret, log.response)
+        self.assertIn("1234567890123457", log.response, "NPWP tetap terlihat")
+        self.assertIn('"***0123"', log.response, "4 digit terakhir NIK tetap terlihat")

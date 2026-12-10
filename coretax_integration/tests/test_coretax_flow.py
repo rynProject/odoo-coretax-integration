@@ -8,6 +8,8 @@ from odoo.tools import mute_logger
 
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
 
+OTHER_ID = "44444444-4444-4444-8444-444444444444"
+
 
 @tagged("post_install", "-at_install", "post_install_l10n")
 class TestCoretaxFlow(CoretaxTestCommon):
@@ -425,3 +427,94 @@ class TestCoretaxFlow(CoretaxTestCommon):
         self.assertEqual(counts["attention"], 3)
         self.assertEqual(counts["rejected"], 1)
         self.assertEqual(counts["failed"], 2)
+
+    # ── mesin sinkron: satu event/dokumen bermasalah tidak menghentikan sinkron (P2-f, P3-b) ──
+    def _approved_event(self, seq, object_id):
+        return {"id": f"evt_{seq}", "sequence": seq, "type": "faktur.approved",
+                "object": {"type": "faktur", "id": object_id}, "data": {"id": object_id, "status": "APPROVED"}}
+
+    def _failure_logs(self):
+        return self.env["coretax.log"].search([("connection_id", "=", self.connection.id), ("success", "=", False)])
+
+    @mute_logger("odoo.addons.coretax_integration.models.coretax_connection")
+    def test_sync_skips_failing_event_and_continues(self):
+        bad = self._faktur("2026-10-01", state="submitted", aksatax_id=OTHER_ID)
+        good = self._faktur("2026-10-01", state="submitted", aksatax_id=FAKTUR_ID)
+        broken = {**self._approved_event(7, OTHER_ID), "data": "rusak"}
+        _fake, patcher = self._patch({
+            ("GET", "/events"): (200, {"data": [broken, self._approved_event(8, FAKTUR_ID)], "next_after": 8,
+                                       "has_more": False}),
+            ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("APPROVED", nomorFaktur="0400260000000001")),
+            ("GET", f"/faktur/{OTHER_ID}"): (200, faktur_body("SUBMITTED", id=OTHER_ID)),
+        })
+        with patcher:
+            summary = self.connection._sync()
+        self.assertEqual(summary["events"], 2)
+        self.assertEqual(self.connection.event_cursor, 8)
+        self.assertEqual((bad.state, good.state), ("submitted", "approved"))
+        self.assertEqual(self.connection.state, "ok")
+        log = self._failure_logs()
+        self.assertEqual(len(log), 1)
+        self.assertIn("faktur.approved", log.operation)
+        self.assertIn("evt_7", log.message)
+
+    @mute_logger("odoo.addons.coretax_integration.models.coretax_connection")
+    def test_refresh_skips_failing_document_and_continues(self):
+        bad = self._faktur("2026-10-01", state="submitted", aksatax_id=OTHER_ID, masa_pajak=10)
+        good = self._faktur("2026-10-01", state="submitted", aksatax_id=FAKTUR_ID)
+        _fake, patcher = self._patch({
+            ("GET", f"/faktur/{OTHER_ID}"): (200, faktur_body("APPROVED", id=OTHER_ID, masaPajak="rusak")),
+            ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("APPROVED", nomorFaktur="0400260000000001")),
+        })
+        with patcher:
+            count = self.connection._refresh_pending(self.connection._client())
+        self.assertEqual(count, 1)
+        self.assertEqual((bad.state, bad.masa_pajak, good.state), ("submitted", 10, "approved"))
+        self.assertTrue(bad.last_sync, "dicek ulang menurut jedanya, tidak selalu di depan antrean")
+        log = self._failure_logs()
+        self.assertEqual((len(log), log.res_model, log.res_id), (1, "coretax.faktur", bad.id))
+
+    def test_cron_sync_failure_is_shown_on_connection(self):
+        self.connection.write({"state": "ok", "last_error": False})
+        self._faktur("2026-10-01", state="submitted", aksatax_id=FAKTUR_ID)
+
+        def events(params, _body):
+            if params["after"] == 0:
+                return 200, {"data": [self._approved_event(8, FAKTUR_ID)], "next_after": 8, "has_more": True}
+            return 401, {"error": {"code": "UNAUTHORIZED", "message": "kunci dicabut"}}
+
+        _fake, patcher = self._patch({("GET", "/events"): events,
+                                      ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("APPROVED"))})
+        committed = []
+        cr = self.env.cr
+        # commit/rollback dilarang di dalam uji: dicatat saja
+        with patcher, patch.object(cr, "commit", side_effect=lambda: committed.append(self.connection.event_cursor)), \
+                patch.object(cr, "rollback") as rollback:
+            self.env["coretax.connection"]._cron_sync()
+        self.assertEqual(committed[0], 8, "posisi event halaman pertama tersimpan sebelum halaman berikutnya gagal")
+        rollback.assert_called_once()
+        self.assertEqual(len(committed), 2, "status galat koneksi disimpan setelah transaksinya dibatalkan")
+        self.assertEqual(self.connection.state, "error")
+        self.assertIn("API key PajakMu salah", self.connection.last_error)
+        # putaran berikutnya berhasil: status kembali Terhubung
+        _fake, patcher = self._patch({("GET", "/events"): (200, {"data": [], "next_after": 8, "has_more": False})})
+        with patcher, patch.object(cr, "commit"), patch.object(cr, "rollback"):
+            self.env["coretax.connection"]._cron_sync()
+        self.assertEqual((self.connection.state, self.connection.last_error), ("ok", False))
+
+    # ── event diterapkan sekali dan berurutan (P2-g) ──────────────────
+    def test_rejection_noted_once_whether_refresh_or_event_comes_first(self):
+        faktur = self._faktur("2026-10-01", state="submitted", aksatax_id=FAKTUR_ID)
+        move = faktur.move_id
+        _fake, patcher = self._patch({
+            ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("REJECTED", lastError="NPWP pembeli tidak aktif")),
+        })
+        with patcher:
+            self.connection._refresh_pending(self.connection._client())
+            self.assertEqual(faktur.state, "rejected")
+            self.connection._process_event({
+                "id": "evt_20", "sequence": 20, "type": "faktur.rejected", "object": {"type": "faktur", "id": FAKTUR_ID},
+                "data": {"id": FAKTUR_ID, "status": "REJECTED", "alasan": "NPWP pembeli tidak aktif"}})
+        bodies = move.message_ids.mapped("body")
+        self.assertEqual(sum("ditolak DJP" in body for body in bodies), 1)
+        self.assertEqual(len(move.activity_ids.filtered(lambda a: "Perbaiki e-Faktur" in (a.summary or ""))), 1)

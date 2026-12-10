@@ -89,6 +89,8 @@ class CoretaxRetur(models.Model):
     send_attempt = fields.Integer(string="Percobaan kirim", default=0, readonly=True, copy=False)
     cancel_attempt = fields.Integer(string="Percobaan batal", default=0, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
+    last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
+                                    help="Event PajakMu dengan urutan ini atau lebih lama sudah diterapkan dan diabaikan.")
     alasan_batal = fields.Char(string="Alasan batal", readonly=True, copy=False)
 
     def _compute_currency_id(self):
