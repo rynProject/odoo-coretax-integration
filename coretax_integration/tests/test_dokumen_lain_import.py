@@ -77,6 +77,33 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertIsNone(parse("  "))
         with self.assertRaises(ValueError):
             parse("banyak")
+        # dua pemisah: yang terakhir desimal; pemisah berulang: ribuan
+        self.assertEqual(parse("1,234.56"), 1234.56)
+        self.assertEqual(parse("1.234.567,89"), 1234567.89)
+        self.assertEqual(parse("1,000,000"), 1000000)
+        self.assertEqual(parse("0.500"), 0.5)  # nol di depan: bukan pemisah ribuan
+        self.assertEqual(parse("Rp 1.500"), 1500)
+        # satu pemisah + tepat tiga digit = ambigu: CSV ";" gaya Indonesia, CSV "," gaya Inggris, selain itu ditolak
+        self.assertEqual(parse("1,500", style="id"), 1.5)
+        self.assertEqual(parse("1.500", style="id"), 1500)
+        self.assertEqual(parse("1,500", style="en"), 1500)
+        self.assertEqual(parse("1.500", style="en"), 1.5)
+        with self.assertRaisesRegex(ValueError, "1500 atau 1,5"):
+            parse("1,500")
+        with self.assertRaisesRegex(ValueError, "-1500 atau -1,5"):
+            parse("-1,500")
+        # tarif: "%" di belakang dibuang; pecahan 0 < tarif < 1 (sel persen Excel terbaca 0.12) ditolak
+        self.assertEqual(parse("12%", tarif=True), 12)
+        self.assertEqual(parse("12 %", tarif=True), 12)
+        self.assertEqual(parse(12, tarif=True), 12)
+        self.assertEqual(parse(0, tarif=True), 0)
+        self.assertEqual(parse("0", tarif=True), 0)
+        for fraction in (0.12, "0,12", "0.12%"):
+            with self.assertRaisesRegex(ValueError, "persen", msg=fraction):
+                parse(fraction, tarif=True)
+        with self.assertRaises(ValueError):
+            parse("12%")  # "%" hanya untuk kolom tarif
+        self.assertEqual(parse(0.12), 0.12)  # sel angka di kolom lain dipakai apa adanya
         pdate = self.Wizard._parse_date
         for text in ("05/10/2026", "5-10-2026", "05.10.2026", "2026-10-05"):
             self.assertEqual(pdate(text), date(2026, 10, 5), text)
@@ -236,6 +263,137 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertEqual(str(caught.exception), "Berkas XLSX butuh pustaka openpyxl di server Odoo. Simpan berkas sebagai "
                          "CSV lalu unggah lagi, atau minta administrator memasang openpyxl.")
 
+    # ── temuan review 1.12: sel angka, angka ambigu, dan batas berkas ──
+    def test_xlsx_numeric_npwp_and_document_number(self):
+        try:
+            import openpyxl  # noqa: F401
+        except ImportError:
+            self.skipTest("openpyxl tidak terpasang")
+        rows = [
+            # NPWP/NIK 16 digit di sel angka: Excel hanya menyimpan 15 digit, jadi digit terakhirnya sudah berubah
+            {**IMPOR, "Nomor Dokumen": "PIB-16", "NPWP Lawan": 3171234567890123},
+            # nol di depan hilang: NPWP 15 digit (atau 16 nol luar negeri) tetap bisa dipulihkan
+            {**IMPOR, "Nomor Dokumen": "PIB-15", "NPWP Lawan": 12345678901234},
+            {**IMPOR, "Nomor Dokumen": "PIB-LN", "NPWP Lawan": 0},
+            # nomor dokumen di sel angka: nol di depan sudah hilang
+            {**IMPOR, "Nomor Dokumen": 1234567},
+        ]
+        raw = self._xlsx([("Masukan", HEAD_MASUKAN, [{**row, "Jumlah DPP": 2000000.5, "Jumlah PPN": 240000} for row in rows])])
+        wiz = self._run(raw, filename="impor.xlsx")
+        levels = dict(self._levels(wiz))
+        self.assertEqual(levels, {"PIB-16": "error", "PIB-15": "ok", "PIB-LN": "ok", "1234567": "error"},
+                         wiz.line_ids.mapped("message"))
+        for nomor in ("PIB-16", "1234567"):
+            message = wiz.line_ids.filtered(lambda l, n=nomor: l.nomor_dokumen == n).message
+            self.assertIn("format kolom sebagai Teks", message, nomor)
+        self.assertFalse(self._find("PIB-16") or self._find("1234567"))
+        self.assertEqual(self._find("PIB-15").npwp_lawan, "0012345678901234")
+        self.assertEqual(self._find("PIB-LN").npwp_lawan, "0000000000000000")
+
+    def test_template_formats_identifier_columns_as_text(self):
+        try:
+            import openpyxl
+        except ImportError:
+            self.skipTest("openpyxl tidak terpasang")
+        action = self.Wizard.create({}).action_download_template()
+        attachment = self.env["ir.attachment"].browse(int(action["url"].split("/web/content/")[1].split("?")[0]))
+        book = openpyxl.load_workbook(io.BytesIO(bytes(attachment.raw)))
+        identifiers = {"Nomor Dokumen", "NPWP Lawan", "Nomor Dokumen Diganti", "Referensi", "Dokumen Referensi",
+                       "Kode Barang/Jasa", "Satuan", "Kode Dokumen", "Dokumen Transaksi", "Detail Transaksi"}
+        for name, head in (("Keluaran", HEAD_KELUARAN), ("Masukan", HEAD_MASUKAN)):
+            sheet = book[name]
+
+            def column_format(index):
+                return next((dim.number_format for dim in sheet.column_dimensions.values()
+                             if dim.min and dim.min <= index <= dim.max), "General")
+            for index, label in enumerate(head, start=1):
+                expected = "@" if label in identifiers else "General"
+                self.assertEqual(column_format(index), expected, f"{name}: {label}")
+                cell = sheet.cell(2, index)
+                if label in identifiers and cell.value is not None:
+                    self.assertIsInstance(cell.value, str, f"{name}: {label}")
+                    self.assertEqual(cell.number_format, "@", f"{name}: {label}")
+        self.assertEqual(book["Keluaran"].cell(2, HEAD_KELUARAN.index("Kode Barang/Jasa") + 1).value, "010101")
+        self.assertEqual(book["Keluaran"].cell(2, HEAD_KELUARAN.index("Harga Satuan") + 1).value, 500000)
+
+    def test_number_style_follows_csv_delimiter(self):
+        import csv
+        semicolon = self._run(csv_bytes([{**IMPOR, "Jumlah DPP": "1.500", "Jumlah PPN": "1,500"}], HEAD_MASUKAN))
+        self.assertEqual(self._levels(semicolon), [("PIB-1", "ok")])
+        self.assertEqual((self._find("PIB-1").jumlah_dpp, self._find("PIB-1").jumlah_ppn), (1500, 1.5))
+        out = io.StringIO()
+        writer = csv.writer(out, delimiter=",", lineterminator="\r\n")
+        writer.writerow(HEAD_MASUKAN)
+        writer.writerow([{**IMPOR, "Nomor Dokumen": "PIB-EN", "Jumlah DPP": "1,500", "Jumlah PPN": "1.500"}.get(h, "")
+                         for h in HEAD_MASUKAN])
+        comma = self._run(out.getvalue().encode())
+        self.assertEqual(self._levels(comma), [("PIB-EN", "ok")])
+        self.assertEqual((self._find("PIB-EN").jumlah_dpp, self._find("PIB-EN").jumlah_ppn), (1500, 1.5))
+
+    def test_ambiguous_number_and_percent_cell_in_xlsx_are_row_errors(self):
+        try:
+            import openpyxl  # noqa: F401
+        except ImportError:
+            self.skipTest("openpyxl tidak terpasang")
+        raw = self._xlsx([("Keluaran", HEAD_KELUARAN, [
+            {**EKSPOR, "Nomor Dokumen": "PEB-AMBIGU", "Harga Satuan": "1,500"},
+            {**EKSPOR, "Nomor Dokumen": "PEB-PERSEN", "Tarif PPN": 0.12},
+            {**EKSPOR, "Nomor Dokumen": "PEB-OK", "Harga Satuan": "1.500", "Tarif PPN": "12%"},
+        ])])
+        wiz = self._run(raw, filename="impor.xlsx")
+        self.assertEqual(dict(self._levels(wiz)), {"PEB-AMBIGU": "error", "PEB-PERSEN": "error", "PEB-OK": "ok"})
+        messages = {line.nomor_dokumen: line.message for line in wiz.line_ids}
+        self.assertIn("Harga Satuan", messages["PEB-AMBIGU"])
+        self.assertIn("1500 atau 1,5", messages["PEB-AMBIGU"])
+        self.assertIn("Tarif PPN", messages["PEB-PERSEN"])
+        self.assertIn("persen", messages["PEB-PERSEN"])
+        line = self._find("PEB-OK").objek_ids
+        self.assertEqual((line.harga_satuan, line.tarif_ppn, line.ppn), (1500, 12, 360))
+
+    def test_file_size_and_row_limits(self):
+        with self.assertRaisesRegex(UserError, "10 MB"), \
+                patch.object(type(self.Wizard), "_parse_csv", side_effect=AssertionError("tidak boleh diurai")):
+            self._run(b"x" * (10 * 1024 * 1024 + 1))
+        module = "odoo.addons.coretax_integration.wizard.coretax_dokumen_lain_wizard"
+        with patch(f"{module}.MAX_ROWS", 3):
+            # penguraian berhenti begitu baris melewati batas, tidak membaca seluruh berkas
+            self.assertEqual(len(self.Wizard._parse_csv(self._bulk_csv(10))), 4)
+            with self.assertRaisesRegex(UserError, "lebih dari 3 baris"):
+                self._run(self._bulk_csv(10))
+            try:
+                import openpyxl  # noqa: F401
+            except ImportError:
+                return
+            raw = self._xlsx([("Keluaran", HEAD_KELUARAN, [{**EKSPOR, "Nomor Dokumen": f"PEB-{n}"} for n in range(3)]),
+                              ("Masukan", HEAD_MASUKAN, [{**IMPOR, "Nomor Dokumen": f"PIB-{n}"} for n in range(5)])])
+            self.assertEqual(len(self.Wizard._parse_xlsx(raw)), 4)
+            with self.assertRaisesRegex(UserError, "lebih dari 3 baris"):
+                self._run(raw, filename="impor.xlsx")
+
+    def _send_cron(self, commit_time=float("inf")):
+        """Jalankan cron kirim antrean; commit per dokumen dilarang di dalam uji."""
+        with patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=commit_time) as commit:
+            self.env["coretax.dokumen.lain"]._cron_send_queued()
+        return commit
+
+    def test_send_after_only_queues_inside_import(self):
+        cron = self.env.ref("coretax_integration.ir_cron_coretax_dokumen_lain_send")
+        user = self._user("dl_import_send", "coretax_integration.group_coretax_user", "base.group_user")
+        fake, patcher = self._patch({})
+        with patcher:
+            wiz = self._run(csv_bytes([EKSPOR, {**EKSPOR, "Nomor Dokumen": "PEB-2"}]), send_after=True,
+                            wizard=self.Wizard.with_user(user))
+        self.assertEqual(fake.calls, [])  # tidak ada kiriman di dalam transaksi impor
+        docs = self._find("PEB-1") | self._find("PEB-2")
+        self.assertEqual((docs.mapped("state"), docs.mapped("send_queued")), (["draft", "draft"], [True, True]))
+        self.assertEqual(self._levels(wiz), [("PEB-1", "ok"), ("PEB-2", "ok")])
+        self.assertTrue(all("dijadwalkan dikirim ke DJP" in message for message in wiz.line_ids.mapped("message")))
+        self.assertTrue(self.env["ir.cron.trigger"].search([("cron_id", "=", cron.id)]))
+        self.assertEqual(cron.code, "model._cron_send_queued()")
+        plain = self._run(csv_bytes([{**EKSPOR, "Nomor Dokumen": "PEB-3"}]))
+        self.assertFalse(self._find("PEB-3").send_queued)
+        self.assertNotIn("dijadwalkan", plain.line_ids.message)
+
     def test_send_after_uses_send_flow_with_savepoint(self):
         good, rejected = {**EKSPOR, "Nomor Dokumen": "PEB-OK"}, {**EKSPOR, "Nomor Dokumen": "PEB-TOLAK"}
         state = {"n": 0}
@@ -251,23 +409,26 @@ class TestDokumenLainImport(DokumenLainCommon):
         })
         with patcher:
             wiz = self._run(csv_bytes([good, rejected]), send_after=True)
+            self.assertEqual(state["n"], 0)
+            commit = self._send_cron()
         self.assertEqual(state["n"], 2)
+        self.assertEqual(commit.call_count, 2)  # disimpan per dokumen
         ok, no = self._find("PEB-OK"), self._find("PEB-TOLAK")
         self.assertEqual((ok.state, no.state), ("submitted", "draft"))
+        self.assertEqual((ok.send_queued, no.send_queued), (False, False))
         self.assertIn("Kode dokumen OSD.00704 tidak berlaku", no.last_error)
-        levels = dict(self._levels(wiz))
-        self.assertEqual((levels["PEB-OK"], levels["PEB-TOLAK"]), ("ok", "warning"))
-        self.assertIn("Kode dokumen OSD.00704 tidak berlaku", wiz.line_ids.filtered(lambda l: l.nomor_dokumen == "PEB-TOLAK").message)
+        self.assertTrue(any("belum terkirim" in (m.body or "") for m in no.message_ids))
         self.assertEqual(wiz.line_ids.filtered(lambda l: l.nomor_dokumen == "PEB-OK").dokumen_id, ok)
 
     def test_send_after_failure_raised_as_user_error_keeps_draft(self):
         fake, patcher = self._patch({})  # PajakMu lama: rute tidak ada
         with patcher:
             wiz = self._run(csv_bytes([EKSPOR]), send_after=True)
+            self._send_cron()
         doc = self._find("PEB-1")
-        self.assertEqual(doc.state, "draft")
-        self.assertEqual(self._levels(wiz), [("PEB-1", "warning")])
-        self.assertIn("butuh PajakMu versi terbaru", wiz.line_ids.message)
+        self.assertEqual((doc.state, doc.send_queued), ("draft", False))
+        self.assertEqual(self._levels(wiz), [("PEB-1", "ok")])
+        self.assertIn("butuh PajakMu versi terbaru", doc.last_error)
 
     def test_template_has_expected_headers(self):
         wiz = self.Wizard.create({})
@@ -345,38 +506,58 @@ class TestDokumenLainImport(DokumenLainCommon):
     def _bulk_csv(self, count):
         return csv_bytes([{**EKSPOR, "Nomor Dokumen": f"PEB-{n}"} for n in range(count)])
 
-    def test_send_after_is_bounded_per_import(self):
+    def test_send_cron_stops_when_time_is_short(self):
         fake, patcher = self._patch({
             ("POST", "/dokumen-lain"): (201, dl_body()),
             ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
         })
-        with patcher, patch("odoo.addons.coretax_integration.models.coretax_dokumen_lain.SEND_BATCH", 2):
-            wiz = self._run(self._bulk_csv(4), send_after=True)
-        docs = self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")], order="nomor_dokumen")
-        self.assertEqual(len(docs), 4)  # semua draf tetap dibuat
-        self.assertEqual(sorted(docs.mapped("state")), ["draft", "draft", "submitted", "submitted"])
-        self.assertEqual(len([c for c in fake.calls if c["path"] == "/dokumen-lain"]), 2)
-        waiting = wiz.line_ids.filtered(lambda l: l.level == "warning")
-        self.assertEqual(len(waiting), 2)
-        self.assertIn("paling banyak 2 dokumen", waiting[0].message)
+        with patcher:
+            self._run(self._bulk_csv(4), send_after=True)
+            commit = self._send_cron(commit_time=0.0)
+        docs = self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")], order="id")
+        self.assertEqual(docs.mapped("state"), ["submitted", "draft", "draft", "draft"])
+        self.assertEqual(docs.mapped("send_queued"), [False, True, True, True])  # sisanya dikirim putaran berikutnya
+        commit.assert_called_once_with(1, remaining=3)
+        with patcher:
+            self._send_cron()
+        self.assertEqual(set(docs.mapped("state")), {"submitted"})
+        self.assertFalse(any(docs.mapped("send_queued")))
+
+    def test_send_cron_skips_documents_no_longer_draft(self):
+        with self._patch({})[1]:
+            self._run(csv_bytes([EKSPOR]), send_after=True)
+        doc = self._find("PEB-1")
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})  # sudah dikirim pengguna dari formulir
+        fake, patcher = self._patch({})
+        with patcher:
+            self._send_cron()
+        self.assertEqual((fake.calls, doc.state, doc.send_queued, doc.last_error), ([], "submitted", False, False))
 
     def test_send_after_stops_on_rate_limit(self):
         limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
         fake, patcher = self._patch({("POST", "/dokumen-lain"): limited})
         with patcher:
-            wiz = self._run(self._bulk_csv(3), send_after=True)
-        self.assertEqual(len(self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")])), 3)
-        self.assertEqual({lvl for _n, lvl in self._levels(wiz)}, {"warning"})
+            self._run(self._bulk_csv(3), send_after=True)
+            commit = self._send_cron()
+        docs = self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")])
+        self.assertEqual(len(docs), 3)
+        self.assertEqual(set(docs.mapped("state")), {"draft"})
+        self.assertTrue(all(docs.mapped("send_queued")))  # tetap antre: dicoba lagi di putaran berikutnya
         self.assertTrue(all(c["path"] == "/dokumen-lain" for c in fake.calls))
         self.assertLessEqual(len(fake.calls), 2)  # klien mengulang 429 sekali; dokumen berikutnya tidak dicoba
-        self.assertIn("membatasi", " ".join(wiz.line_ids.mapped("message")))
+        commit.assert_called_once_with(remaining=0)  # bukan "sebagian": tidak dijadwalkan ulang segera
 
     def test_send_after_stops_after_consecutive_failures(self):
         fake, patcher = self._patch({})  # PajakMu lama
         with patcher:
-            wiz = self._run(self._bulk_csv(6), send_after=True)
+            self._run(self._bulk_csv(6), send_after=True)
+            self._send_cron()
         self.assertEqual(len(fake.calls), 3)
-        self.assertIn("dihentikan setelah 3 kegagalan", " ".join(wiz.line_ids.mapped("message")))
+        docs = self.env["coretax.dokumen.lain"].search([("nomor_dokumen", "like", "PEB-")], order="id")
+        self.assertEqual(set(docs.mapped("state")), {"draft"})
+        self.assertFalse(any(docs.mapped("send_queued")))
+        self.assertTrue(all("butuh PajakMu versi terbaru" in doc.last_error for doc in docs[:3]))
+        self.assertTrue(all("dihentikan setelah 3 kegagalan" in doc.last_error for doc in docs[3:]))
 
     def test_send_selected_from_list(self):
         docs = self._doc(nomor_dokumen="L-1") | self._doc(nomor_dokumen="L-2")
