@@ -1,9 +1,11 @@
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from ..tools.client import mask_personal
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
 
 CP_BARU = "33333333-3333-4333-8333-333333333333"
+NIK = "3171012345678901"
 
 
 @tagged("post_install", "-at_install", "post_install_l10n")
@@ -151,3 +153,77 @@ class TestLawanTransaksi(CoretaxTestCommon):
         self.assertTrue(wizard.line_ids.same_id)
         wizard.line_ids.action_choose()
         self.assertEqual(self.partner_a.coretax_counterparty_id, CP_BARU)
+
+    def _find_by_npwp(self, rows):
+        """GET /lawan-transaksi yang hanya menjawab NPWP yang dikenal: {npwp: id}."""
+        def answer(params, _body):
+            npwp = (params or {}).get("npwp")
+            found = [{"id": rows[npwp], "jenisId": "NPWP", "npwp": npwp, "nama": "Hasil", "vswpStatus": "AKTIF"}] \
+                if npwp in rows else []
+            return 200, {"data": found}
+        return answer
+
+    def test_bulk_match_covers_vendors_and_nik_contacts_not_child_contacts(self):
+        Partner = self.env["res.partner"]
+        vendor = Partner.create({"name": "PT Pemasok", "vat": "0013456785073000", "is_company": True,
+                                 "supplier_rank": 1, "country_id": self.env.ref("base.id").id})
+        person = Partner.create({"name": "Budi", "l10n_id_buyer_document_type": "NIK",
+                                 "l10n_id_buyer_document_number": NIK, "customer_rank": 1})
+        child = Partner.create({"name": "Staf Pemasok", "parent_id": vendor.id, "supplier_rank": 1})
+        neither = Partner.create({"name": "PT Bukan Mitra", "vat": "0023456785073000", "is_company": True})
+        domain = Partner._coretax_unmatched_domain()
+        found = Partner.search(domain)
+        self.assertIn(vendor, found, "pemasok ber-NPWP juga lawan transaksi")
+        self.assertIn(person, found, "kontak ber-NIK saja juga ikut dicocokkan")
+        self.assertNotIn(child, found, "hanya kontak induk")
+        self.assertNotIn(neither, found, "bukan pelanggan maupun pemasok")
+        data = self.env["coretax.faktur"].get_dashboard_data()
+        self.assertEqual(data["counts"]["partners_unmatched"], Partner.search_count(domain))
+        _fake, patcher = self._patch({("GET", "/lawan-transaksi"): self._find_by_npwp({"0013456785073000": CP_BARU})})
+        with patcher:
+            Partner.action_coretax_match_all()
+        self.assertEqual(vendor.coretax_counterparty_id, CP_BARU)
+
+    def test_auto_match_finds_nik_only_contact_by_nik_as_npwp(self):
+        person = self.env["res.partner"].create({"name": "Budi", "l10n_id_buyer_document_type": "NIK",
+                                                 "l10n_id_buyer_document_number": NIK, "customer_rank": 1})
+        fake, patcher = self._patch({("GET", "/lawan-transaksi"): self._find_by_npwp({NIK: CP_BARU})})
+        with patcher:
+            self.assertEqual(person._coretax_auto_match(self.connection), CP_BARU)
+        self.assertEqual(person.coretax_counterparty_id, CP_BARU)
+        self.assertEqual([call["params"]["npwp"] for call in fake.calls], [NIK])
+
+    # ── hak akses ─────────────────────────────────────────────────────
+    def _plain_user(self, *xmlids):
+        groups = self.env.ref("base.group_user")
+        for xmlid in xmlids:
+            groups |= self.env.ref(xmlid)
+        company = self.env.company
+        return self.env["res.users"].create({
+            "name": "Pengguna biasa", "login": "plain_" + "_".join(xmlids), "company_id": company.id,
+            "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+
+    def test_partner_buttons_refuse_users_without_coretax_group(self):
+        """Tombol PajakMu pada kontak bisa dipanggil lewat RPC oleh pengguna internal mana pun."""
+        self.partner_a.coretax_counterparty_id = CP_ID
+        user = self._plain_user("base.group_partner_manager")  # boleh mengubah kontak, bukan pengguna Coretax
+        self.assertFalse(user.has_group("coretax_integration.group_coretax_user"))
+        fake, patcher = self._patch({
+            ("GET", "/lawan-transaksi"): self._find_by_npwp({"1234567890123457": CP_ID}),
+            ("PUT", f"/lawan-transaksi/{CP_ID}"): (200, {"id": CP_ID, "nama": "PT Pelanggan"}),
+        })
+        with patcher:
+            for method in ("action_coretax_update_counterparty", "action_coretax_match_all", "action_coretax_unlink",
+                           "action_coretax_register", "action_coretax_match"):
+                with self.subTest(method=method), self.assertRaises(AccessError):
+                    getattr(self.partner_a.with_user(user), method)()
+            with self.assertRaises(AccessError):
+                self.env["res.partner"].with_user(user).action_coretax_match_all()
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(self.partner_a.coretax_counterparty_id, CP_ID)
+
+    def test_partner_buttons_work_for_coretax_user(self):
+        self.partner_a.coretax_counterparty_id = CP_ID
+        user = self._plain_user("coretax_integration.group_coretax_user", "base.group_partner_manager")
+        self.partner_a.with_user(user).action_coretax_unlink()
+        self.assertFalse(self.partner_a.coretax_counterparty_id)
