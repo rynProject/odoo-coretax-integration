@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import requests
 from unittest.mock import patch
@@ -95,6 +96,29 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         self.assertEqual(spt.billing_ids.mapped("status_label"), ["Belum dibayar", "Lunas", "Kedaluwarsa", "Gagal dibuat", "Menunggu PJAP", "ANEH"])
         self.assertEqual(spt.billing_ids[0].kode_label, "Belum terbit")
         self.assertTrue(spt.billing_active)  # UNPAID dan PENDING aktif
+
+    def test_unpaid_billing_past_its_deadline_counts_as_expired_without_refresh(self):
+        spt = self._spt()
+        past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat().replace("+00:00", "Z")
+        spt._apply_spt(detail("BAYAR", billing=[{"id": BILLING_ID, "kodeBilling": "123456789012345", "jumlah": 1500000,
+                                                 "status": "UNPAID", "kedaluwarsaPada": future}]))
+        self.assertTrue(spt.billing_active)
+        self.assertEqual(spt.billing_ids.status_label, "Belum dibayar")
+        self.assertTrue(spt.billing_ids.kedaluwarsa_pada)
+        # Batas bayar lewat tanpa Segarkan: tombol Buat ID billing muncul lagi, status tampil Kedaluwarsa.
+        spt._apply_spt(detail("BAYAR", billing=[{"id": BILLING_ID, "kodeBilling": "123456789012345", "jumlah": 1500000,
+                                                 "status": "UNPAID", "kedaluwarsaPada": past}]))
+        spt.invalidate_recordset() if hasattr(spt, "invalidate_recordset") else spt.invalidate_cache()
+        self.assertFalse(spt.billing_active)
+        self.assertEqual(spt.billing_ids.status_label, "Kedaluwarsa")
+        # PajakMu lama tanpa kedaluwarsaPada: tetap aktif seperti sebelumnya; PENDING tidak ikut kedaluwarsa.
+        spt._apply_spt(detail("BAYAR", billing=[{"id": BILLING_ID, "kodeBilling": "123", "jumlah": 5, "status": "UNPAID"},
+                                                {"id": "p", "kodeBilling": None, "jumlah": 5, "status": "PENDING", "kedaluwarsaPada": past}]))
+        spt.invalidate_recordset() if hasattr(spt, "invalidate_recordset") else spt.invalidate_cache()
+        self.assertFalse(spt.billing_ids[0].kedaluwarsa_pada)
+        self.assertTrue(spt.billing_active)
+        self.assertEqual(spt.billing_ids.mapped("status_label"), ["Belum dibayar", "Menunggu PJAP"])
 
     def test_can_send_by_stage(self):
         for stage, form_api, base_pending, expected in (

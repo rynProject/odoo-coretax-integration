@@ -6,6 +6,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import XLSX_MIME, AksaTaxError
+from .coretax_faktur import _parse_dt
 from .coretax_spt import _timestamp
 
 _logger = logging.getLogger(__name__)
@@ -99,10 +100,10 @@ class CoretaxSptTahunan(models.Model):
                 label += f" ({rec.masa_pajak[:2]}–{rec.masa_pajak[2:]})"
             rec.name = label + (f" pembetulan {rec.pembetulan}" if rec.pembetulan else "")
 
-    @api.depends("billing_ids.status")
+    @api.depends("billing_ids.status", "billing_ids.kedaluwarsa_pada")
     def _compute_billing_active(self):
         for rec in self:
-            rec.billing_active = any(line.status in BILLING_ACTIVE for line in rec.billing_ids)
+            rec.billing_active = any(line._status_now() in BILLING_ACTIVE for line in rec.billing_ids)
 
     @api.depends("stage", "isian_tersedia", "perlu_keputusan_dasar")
     def _compute_can_send(self):
@@ -153,7 +154,7 @@ class CoretaxSptTahunan(models.Model):
         if "billing" in row:
             self._sync_lines("billing_ids", row["billing"], lambda r: {
                 "kode_billing": r.get("kodeBilling") or False, "jumlah": r.get("jumlah") or 0,
-                "status": r.get("status") or False})
+                "status": r.get("status") or False, "kedaluwarsa_pada": _parse_dt(r.get("kedaluwarsaPada"))})
 
     def _sync_lines(self, field_name, rows, make_vals):
         """Samakan baris anak dengan daftar dari PajakMu (per ID PajakMu): ubah yang ada, tambah yang baru, hapus yang
@@ -353,7 +354,7 @@ class CoretaxSptTahunan(models.Model):
         if paid:
             raise UserError(_("ID billing %s sudah dibayar. Cek hasil DJP: pembayarannya dicatat DJP sesudahnya.",
                               paid[0].kode_label))
-        active = self.billing_ids.filtered(lambda line: line.status in BILLING_ACTIVE)
+        active = self.billing_ids.filtered(lambda line: line._status_now() in BILLING_ACTIVE)
         if active:
             raise UserError(_("Sudah ada ID billing yang aktif: %s. Bayar dengan kode itu, lalu cek hasil DJP.",
                               active[0].kode_label))
@@ -455,9 +456,18 @@ class CoretaxSptTahunanBilling(models.Model):
     jumlah = fields.Monetary(string="Jumlah", currency_field="currency_id")
     status = fields.Char(string="Kode status")
     status_label = fields.Char(string="Status", compute="_compute_labels")
+    kedaluwarsa_pada = fields.Datetime(string="Batas bayar")
 
-    @api.depends("kode_billing", "status")
+    def _status_now(self):
+        """Status saat ini: ID billing UNPAID yang lewat batas bayar = EXPIRED walau belum disegarkan (aturan PajakMu)."""
+        self.ensure_one()
+        if self.status == "UNPAID" and self.kedaluwarsa_pada and self.kedaluwarsa_pada <= fields.Datetime.now():
+            return "EXPIRED"
+        return self.status
+
+    @api.depends("kode_billing", "status", "kedaluwarsa_pada")
     def _compute_labels(self):
         for rec in self:
             rec.kode_label = re.sub(r"(\d{4})(?=\d)", r"\1 ", rec.kode_billing) if rec.kode_billing else _("Belum terbit")
-            rec.status_label = _(BILLING_STATUS.get(rec.status or "", rec.status or ""))
+            status = rec._status_now()
+            rec.status_label = _(BILLING_STATUS.get(status or "", status or ""))
