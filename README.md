@@ -178,9 +178,14 @@ PDF terbaru dari PajakMu.
 
 ### Dokumen Lain
 
-- Menu **Coretax › Dokumen Lain › Semua Dokumen Lain**. Pilih **Sisi** (keluaran atau masukan) dan **Detail transaksi**;
-  jenis transaksi (ekspor, penyerahan, impor) mengikuti detailnya. Lawan transaksi bisa diisi dari kontak (NPWP 15
-  digit otomatis menjadi 16 digit; luar negeri tanpa NPWP memakai 16 nol).
+- Menu **Coretax › Dokumen Lain › Semua Dokumen Lain**. Formulirnya mengikuti dialog **Buat dokumen lain** di PajakMu:
+  pilih **Faktur** (keluaran atau masukan), lalu **Jenis transaksi** (Ekspor atau Penyerahan; masukan = Impor); **Detail
+  transaksi** dan **Kode dokumen** hanya menampilkan pilihan jenis itu. Dokumen baru dimulai sebagai ekspor TD.00311
+  dengan kode OSD.00704 (PEB) dan lawan transaksi luar negeri (NPWP 16 nol); mengganti jenis mengembalikan detail dan kode
+  ke pilihan awalnya. **Masa pajak** mengikuti tanggal dokumen (paling awal 1 Jan 2025). PPN terisi otomatis 12% x DPP
+  nilai lain 11/12 (ekspor selalu 0) sampai Anda mengubahnya. Sakelar **Dokumen pengganti (TD.00401)** memunculkan nomor
+  dan tanggal dokumen yang diganti. Lawan transaksi bisa juga diisi dari kontak (NPWP 15 digit otomatis menjadi 16
+  digit; luar negeri tanpa NPWP memakai 16 nol).
 - Dokumen keluaran: kode dokumen (ekspor wajib, mis. `OSD.00704` PEB), dokumen transaksi `OSD.006xx`, keterangan
   tambahan (hanya TD.00307 dan TD.00308), dan barang/jasa (wajib untuk TD.00312 dan TD.00313; DPP dan PPN dihitung dari
   barang/jasa). Dokumen masukan (impor) berisi jumlah DPP/PPN/PPnBM dan dokumen referensi.
@@ -302,6 +307,10 @@ Versi 18.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 18.0.1.13.0: formulir **Dokumen Lain** mengikuti dialog PajakMu (jenis transaksi dulu, pilihan detail dan kode
+dokumen menurut jenis, isian awal ekspor TD.00311 OSD.00704, sakelar pengganti dan luar negeri, masa pajak otomatis,
+PPN otomatis). Tidak ada migrasi data; kolom baru `ppn_diubah` ditambahkan saat upgrade.
 
 Versi 18.0.1.12.0: menu **SPT Tahunan Badan** (buat, muat data awal, cek konsep, templat dan impor isian Excel, unduh
 SPT/BPE) dan kartu SPT Tahunan Badan di Ringkasan. Butuh PajakMu yang memuat `/spt-tahunan` di Public API (izin
