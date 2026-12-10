@@ -48,7 +48,7 @@ class CoretaxSptTahunan(models.Model):
     name = fields.Char(string="SPT", compute="_compute_name")
     company_id = fields.Many2one("res.company", string="Perusahaan", required=True, index=True,
                                  default=lambda self: self.env.company)
-    currency_id = fields.Many2one(related="company_id.currency_id", string="Mata uang")
+    currency_id = fields.Many2one("res.currency", string="Mata uang", compute="_compute_currency_id")
     aksatax_id = fields.Char(string="ID PajakMu", required=True, copy=False, index=True)
     jns_spt = fields.Selection(JNS_SPT, string="Jenis", required=True)
     masa_pajak = fields.Char(string="Masa pajak")
@@ -86,6 +86,10 @@ class CoretaxSptTahunan(models.Model):
     can_send = fields.Boolean(string="Bisa dikirim ke DJP", compute="_compute_can_send")
 
     _sql_constraints = [("remote_uniq", "unique(company_id, aksatax_id)", "SPT ini sudah ada di Odoo.")]
+
+    def _compute_currency_id(self):
+        # Nilai dari PajakMu/Coretax selalu Rupiah, apa pun mata uang perusahaan Odoo.
+        self.currency_id = self.env.ref("base.IDR")
 
     @api.depends("tahun_pajak", "pembetulan", "masa_pajak")
     def _compute_name(self):
@@ -196,6 +200,10 @@ class CoretaxSptTahunan(models.Model):
 
     @staticmethod
     def _friendly(exc):
+        if exc.code == "IDEMPOTENCY_CONFLICT":
+            # Permintaan sebelumnya (mis. yang waktu tunggunya habis) sudah diproses PajakMu dengan isian lain.
+            return _("Permintaan sebelumnya untuk SPT ini sudah diproses PajakMu dengan isian yang berbeda. Tutup jendela "
+                     "ini, Segarkan SPT untuk melihat statusnya, lalu ulangi bila masih perlu.")
         return _(OLD_PAJAKMU_MESSAGE) if exc.code in ("NOT_SUPPORTED",) else exc.full_message()
 
     # ── aksi ──────────────────────────────────────────────────────────
@@ -301,7 +309,11 @@ class CoretaxSptTahunan(models.Model):
         """Buka konfirmasi kirim. Status, versi isian, dan penandatangan dibaca ulang dari PajakMu lebih dulu."""
         self.ensure_one()
         self._check_manager()
-        self._apply_spt((self._call("get_spt_tahunan", self.aksatax_id) or {}).get("spt") or {})
+        row = (self._call("get_spt_tahunan", self.aksatax_id) or {}).get("spt") or {}
+        if "penandatangan" not in row:
+            # PajakMu sebelum 10 Des 2026 tidak mengirim daftar penandatangan dan belum punya rute kirim.
+            raise UserError(_(OLD_PAJAKMU_MESSAGE))
+        self._apply_spt(row)
         if not self.can_send:
             raise UserError(self._send_blocked_reason())
         if not self.signer_ids:

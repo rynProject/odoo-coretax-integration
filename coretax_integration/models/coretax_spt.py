@@ -44,7 +44,7 @@ class CoretaxSpt(models.Model):
     name = fields.Char(string="SPT", compute="_compute_name")
     company_id = fields.Many2one("res.company", string="Perusahaan", required=True, index=True,
                                  default=lambda self: self.env.company)
-    currency_id = fields.Many2one(related="company_id.currency_id", string="Mata uang")
+    currency_id = fields.Many2one("res.currency", string="Mata uang", compute="_compute_currency_id")
     jenis = fields.Selection(SPT_JENIS, string="Jenis", required=True)
     masa = fields.Integer(string="Masa", required=True)
     tahun = fields.Integer(string="Tahun", required=True, aggregator=False)
@@ -60,6 +60,10 @@ class CoretaxSpt(models.Model):
     last_sync = fields.Datetime(string="Terakhir dibaca")
 
     _sql_constraints = [("period_uniq", "unique(company_id, jenis, masa, tahun)", "SPT ini sudah ada untuk masa tersebut.")]
+
+    def _compute_currency_id(self):
+        # Nilai dari PajakMu/Coretax selalu Rupiah, apa pun mata uang perusahaan Odoo.
+        self.currency_id = self.env.ref("base.IDR")
 
     @api.depends("jenis", "masa", "tahun")
     def _compute_name(self):

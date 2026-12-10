@@ -70,7 +70,7 @@ class CoretaxRetur(models.Model):
     masa = fields.Integer(string="Masa pajak", compute="_compute_masa_tahun", store=True)
     tahun = fields.Integer(string="Tahun pajak", compute="_compute_masa_tahun", store=True)
     company_id = fields.Many2one(related="move_id.company_id", store=True, index=True)
-    currency_id = fields.Many2one(related="company_id.currency_id", string="Mata uang")
+    currency_id = fields.Many2one("res.currency", string="Mata uang", compute="_compute_currency_id")
     nilai_dpp = fields.Monetary(string="DPP retur")
     nilai_ppn = fields.Monetary(string="PPN retur")
     nilai_ppnbm = fields.Monetary(string="PPnBM retur")
@@ -90,6 +90,10 @@ class CoretaxRetur(models.Model):
     cancel_attempt = fields.Integer(string="Percobaan batal", default=0, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
     alasan_batal = fields.Char(string="Alasan batal", readonly=True, copy=False)
+
+    def _compute_currency_id(self):
+        # Nilai dari PajakMu/Coretax selalu Rupiah, apa pun mata uang perusahaan Odoo.
+        self.currency_id = self.env.ref("base.IDR")
 
     @api.depends("nomor_dokumen_retur")
     def _compute_name(self):

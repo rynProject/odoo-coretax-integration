@@ -102,7 +102,7 @@ class TestDokumenLain(DokumenLainCommon):
     def test_totals_follow_objects(self):
         doc = self._doc(objek_ids=[self._objek(), self._objek(harga_satuan=250000, jumlah=1, diskon=10000, tarif_ppn=12, ppn=28800)])
         self.assertEqual(doc.jumlah_dpp, 1240000)
-        self.assertEqual(doc.jumlah_ppn, 28800)
+        self.assertEqual(doc.jumlah_ppn, 0)  # ekspor tidak terutang PPN (PajakMu mengirim 0), PPN baris tidak dijumlahkan
 
     def test_kd_transaksi_follows_detail(self):
         self.assertEqual(self._doc(detail_transaksi="TD.00311", objek_ids=False).kd_transaksi, "EXPORT")
