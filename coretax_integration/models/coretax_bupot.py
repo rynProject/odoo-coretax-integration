@@ -132,6 +132,8 @@ class CoretaxBupot(models.Model):
     last_error = fields.Text(string="Keterangan dari PajakMu/DJP", readonly=True, copy=False)
     version = fields.Integer(default=1, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
+    last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
+                                    help="Event PajakMu dengan urutan ini atau lebih lama sudah diterapkan dan diabaikan.")
     aksatax_url = fields.Char(compute="_compute_aksatax_url")
 
     source_line_ids = fields.Many2many("account.move.line", string="Baris sumber", compute="_compute_source_line_ids")

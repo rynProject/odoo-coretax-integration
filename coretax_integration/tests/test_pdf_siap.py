@@ -225,8 +225,8 @@ class TestPdfSiap(CoretaxTestCommon):
 
     # --- event faktur.pdf_ready (modul 1.15.0): PDF Coretax bisa terbit beberapa jam sesudah disetujui ---
 
-    def _pdf_ready_event(self):
-        return {"id": "evt_9", "type": "faktur.pdf_ready", "object": {"type": "faktur_keluaran", "id": FAKTUR_ID},
+    def _pdf_ready_event(self, seq=9):
+        return {"id": f"evt_{seq}", "type": "faktur.pdf_ready", "object": {"type": "faktur_keluaran", "id": FAKTUR_ID},
                 "data": {"id": FAKTUR_ID, "nomor": NOMOR, "referensi": None, "status": "APPROVED", "masa": 12,
                          "tahun": 2026}}
 
@@ -238,13 +238,13 @@ class TestPdfSiap(CoretaxTestCommon):
         move, faktur = self._pending(attempts=7)
         faktur._pdf_fail("PDF faktur dari Coretax belum tersedia", attempts=8)
         later = fields.Datetime.add(fields.Datetime.now(), hours=3)
-        for before in ({"pdf_state": "failed", "pdf_next_try": False},
-                       {"pdf_state": "pending", "pdf_attempts": 5, "pdf_next_try": later}):
+        for seq, before in enumerate(({"pdf_state": "failed", "pdf_next_try": False},
+                                      {"pdf_state": "pending", "pdf_attempts": 5, "pdf_next_try": later}), 9):
             faktur.write(before)
             messages = len(move.message_ids)
             fake, patcher = self._patch({})
             with patcher:
-                handled = self.connection._process_event(self._pdf_ready_event())
+                handled = self.connection._process_event(self._pdf_ready_event(seq))
             self.assertTrue(handled)
             self.assertEqual((faktur.state, faktur.pdf_state, faktur.pdf_attempts), ("approved", "pending", 0))
             self.assertLessEqual(self._seconds_from_now(faktur.pdf_next_try), 1)
