@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from unittest.mock import patch
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
@@ -28,7 +29,8 @@ class FakeResponse:
 
 class FakeAksaTax:
     """Pengganti server PajakMu: rute -> (status, isi). Mencatat setiap
-    permintaan untuk diperiksa."""
+    permintaan untuk diperiksa. PUT /faktur/{id} tanpa rute sendiri dijawab
+    seperti PajakMu untuk draft yang diperbarui."""
 
     def __init__(self, routes):
         self.routes = routes
@@ -51,6 +53,9 @@ class FakeAksaTax:
                     # seperti PajakMu: total faktur dihitung dari baris yang dikirim
                     answer_body = {**answer_body, **pajakmu_totals(body)}
                 return FakeResponse(status, answer_body)
+        if method == "PUT" and re.fullmatch(r"/faktur/[^/]+", path) and isinstance(body, dict) and body.get("items"):
+            # PUT /faktur/{id} PajakMu untuk draft: isi diganti penuh, status kembali DRAFT, total dihitung ulang
+            return FakeResponse(200, {**faktur_body(id=path.rsplit("/", 1)[1]), **pajakmu_totals(body)})
         # Rute tidak dikenal: amplop PajakMu asli (AllExceptionsFilter atas NotFoundException NestJS).
         return FakeResponse(404, {"error": {"code": "NOT_FOUND", "message": f"Cannot {method} /api/v1/public{path}"}})
 

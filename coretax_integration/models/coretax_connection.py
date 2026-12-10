@@ -342,10 +342,11 @@ class CoretaxConnection(models.Model):
         count = 0
         # e-Faktur berjeda menurut umur (`_refresh_interval`); yang menunggu persetujuan internal PajakMu bisa
         # ditolak/ditarik (kembali draft) atau disetujui tanpa terkirim. Dokumen yang sedang berjalan jumlahnya kecil,
-        # jadi disaring di Python lalu dibatasi REFRESH_BATCH.
+        # jadi disaring di Python lalu dibatasi REFRESH_BATCH. Yang tidak ditemukan di PajakMu (NOT_FOUND) dilewati sampai
+        # ditemukan lagi lewat Perbarui status atau tautannya dilepas.
         fakturs = self.env["coretax.faktur"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
-            ("state", "in", list(REFRESH_STATES)),
+            ("state", "in", list(REFRESH_STATES)), ("error_code", "!=", "NOT_FOUND"),
         ], order="last_sync asc, id asc")
         nudges = 0
         nudge_supported = True
@@ -360,7 +361,7 @@ class CoretaxConnection(models.Model):
                 if exc.code == "RATE_LIMITED":
                     return count  # batas laju: hentikan seluruh putaran, dicoba lagi di putaran berikut
                 if exc.code == "NOT_FOUND":
-                    faktur.write({"state": "error", "last_error": exc.user_message, "last_sync": fields.Datetime.now()})
+                    faktur._mark_not_found(exc.user_message)
         bupots = self.env["coretax.bupot"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
             ("state", "in", ["pending_approval", "validated", "submitted", "processing", "cancel_requested"]),

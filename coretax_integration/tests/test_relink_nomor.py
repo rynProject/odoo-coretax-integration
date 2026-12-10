@@ -1,4 +1,6 @@
-from odoo.exceptions import UserError
+from lxml import etree
+
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
@@ -121,11 +123,71 @@ class TestRelinkByNomor(CoretaxTestCommon):
         self.assertEqual(faktur.aksatax_id, NEW_ID)
         self.assertEqual(faktur.state, "approved")
 
-    def test_periodic_refresh_still_marks_error_when_nomor_not_found(self):
-        _move, faktur = self._faktur(state="processing")
+    def _not_found(self, state="processing"):
+        """Sinkron berkala: id e-Faktur tidak ditemukan di PajakMu dan nomornya pun tidak."""
+        move, faktur = self._faktur(state=state)
         faktur.last_sync = False
-        _fake, patcher = self._patch({**self._hilang(), **self._cari([])})
+        fake, patcher = self._patch({**self._hilang(), **self._cari([])})
         with patcher:
             self.connection._refresh_pending(self.connection._client(faktur))
-        self.assertEqual(faktur.state, "error")
+        return move, faktur, fake, patcher
+
+    def test_periodic_refresh_keeps_sent_faktur_locked_when_nomor_not_found(self):
+        """e-Faktur yang sudah dikirim mungkin masih berlaku di DJP: status dan tautannya tetap, faktur Odoo tetap
+        terkunci, perlu tindakan, dan tidak ditanyakan lagi di putaran berikutnya."""
+        move, faktur, fake, patcher = self._not_found()
+        self.assertEqual((faktur.state, faktur.aksatax_id, faktur.error_code), ("processing", FAKTUR_ID, "NOT_FOUND"))
+        for text in ("tidak ditemukan di PajakMu", "NPWP entitas", "DJP", "Lepas tautan PajakMu"):
+            self.assertIn(text, faktur.last_error)
+        self.assertTrue(faktur.attention)
+        self.assertEqual(len(move.activity_ids), 1, "penanggung jawab faktur diberi aktivitas")
+        with self.assertRaisesRegex(UserError, "masih berlaku di DJP"):
+            move.button_draft()
+        faktur.last_sync = False
+        calls = len(fake.calls)
+        with patcher:
+            self.connection._refresh_pending(self.connection._client(faktur))
+        self.assertEqual(len(fake.calls), calls, "dilewati sampai ditemukan lagi atau tautannya dilepas")
+        self.assertEqual(len(move.activity_ids), 1)
+
+    def test_not_found_cleared_when_found_again(self):
+        _move, faktur, _fake, _patcher = self._not_found()
+        _fake, patcher = self._patch({("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("APPROVED", nomorFaktur=NOMOR))})
+        with patcher:
+            faktur.action_refresh()
+        self.assertEqual((faktur.state, faktur.error_code, faktur.last_error), ("approved", False, False))
+        self.assertFalse(faktur.attention)
+
+    def test_periodic_refresh_unlocks_pajakmu_draft_not_found(self):
+        """Draft PajakMu (belum dikirim ke DJP) yang hilang di PajakMu boleh dibuat ulang."""
+        move, faktur, _fake, _patcher = self._not_found(state="validated")
+        self.assertEqual((faktur.state, faktur.error_code), ("error", "NOT_FOUND"))
         self.assertIn("tidak ditemukan di PajakMu", faktur.last_error)
+        self.assertTrue(move.coretax_can_send)
+
+    def test_release_link_only_by_manager(self):
+        move, faktur, _fake, _patcher = self._not_found(state="submitted")
+        company = move.company_id
+        staff = self.env["res.users"].create({
+            "name": "Staf pajak", "login": "staf_pajak_relink", "company_id": company.id,
+            "company_ids": [(6, 0, company.ids)],
+            "group_ids": [(6, 0, self.env.ref("coretax_integration.group_coretax_user").ids)]})
+        with self.assertRaises(AccessError):
+            faktur.with_user(staff).action_coretax_release_link()
+        self.assertEqual((faktur.state, faktur.aksatax_id), ("submitted", FAKTUR_ID))
+        faktur.action_coretax_release_link()
+        self.assertEqual((faktur.state, faktur.aksatax_id), ("error", False))
+        self.assertIn("Tautan PajakMu", " ".join(move.message_ids.mapped("body")))
+        self.assertIn(FAKTUR_ID, " ".join(faktur.message_ids.mapped("body")))
+        self.assertTrue(move.coretax_can_send, "e-Faktur bisa dibuat ulang")
+        move.button_draft()  # tidak terkunci lagi
+        arch = etree.fromstring(self.env.ref("coretax_integration.view_coretax_faktur_form").arch)
+        [button] = arch.xpath("//button[@name='action_coretax_release_link']")
+        self.assertEqual(button.get("groups"), "coretax_integration.group_coretax_manager")
+        self.assertTrue(button.get("confirm"))
+
+    def test_release_link_needs_not_found(self):
+        _move, faktur = self._faktur(state="submitted")
+        with self.assertRaisesRegex(UserError, "tidak ditemukan di PajakMu"):
+            faktur.action_coretax_release_link()
+        self.assertEqual((faktur.state, faktur.aksatax_id), ("submitted", FAKTUR_ID))
