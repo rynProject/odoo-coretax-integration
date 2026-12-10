@@ -28,7 +28,7 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 | PPh di tagihan vendor | Pajak PPh adalah pajak pembelian bernilai negatif yang diberi **kode objek PPh (Coretax)**; empat pajak siap pakai tersedia untuk chart Indonesia (`l10n_id.l10n_id_chart`) (PPh 23, PPh 23 SKB, PPh 4(2), dll). Tiap baris tagihan punya kolom **Kode objek** yang terisi otomatis dari pajaknya. Saat tagihan diposting, Odoo membuat satu bukti potong per kode objek (DPP dari baris, PPh dari jurnal). Pajak PPh tidak boleh dipasang di dalam pajak grup. |
 | Pengaman bukti potong | Tagihan yang bukti potongnya sudah ada di PajakMu tidak bisa direset, dibatalkan, atau dihapus. Bukti potong yang belum dikirim ikut diperbarui saat diposting ulang dan dihapus bila tagihan dibatalkan atau dihapus. Nota kredit mengurangi DPP; bila bukti potong sudah di PajakMu, muncul peringatan dan aktivitas pembetulan per bukti potong. |
 | Pajak PPh | Saat modul dipasang, pajak PPh bawaan (PPh 23, PPh 23 SKB, PPh 4(2) sewa, PPh 26) dimuat otomatis untuk perusahaan yang memakai chart Indonesia (`l10n_id.l10n_id_chart`), beserta akun Hutang Pajak PPh 26 (21210060) yang belum ada di chart Odoo 16. Tagihan lama tanpa PPh tidak berubah. |
-| Ringkasan | Satu layar berisi jumlah faktur siap dikirim, sedang diproses, disetujui bulan ini, dan perlu tindakan, plus aktivitas terbaru. Bagian **Fitur lain** menampilkan Dokumen Lain, Nota Retur, Bukti Potong, dan Lawan Transaksi: jumlah per status (draft, diproses DJP, disetujui bulan ini, perlu tindakan), tombol **Impor** Dokumen Lain, dan satu klik ke daftar yang sudah disaring. Ada juga panduan "Mulai di sini". |
+| Ringkasan | Layar kerja harian. **Yang perlu dikerjakan** mengurutkan tindakan: e-Faktur dan dokumen yang ditolak atau gagal lebih dulu, lalu yang menunggu Anda (faktur siap dikirim, draft di PajakMu, SPT yang perlu diisi), lalu data master yang kurang. Tiap baris punya satu tombol ke daftar yang sudah disaring. Di sampingnya **Alur e-Faktur** (siap dikirim, draft, diproses DJP, disetujui bulan ini) dan **Masa pajak** berjalan (DPP dan PPN yang disetujui, komposisi status). Di bawahnya e-Faktur yang terakhir berubah dan **Modul lain** (jumlah per status, Impor, Segarkan, Baca, Buat). Selama koneksi belum terhubung atau belum ada e-Faktur, panel **Persiapan** menunjukkan empat langkah awal. |
 | Riwayat Sinkronisasi | Setiap panggilan ke PajakMu tercatat selama 90 hari, termasuk ID Permintaan untuk dukungan PajakMu. API key tidak pernah ikut dicatat. |
 | Pengaman | Faktur yang e-Faktur-nya sedang diproses atau sudah disetujui DJP tidak bisa dikembalikan ke draft atau dibatalkan di Odoo sebelum e-Faktur-nya dibatalkan di PajakMu. |
 
@@ -330,6 +330,13 @@ Versi 16.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 16.0.1.14.3: **Ringkasan** dirancang ulang untuk kerja harian. Daftar **Yang perlu dikerjakan** menjadi pusat
+halaman dan mengurutkan tindakan (ditolak atau gagal, menunggu Anda, data master); tombol pertamanya satu-satunya tombol
+utama. Alur e-Faktur tampil sebagai rel bertahap, masa pajak berjalan sebagai buku kecil dengan PPN bergaris ganda, dan
+modul lain sebagai daftar per baris. Halaman menampilkan keadaan memuat dan galat beserta **Muat ulang ringkasan**, tidak
+memakai ikon font (tampil sama di Odoo 16 sampai 20), dan tombolnya setinggi 44px di ponsel. Tidak ada migrasi data dan
+tidak butuh PajakMu yang lebih baru.
 
 Versi 16.0.1.14.2: tab **ID billing** SPT Tahunan menampilkan batas bayar. ID billing yang belum dibayar dan sudah lewat
 batas bayarnya tampil **Kedaluwarsa**, dan **Buat ID billing** muncul lagi tanpa perlu Segarkan (butuh PajakMu yang

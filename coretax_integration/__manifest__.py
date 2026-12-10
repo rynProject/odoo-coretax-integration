@@ -45,6 +45,11 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 16.0.1.14.3: Ringkasan dirancang ulang. Daftar Yang perlu dikerjakan
+(ditolak atau gagal dulu, lalu yang menunggu, lalu data master) menjadi pusat
+halaman; alur e-Faktur dan masa pajak berjalan di sampingnya. Keadaan memuat
+dan galat tampil di halaman, tanpa ikon font.
+
 Versi 16.0.1.14.2: ID billing SPT Tahunan yang lewat batas bayar tampil Kedaluwarsa
 dan tombol Buat ID billing muncul lagi tanpa perlu Segarkan.
 
@@ -73,7 +78,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "16.0.1.14.2",
+    "version": "16.0.1.14.3",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
