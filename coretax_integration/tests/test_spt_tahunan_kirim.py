@@ -501,3 +501,29 @@ class TestSptTahunanKirim(CoretaxTestCommon):
             self.assertEqual(len(form.billing_ids), 1)
             self.assertEqual(len(form.signer_ids), 2)
             self.assertTrue(form.billing_active)
+
+    # ── audit 10 Des 2026: PajakMu lama, konfirmasi per penandatangan, IDEMPOTENCY_CONFLICT ──
+
+    def test_open_send_with_old_pajakmu_detail_without_signers(self):
+        spt = self._spt()
+        old = tahunan("DRAF")  # PajakMu lama: detail tanpa kunci penandatangan
+        _fake, patcher = self._patch({("GET", DETAIL): (200, {"spt": old})})
+        with patcher, self.assertRaisesRegex(UserError, "PajakMu versi terbaru"):
+            spt.action_open_send()
+
+    def test_changing_signer_drops_the_expired_confirmation(self):
+        spt = self._with_signers(self._spt())
+        wizard = self._wizard(spt, agree=True, expired_note="Kode Otorisasi Sari habis.", renew_expired=True)
+        with Form(wizard) as form:
+            form.signer_id = spt.signer_ids.filtered(lambda s: s.aksatax_id == SIGNER_1)
+            self.assertFalse(form.renew_expired)
+            self.assertFalse(form.expired_note)
+        self.assertFalse(wizard.renew_expired)
+        self.assertNotIn("lanjutkanMasaBerlaku", wizard._payload())
+
+    def test_idempotency_conflict_asks_to_refresh_first(self):
+        spt = self._with_signers(self._spt())
+        conflict = (409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "Idempotency-Key sudah dipakai untuk isi permintaan yang berbeda"}})
+        _fake, patcher = self._patch(route("kirim", *conflict))
+        with patcher, self.assertRaisesRegex(UserError, "Segarkan SPT"):
+            self._wizard(spt, agree=True).action_send()

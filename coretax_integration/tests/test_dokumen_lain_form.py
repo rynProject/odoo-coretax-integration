@@ -1,3 +1,4 @@
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 from odoo.tools.safe_eval import safe_eval
 
@@ -184,3 +185,95 @@ class TestDokumenLainForm(DokumenLainCommon):
         doc = self._doc(tanggal_dokumen="2024-12-31")
         self.assertIn("Tanggal dokumen paling awal 1 Jan 2025 (awal Coretax).", self._errors(doc))
         self.assertNotIn("Tanggal dokumen paling awal 1 Jan 2025 (awal Coretax).", self._errors(self._doc(nomor_dokumen="X2")))
+
+    # ── audit 10 Des 2026: paritas dengan dialog PajakMu ─────────────
+    def test_domestic_partner_keeps_its_npwp_after_foreign_default(self):
+        form = self._form()
+        self.assertTrue(form.luar_negeri)
+        form.partner_id = self.partner_a
+        self.assertEqual(form.npwp_lawan, "1234567890123457")
+        self.assertFalse(form.luar_negeri)
+
+    def test_export_ppn_is_saved_as_zero_after_switching_from_delivery(self):
+        form = self._form()
+        form.kd_keluaran = "DELIVERY"
+        form.nomor_dokumen = "INV-DL-EKSPOR"
+        form.tanggal_dokumen = "2026-10-05"
+        form.dokumen_transaksi = "OSD.00601"
+        form.nama_lawan = "Google Inc"
+        form.alamat_lawan = "Mountain View"
+        form.jumlah_dpp = 1000000
+        doc = form.save()
+        self.assertEqual(doc.jumlah_ppn, 110000)
+        with Form(doc) as edit:
+            edit.kd_keluaran = "EXPORT"
+        self.assertEqual((doc.kd_transaksi, doc.jumlah_ppn), ("EXPORT", 0))
+        self.assertEqual(doc._payload()["jumlahPpn"], 0)
+
+    def test_export_payload_never_carries_ppn(self):
+        doc = self._doc()
+        doc.write({"jumlah_ppn": 5000})
+        self.assertEqual(doc._payload()["jumlahPpn"], 0)
+
+    def test_extra_note_is_a_coretax_choice_for_td307_and_td308(self):
+        labels = dict(self.env["coretax.dokumen.lain"]._selection_keterangan_07())
+        self.assertTrue(labels["TD.00501"].startswith("1 - "))  # uraian dari l10n_id_efaktur_coretax 16 (label e-Faktur lama)
+        form = self._form()
+        form.kd_keluaran = "DELIVERY"
+        form.detail_penyerahan = "TD.00307"
+        form.keterangan_07 = "TD.00501"
+        self.assertEqual(form.keterangan_tambahan, "TD.00501")
+        form.detail_penyerahan = "TD.00308"
+        self.assertFalse(form.keterangan_tambahan)
+        form.keterangan_08 = "TD.00507"
+        self.assertEqual(form.keterangan_tambahan, "TD.00507")
+
+    def test_extra_note_outside_the_list_is_kept(self):
+        doc = self._doc(detail_transaksi="TD.00307", kode_dokumen=False, objek_ids=False, jumlah_dpp=1000000,
+                        keterangan_tambahan="TD.00599")
+        self.assertEqual((doc.keterangan_07, doc.keterangan_tambahan), (False, "TD.00599"))
+        doc.nama_lawan = "Google LLC"
+        self.assertEqual(doc.keterangan_tambahan, "TD.00599")
+        doc.keterangan_07 = "TD.00502"
+        self.assertEqual(doc.keterangan_tambahan, "TD.00502")
+
+    def test_delivery_details_use_coretax_labels(self):
+        labels = dict(self.env["coretax.dokumen.lain"]._fields["detail_penyerahan"].selection)
+        self.assertEqual(labels["TD.00302"], "TD.00302 Kepada Pemungut PPN Instansi Pemerintah")
+        self.assertEqual(labels["TD.00310"], "TD.00310 Untuk penyerahan lainnya")
+
+    def test_side_and_company_locked_once_the_draft_is_in_pajakmu(self):
+        doc = self._doc(aksatax_id="dl-remote-lock")
+        with self.assertRaisesRegex(UserError, "tidak bisa diubah"):
+            doc.write({"sisi": "masukan", "detail_transaksi": "TD.00314"})
+        doc.write({"sisi": "keluaran", "company_id": doc.company_id.id})  # nilai yang sama tetap boleh
+        local = self._doc(nomor_dokumen="PEB-LOKAL")
+        local.write({"sisi": "masukan", "detail_transaksi": "TD.00314", "objek_ids": [(5, 0, 0)]})
+        self.assertEqual(local.sisi, "masukan")
+
+    def test_new_object_line_defaults_follow_pajakmu(self):
+        goods = self.env.ref("l10n_id_efaktur_coretax.product_code_000000_goods")
+        service = self.env.ref("l10n_id_efaktur_coretax.product_code_000000_service")
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        form = self._form()
+        form.detail_ekspor = "TD.00312"
+        with form.objek_ids.new() as line:
+            self.assertEqual((line.brg_jasa, line.kd_brg_jasa_id, line.satuan_id), ("goods", goods, unit))
+            line.brg_jasa = "services"
+            self.assertEqual(line.kd_brg_jasa_id, service)
+            line.brg_jasa = "goods"
+            self.assertEqual(line.kd_brg_jasa_id, goods)
+            line.nama = "Lisensi"
+            line.harga_satuan = 100
+        form.detail_ekspor = "TD.00313"
+        with form.objek_ids.new() as line:
+            self.assertEqual((line.brg_jasa, line.kd_brg_jasa_id), ("services", service))
+            line.nama = "Jasa"
+            line.harga_satuan = 100
+
+    def test_amounts_are_rupiah_whatever_the_company_currency(self):
+        idr = self.env.ref("base.IDR")
+        self.assertEqual(self._doc().currency_id, idr)
+        for model in ("coretax.spt.tahunan", "coretax.spt", "coretax.retur", "coretax.faktur.masukan"):
+            with self.subTest(model=model):
+                self.assertEqual(self.env[model].new({}).currency_id, idr)

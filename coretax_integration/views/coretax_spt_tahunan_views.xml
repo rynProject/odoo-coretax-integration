@@ -41,7 +41,7 @@
                     <button name="action_open_send" type="object" string="Kirim ke DJP" icon="fa-paper-plane" class="btn-primary" groups="coretax_integration.group_coretax_manager" attrs="{'invisible': [('can_send', '=', False)]}"/>
                     <button name="action_check_result" type="object" string="Cek hasil DJP" icon="fa-search" attrs="{'invisible': [('stage', 'not in', ['TERKIRIM', 'BAYAR'])]}"/>
                     <button name="action_open_billing" type="object" string="Buat ID billing" icon="fa-money" class="btn-primary" groups="coretax_integration.group_coretax_manager" attrs="{'invisible': ['|', ('stage', '!=', 'BAYAR'), ('billing_active', '!=', False)]}"/>
-                    <button name="action_download_billing" type="object" string="Unduh billing DJP" icon="fa-download" attrs="{'invisible': [('billing_ids', '=', [])]}"/>
+                    <button name="action_download_billing" type="object" string="Unduh billing DJP" icon="fa-download" attrs="{'invisible': [('stage', '!=', 'BAYAR')]}"/>
                     <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download" attrs="{'invisible': [('ada_spt', '=', False)]}"/>
                     <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download" attrs="{'invisible': [('ada_bpe', '=', False)]}"/>
                     <field name="stage" widget="statusbar"

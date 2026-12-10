@@ -45,6 +45,11 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 16.0.1.14.1: Dokumen Lain lebih setara PajakMu (keterangan tambahan berupa pilihan,
+label detail penyerahan, PPN ekspor selalu 0, NPWP kontak dalam negeri tidak terhapus, baris
+baru Barang 000000 UM.0018); nilai PajakMu selalu dalam Rupiah; Unduh billing DJP di tahap
+Menunggu pembayaran.
+
 Versi 16.0.1.14.0: SPT Tahunan Badan bisa dikirim ke DJP dari Odoo, termasuk keputusan
 data DJP, cek hasil, dan ID billing PPh Pasal 29.
 
@@ -65,7 +70,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "16.0.1.14.0",
+    "version": "16.0.1.14.1",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
