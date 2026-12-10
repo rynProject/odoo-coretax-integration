@@ -105,6 +105,7 @@
                                     <field name="kode_label"/>
                                     <field name="jumlah"/>
                                     <field name="status_label"/>
+                                    <field name="kedaluwarsa_pada" optional="show"/>
                                     <field name="currency_id" invisible="1"/>
                                 </tree>
                             </field>
