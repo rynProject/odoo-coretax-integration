@@ -74,8 +74,8 @@ class AccountMoveLine(models.Model):
         Kode satuan dan jenis sama dengan yang dikirim: E-Faktur UoM code satuan (bawaan Odoo UM.0018), dan jenis
         pilihan baris atau jenis produk."""
         self.ensure_one()
-        if self._l10n_id_coretax_is_negative_line():
-            return False  # baris negatif (mis. diskon global) dibagikan ke baris lain, tidak dikirim sendiri
+        if self.currency_id.compare_amounts(self.price_subtotal, 0) < 0:
+            return False  # baris negatif ditolak penyusun e-Faktur Odoo 17 dengan pesannya sendiri
         unit = self.product_uom_id.l10n_id_uom_code or self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
         service = (self.coretax_item_type or ("service" if self.product_id.type == "service" else "goods")) == "service"
         if unit.code == UNIT_FOR_BOTH or (unit.code in SERVICE_ONLY_UNITS) == service:

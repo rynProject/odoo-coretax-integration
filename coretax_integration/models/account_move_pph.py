@@ -96,9 +96,13 @@ class AccountMove(models.Model):
         return bool(self) and self.currency_id != self.company_currency_id
 
     def _coretax_kurs_tagihan(self):
-        """Kurs tagihan dalam Rupiah per 1 unit mata uang tagihan: kurs pajak awal bupot tagihan valas."""
+        """Kurs tagihan dalam Rupiah per 1 unit mata uang tagihan: kurs pajak awal bupot tagihan valas. Odoo 17 belum
+        punya invoice_currency_rate; kurs dihitung seperti currency_rate baris jurnal (tanggal tagihan)."""
         self.ensure_one()
-        return 1 / self.invoice_currency_rate if self.invoice_currency_rate else 0.0
+        rate = self.env["res.currency"]._get_conversion_rate(
+            self.company_currency_id, self.currency_id, self.company_id,
+            self.invoice_date or self.date or fields.Date.context_today(self))
+        return 1 / rate if rate else 0.0
 
     def _coretax_bupot_dpp(self, lines, kurs_pajak=0.0):
         """DPP bukti potong dari baris ber-PPh `lines`: Rupiah utuh, dibulatkan setengah ke atas. Tagihan valas memakai
