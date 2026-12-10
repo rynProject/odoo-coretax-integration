@@ -1,6 +1,7 @@
 import logging
+import math
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
@@ -28,7 +29,21 @@ DL_KODE_DOKUMEN = [
     ("OSD.00705", "OSD.00705 Pemberitahuan ekspor BKP/JKP"),
 ]
 DL_KODE_BY_KD = {"DELIVERY": ("OSD.00701", "OSD.00702", "OSD.00703"), "EXPORT": ("OSD.00704", "OSD.00705")}
+# Isian bertahap seperti dialog "Buat dokumen lain" di PajakMu: pilihan detail dan kode dokumen mengikuti jenis transaksi.
+DL_KD_KELUARAN = [("EXPORT", "Ekspor"), ("DELIVERY", "Penyerahan")]
+DL_DETAIL_EKSPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "EXPORT"]
+DL_DETAIL_PENYERAHAN = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "DELIVERY"]
+DL_DETAIL_IMPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "IMPORT"]
+DL_KODE_EKSPOR = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["EXPORT"]]
+DL_KODE_PENYERAHAN = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["DELIVERY"]]
+# Pilihan awal tiap jenis transaksi (sama dengan PajakMu); penyerahan boleh tanpa kode dokumen dan itu bawaannya.
+DL_DETAIL_AWAL = {"EXPORT": "TD.00311", "DELIVERY": "TD.00301", "IMPORT": "TD.00314"}
+DL_KODE_AWAL = {"EXPORT": "OSD.00704"}
 DL_FG_PENGGANTI = [("TD.00400", "Normal"), ("TD.00401", "Pengganti")]
+# Awal Coretax: dokumen bertanggal sebelum ini ditolak.
+DL_TANGGAL_MIN = date(2025, 1, 1)
+DL_BULAN = ("Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
+            "November", "Desember")
 DL_DETAIL_WAJIB_OBJEK = ("TD.00312", "TD.00313")
 DL_DETAIL_WAJIB_KETERANGAN = ("TD.00307", "TD.00308")
 DL_SISI_BY_KD = {"DELIVERY": "keluaran", "EXPORT": "keluaran", "IMPORT": "masukan"}
@@ -40,6 +55,12 @@ DL_STATE_LABELS = [
 DL_STATES = {"DRAFT": "draft", "SUBMITTED": "submitted", "APPROVED": "approved", "REJECTED": "rejected",
              "CANCEL_REQUESTED": "cancel_requested", "CANCELLED": "cancelled"}
 NPWP_FOREIGN = "0" * 16
+
+
+def ppn_otomatis(dpp):
+    """PPN otomatis 12% x DPP nilai lain (11/12), dibulatkan seperti PajakMu; pengguna boleh mengubahnya."""
+    return int(math.floor(math.floor((dpp or 0) * 11 / 12) * 0.12 + 0.5))
+
 # Galat sementara: kiriman belum tentu gagal di PajakMu, jadi percobaan ulang memakai kunci idempotensi yang sama.
 TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEMPOTENCY_IN_PROGRESS")
 OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
@@ -97,7 +118,7 @@ class CoretaxDokumenLain(models.Model):
                             default="keluaran", tracking=True)
     detail_transaksi = fields.Selection(DL_DETAIL, string="Detail transaksi", required=True)
     kd_transaksi = fields.Selection(DL_KD_TRANSAKSI, string="Jenis transaksi", compute="_compute_kd_transaksi",
-                                    store=True)
+                                    store=True, readonly=False)
     kode_dokumen = fields.Selection(DL_KODE_DOKUMEN, string="Kode dokumen",
                                     help="Keluaran: PEB atau dokumen pendukung. Boleh kosong untuk penyerahan.")
     dokumen_transaksi = fields.Char(string="Dokumen transaksi", default="OSD.00601",
@@ -144,6 +165,80 @@ class CoretaxDokumenLain(models.Model):
     pdf_attachment_id = fields.Many2one("ir.attachment", string="PDF Coretax", readonly=True, copy=False,
                                         ondelete="set null")
 
+    # ── isian formulir (bentuk dialog PajakMu) ─────────────────────────
+    # Kolom di atas tetap sumber datanya. Kolom berikut hanya cara mengisinya: Odoo tidak bisa menyaring pilihan
+    # selection menurut kolom lain, jadi tiap jenis transaksi punya pilihan sendiri yang tampil bergantian di formulir.
+    kd_keluaran = fields.Selection(DL_KD_KELUARAN, string="Jenis transaksi (keluaran)", compute="_compute_form_helpers",
+                                   inverse="_inverse_kd_keluaran")
+    detail_ekspor = fields.Selection(DL_DETAIL_EKSPOR, string="Detail transaksi (ekspor)", compute="_compute_form_helpers",
+                                     inverse="_inverse_detail_ekspor")
+    detail_penyerahan = fields.Selection(DL_DETAIL_PENYERAHAN, string="Detail transaksi (penyerahan)",
+                                         compute="_compute_form_helpers", inverse="_inverse_detail_penyerahan")
+    detail_impor = fields.Selection(DL_DETAIL_IMPOR, string="Detail transaksi (impor)", compute="_compute_form_helpers",
+                                    inverse="_inverse_detail_impor")
+    kode_dokumen_ekspor = fields.Selection(DL_KODE_EKSPOR, string="Kode dokumen (ekspor)", compute="_compute_form_helpers",
+                                           inverse="_inverse_kode_dokumen_ekspor")
+    kode_dokumen_penyerahan = fields.Selection(DL_KODE_PENYERAHAN, string="Kode dokumen (penyerahan)",
+                                               compute="_compute_form_helpers",
+                                               inverse="_inverse_kode_dokumen_penyerahan")
+    luar_negeri = fields.Boolean(string="Lawan transaksi di luar negeri (NPWP 0000000000000000)",
+                                 compute="_compute_form_helpers", inverse="_inverse_luar_negeri")
+    pengganti = fields.Boolean(string="Dokumen pengganti (TD.00401)", compute="_compute_form_helpers",
+                               inverse="_inverse_pengganti")
+    masa_label = fields.Char(string="Masa pajak (teks)", compute="_compute_form_helpers")
+    ppn_diubah = fields.Boolean(string="PPN diubah pengguna", default=False, copy=False,
+                                help="PPN terisi otomatis dari DPP sampai pengguna mengubahnya.")
+
+    @api.depends("detail_transaksi", "kd_transaksi", "kode_dokumen", "npwp_lawan", "fg_pengganti", "tanggal_dokumen")
+    def _compute_form_helpers(self):
+        for rec in self:
+            kd, detail, kode = rec.kd_transaksi, rec.detail_transaksi, rec.kode_dokumen
+            rec.kd_keluaran = kd if kd in ("EXPORT", "DELIVERY") else False
+            rec.detail_ekspor = detail if detail in dict(DL_DETAIL_EKSPOR) else False
+            rec.detail_penyerahan = detail if detail in dict(DL_DETAIL_PENYERAHAN) else False
+            rec.detail_impor = detail if detail in dict(DL_DETAIL_IMPOR) else False
+            rec.kode_dokumen_ekspor = kode if kode in dict(DL_KODE_EKSPOR) else False
+            rec.kode_dokumen_penyerahan = kode if kode in dict(DL_KODE_PENYERAHAN) else False
+            rec.luar_negeri = npwp16(rec.npwp_lawan) == NPWP_FOREIGN
+            rec.pengganti = rec.fg_pengganti == "TD.00401"
+            day = rec.tanggal_dokumen
+            rec.masa_label = f"{DL_BULAN[day.month - 1]} {day.year}" if day else "–"
+
+    def _inverse_kd_keluaran(self):
+        for rec in self.filtered("kd_keluaran"):
+            rec.kd_transaksi = rec.kd_keluaran
+
+    def _inverse_detail_ekspor(self):
+        for rec in self.filtered("detail_ekspor"):
+            rec.detail_transaksi = rec.detail_ekspor
+
+    def _inverse_detail_penyerahan(self):
+        for rec in self.filtered("detail_penyerahan"):
+            rec.detail_transaksi = rec.detail_penyerahan
+
+    def _inverse_detail_impor(self):
+        for rec in self.filtered("detail_impor"):
+            rec.detail_transaksi = rec.detail_impor
+
+    def _inverse_kode_dokumen_ekspor(self):
+        for rec in self.filtered("kode_dokumen_ekspor"):
+            rec.kode_dokumen = rec.kode_dokumen_ekspor
+
+    def _inverse_kode_dokumen_penyerahan(self):
+        for rec in self.filtered("kode_dokumen_penyerahan"):
+            rec.kode_dokumen = rec.kode_dokumen_penyerahan
+
+    def _inverse_luar_negeri(self):
+        for rec in self:
+            if rec.luar_negeri:
+                rec.npwp_lawan = NPWP_FOREIGN
+            elif npwp16(rec.npwp_lawan) == NPWP_FOREIGN:
+                rec.npwp_lawan = False
+
+    def _inverse_pengganti(self):
+        for rec in self:
+            rec.fg_pengganti = "TD.00401" if rec.pengganti else "TD.00400"
+
     @api.depends("nomor_dokumen")
     def _compute_name(self):
         for rec in self:
@@ -151,8 +246,9 @@ class CoretaxDokumenLain(models.Model):
 
     @api.depends("detail_transaksi")
     def _compute_kd_transaksi(self):
+        # Jenis transaksi dapat dipilih lebih dulu (formulir); setelah detail dipilih, jenisnya selalu mengikuti detail.
         for rec in self:
-            rec.kd_transaksi = DL_KD_BY_DETAIL.get(rec.detail_transaksi)
+            rec.kd_transaksi = DL_KD_BY_DETAIL.get(rec.detail_transaksi) or rec.kd_transaksi or False
 
     # Dua metode terpisah: bila hanya salah satunya diisi saat membuat dokumen, yang lain tetap dihitung dari tanggal.
     @api.depends("tanggal_dokumen")
@@ -177,10 +273,75 @@ class CoretaxDokumenLain(models.Model):
                 rec.jumlah_ppn = rec.jumlah_ppn or 0
                 rec.jumlah_ppnbm = rec.jumlah_ppnbm or 0
 
+    def _apply_jenis(self, kd):
+        """Ganti jenis transaksi: detail dan kode dokumen kembali ke pilihan awalnya (seperti PajakMu), barang/jasa dan
+        keterangan tambahan dikosongkan, PPN ekspor 0."""
+        self.kd_transaksi = kd
+        self.detail_transaksi = DL_DETAIL_AWAL[kd]
+        self.kode_dokumen = DL_KODE_AWAL.get(kd, False)
+        self.keterangan_tambahan = False
+        self.objek_ids = [fields.Command.clear()]
+        if kd == "EXPORT":
+            self.jumlah_ppn = 0
+        elif not (self._origin or self.ppn_diubah):
+            self.jumlah_ppn = ppn_otomatis(self.jumlah_dpp)
+
     @api.onchange("sisi")
     def _onchange_sisi(self):
-        if self.detail_transaksi and DL_SISI_BY_KD.get(DL_KD_BY_DETAIL.get(self.detail_transaksi)) != self.sisi:
-            self.detail_transaksi = False
+        kd = DL_KD_BY_DETAIL.get(self.detail_transaksi)
+        if not kd or DL_SISI_BY_KD[kd] != self.sisi:
+            self._apply_jenis("IMPORT" if self.sisi == "masukan" else "EXPORT")
+
+    @api.onchange("kd_keluaran")
+    def _onchange_kd_keluaran(self):
+        if self.kd_keluaran and self.kd_keluaran != self.kd_transaksi:
+            self._apply_jenis(self.kd_keluaran)
+
+    @api.onchange("detail_ekspor", "detail_penyerahan", "detail_impor")
+    def _onchange_detail_form(self):
+        detail = {"EXPORT": self.detail_ekspor, "DELIVERY": self.detail_penyerahan,
+                  "IMPORT": self.detail_impor}.get(self.kd_transaksi)
+        if detail and detail != self.detail_transaksi:
+            self.detail_transaksi = detail
+            self.keterangan_tambahan = False
+            if detail not in DL_DETAIL_WAJIB_OBJEK:
+                self.objek_ids = [fields.Command.clear()]
+
+    @api.onchange("kode_dokumen_ekspor", "kode_dokumen_penyerahan")
+    def _onchange_kode_dokumen_form(self):
+        if self.kd_transaksi == "EXPORT":
+            self.kode_dokumen = self.kode_dokumen_ekspor or False
+        elif self.kd_transaksi == "DELIVERY":
+            self.kode_dokumen = self.kode_dokumen_penyerahan or False
+
+    @api.onchange("dokumen_transaksi")
+    def _onchange_dokumen_transaksi(self):
+        if self.dokumen_transaksi:
+            self.dokumen_transaksi = self.dokumen_transaksi.strip().upper()
+
+    @api.onchange("luar_negeri")
+    def _onchange_luar_negeri(self):
+        self.npwp_lawan = NPWP_FOREIGN if self.luar_negeri else False
+
+    @api.onchange("pengganti")
+    def _onchange_pengganti(self):
+        self.fg_pengganti = "TD.00401" if self.pengganti else "TD.00400"
+        if not self.pengganti:
+            self.nomor_dokumen_diganti = False
+            self.tanggal_dokumen_diganti = False
+
+    @api.onchange("jumlah_dpp")
+    def _onchange_jumlah_dpp(self):
+        if self.kd_transaksi == "EXPORT":
+            self.jumlah_ppn = 0
+        elif not (self._origin or self.ppn_diubah):
+            self.jumlah_ppn = ppn_otomatis(self.jumlah_dpp)
+
+    @api.onchange("jumlah_ppn")
+    def _onchange_jumlah_ppn(self):
+        # Hanya nilai yang berbeda dari hitungan otomatis yang dianggap diubah pengguna (PPN ekspor selalu 0, bukan ubahan).
+        if self.kd_transaksi != "EXPORT":
+            self.ppn_diubah = bool(self.jumlah_ppn != ppn_otomatis(self.jumlah_dpp))
 
     @api.onchange("partner_id")
     def _onchange_partner_id(self):
@@ -284,6 +445,8 @@ class CoretaxDokumenLain(models.Model):
             error(_("Nomor dokumen wajib diisi."))
         if not self.tanggal_dokumen:
             error(_("Tanggal dokumen wajib diisi."))
+        elif self.tanggal_dokumen < DL_TANGGAL_MIN:
+            error(_("Tanggal dokumen paling awal 1 Jan 2025 (awal Coretax)."))
         if not 1 <= (self.masa_pajak or 0) <= 12:
             error(_("Masa pajak harus 1 sampai 12."))
         if not 2020 <= (self.tahun_pajak or 0) <= 2100:
@@ -771,8 +934,10 @@ class CoretaxDokumenLainObjek(models.Model):
     @api.onchange("kd_brg_jasa_id")
     def _onchange_kode(self):
         for line in self:
-            if line.kd_brg_jasa_id and line.kd_brg_jasa_id.coretax_kind:
-                line.brg_jasa = line.kd_brg_jasa_id.coretax_kind
+            kind = line.kd_brg_jasa_id.coretax_kind
+            if kind:
+                # kode produk memakai "service", baris dokumen lain "services"
+                line.brg_jasa = "services" if kind == "service" else "goods"
 
     def _check(self):
         """Pesan masalah satu baris (kalimat Indonesia)."""
