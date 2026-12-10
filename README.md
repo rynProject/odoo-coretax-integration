@@ -53,7 +53,7 @@ Coretax
 │   ├── Daftar SPT Masa       (PPN, PPh 21/26, PPh Unifikasi: tahap, BPE, unduh SPT dan BPE)
 │   └── Baca dari PajakMu
 ├── SPT Tahunan Badan
-│   ├── Daftar SPT Tahunan    (konsep, isian, status; unduh templat Excel, impor isian, unduh SPT dan BPE)
+│   ├── Daftar SPT Tahunan    (konsep, isian, keputusan data DJP, kirim ke DJP, cek hasil, ID billing; unduh SPT, BPE, billing)
 │   ├── Buat SPT Tahunan
 │   └── Baca dari PajakMu
 ├── Bukti Potong
@@ -231,10 +231,11 @@ membuka dokumennya.
 - penandatanganan dan pengiriman Bukti Potong ke DJP
 - memicu tarik Faktur Masukan dari DJP (PajakMu menariknya sendiri; Odoo membaca hasilnya), dan retur atas faktur
   keluaran (dibuat pembeli di Coretax)
-- **Kirim SPT ke DJP** (Masa dan Tahunan) tidak ada di Odoo. Kirim SPT Masa butuh passphrase penandatangan, dan klien web
-  Odoo menyimpan isian wizard ke database sebelum tombolnya dipanggil, jadi rahasia itu tidak dilewatkan Odoo. Kirim SPT
-  Tahunan butuh penandatangan dan pembayaran yang diatur di PajakMu. Keputusan data dasar DJP, hapus, dan buat ulang
-  konsep SPT Tahunan, ID billing, Bukti Potong PPh 21, dan pembetulan bukti potong juga tetap di PajakMu.
+- **Kirim SPT Masa ke DJP** tidak ada di Odoo: butuh passphrase penandatangan, dan klien web Odoo menyimpan isian wizard
+  ke database sebelum tombolnya dipanggil, jadi rahasia itu tidak dilewatkan Odoo. Hapus dan buat ulang konsep SPT
+  Tahunan, pembayaran ID billing dari deposit (pemindahbukuan), Bukti Potong PPh 21, dan pembetulan bukti potong juga
+  tetap di PajakMu. SPT Tahunan dikirim dari Odoo karena penandatangannya dipilih dari daftar PajakMu (NIK dan passphrase
+  tidak lewat Odoo).
 - Isian SPT Tahunan di Odoo lewat templat Excel (unduh, isi, impor); tidak ada editor per kolom induk dan lampiran di
   Odoo, gunakan PajakMu untuk itu.
 - Dokumen Lain: retur dokumen lain dan pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
@@ -276,8 +277,27 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
   lalu kosongkan lembar yang sudah tersimpan di berkas sebelum mengimpor lagi. Lembar yang dilewati dan sel yang tidak
   terbaca ditampilkan sebagai peringatan; impor tanpa lembar berisi data juga diperingatkan.
 - Riwayat Sinkronisasi hanya mencatat nama dan ukuran berkas impor, tidak pernah isinya.
-- Tahap SPT Tahunan tidak punya event webhook: gunakan **Segarkan** atau **Baca dari PajakMu**. **Unduh SPT** dan **Unduh
-  BPE** mengambil PDF dari DJP lewat PajakMu (BPE setelah dilaporkan).
+- **Data DJP berubah** (DJP menerbitkan berkas baru, mis. setelah SPT ditolak): isian jadi baca-saja sampai Anda memilih
+  **Pakai data DJP terbaru** (isian lama tersimpan sebagai cadangan; **Pakai lagi isian cadangan** mengembalikannya) atau
+  **Pertahankan isian saya** (konsep DJP dibaca ulang; isian yang dibawa, tidak dipakai, dan bentrok dilaporkan).
+- **Kirim ke DJP** (tahap Draf atau Ditolak): Odoo membaca ulang status, versi isian, dan penandatangan dari PajakMu,
+  lalu membuka konfirmasi. Pilih **Penandatangan** dari daftar PajakMu (Pengguna & peran › Akses Coretax; NIK tidak lewat
+  Odoo) dan centang pernyataan bahwa pengiriman tidak bisa ditarik kembali. PajakMu memeriksa kelengkapan isian dan
+  butir yang belum lolos ditampilkan. Bila Kode Otorisasi penandatangan sudah habis, Odoo meminta konfirmasi lalu Anda
+  mengirim lagi (dicatat di PajakMu). Bila form isian PJAP belum tersedia, yang dikirim adalah konsep DJP apa adanya
+  (wajib dikonfirmasi) dan kurang bayarnya dibayar dari deposit atau lewat ID billing DJP. Pengiriman berjalan sinkron
+  dan bisa lebih dari dua menit (batas tunggu 200 detik; proxy Odoo dan PajakMu perlu ≥ 180 detik). Bila waktunya habis,
+  segarkan status dulu: PajakMu membaca status DJP sebelum mengirim, jadi mengirim ulang tidak melapor dua kali.
+- **Cek hasil DJP** (tahap Terkirim atau Menunggu pembayaran) memeriksa DJP saat itu juga: dilaporkan (BPE terbit),
+  ditolak (pesan DJP ditampilkan), atau menunggu pembayaran.
+- **Buat ID billing** (tahap Menunggu pembayaran) membuat ID billing PPh Pasal 29 (KAP 411126, KJS 200; masa dan tahun
+  dari SPT) dengan jumlah setor yang Anda periksa (bawaan: kurang bayar konsep DJP awal). Kode billing, jumlah, dan status
+  tampil di tab **ID billing**; bayar di bank atau Coretax dengan kodenya, lalu **Cek hasil DJP**. Selama ada ID billing
+  aktif atau lunas, yang baru tidak dibuat. **Unduh billing DJP** mengambil lembar kode billing dari DJP.
+- Mengirim, memutuskan data DJP, dan membuat ID billing hanya untuk grup **Administrator** Coretax (seperti izin SPT di
+  PajakMu); kunci API PajakMu perlu izin `spt:kirim` dan, untuk ID billing, `billing:tulis` atau `spt:kirim`.
+- Tahap SPT Tahunan tidak punya event webhook: gunakan **Segarkan**, **Cek hasil DJP**, atau **Baca dari PajakMu**.
+  **Unduh SPT** dan **Unduh BPE** mengambil PDF dari DJP lewat PajakMu (BPE setelah dilaporkan).
 
 ## Upgrade
 
@@ -307,6 +327,14 @@ Versi 18.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 18.0.1.14.0: **SPT Tahunan Badan** bisa diselesaikan dari Odoo: keputusan sumber data DJP (pakai data DJP terbaru,
+pertahankan isian, isian cadangan), **Kirim ke DJP** dengan penandatangan dari daftar PajakMu, **Cek hasil DJP**, dan ID
+billing PPh Pasal 29 beserta unduhan lembar billing (lihat **SPT Tahunan PPh Badan**). Butuh PajakMu dari 10 Des 2026
+(`POST /spt-tahunan/{id}/kirim`, `/keputusan-dasar`, `/terapkan-cadangan`, `/cek-hasil`, `/billing`; detail SPT memuat
+`dasar`, `penandatangan`, dan `billing`): perbarui PajakMu lebih dulu, baru upgrade modul. Dengan PajakMu lama, tombol
+menampilkan "butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru: penandatangan dan ID billing SPT Tahunan).
+Tombol Impor dan Unduh templat kini juga ada pada SPT yang ditolak DJP.
 
 Versi 18.0.1.13.0: formulir **Dokumen Lain** mengikuti dialog PajakMu (jenis transaksi dulu, pilihan detail dan kode
 dokumen menurut jenis, isian awal ekspor TD.00311 OSD.00704, sakelar pengganti dan luar negeri, masa pajak otomatis,
