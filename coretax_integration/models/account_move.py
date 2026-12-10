@@ -1,9 +1,14 @@
+import hashlib
+import json
 import logging
 import math
 import re
 
+import psycopg2.errors
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools import SQL
 
 from ..tools.client import AksaTaxError
 from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES
@@ -91,7 +96,7 @@ class AccountMove(models.Model):
 
     def _coretax_pajakmu_draft(self):
         """e-Faktur terakhir faktur ini bila masih draft di PajakMu (belum dikirim ke DJP), selain itu kosong. Mengirim
-        ulang faktur memperbarui draft ini dengan isi faktur terkini, bukan membuat e-Faktur baru."""
+        ulang faktur memperbarui draft ini dengan isi faktur terkini (bila isinya berubah), bukan membuat e-Faktur baru."""
         self.ensure_one()
         if self.coretax_state in SENDABLE_STATES and self.sudo().coretax_faktur_id.aksatax_id:
             return self.coretax_faktur_id
@@ -255,10 +260,12 @@ class AccountMove(models.Model):
 
     def _coretax_total_mismatch(self, faktur):
         """Pesan bila total PPN atau DPP nilai lain e-Faktur di PajakMu berbeda dengan Odoo (VAT dan OtherTaxBase XML
-        Coretax Odoo), selain itu False. Selisih pembulatan sampai Rp1 per baris diabaikan."""
+        Coretax Odoo), selain itu False. Selisih pembulatan diabaikan: Rp1 + Rp0,005 x jumlah barang per baris, karena
+        PajakMu menghitung DPP dari harga satuan 2 desimal x jumlah. Yang dicari selisih sistematis (mis. PPN 11/12 vs
+        12/12), bukan pembulatan."""
         self.ensure_one()
         efaktur_lines = self._coretax_efaktur_lines()
-        tolerance = max(1, len(efaktur_lines))
+        tolerance = max(1, sum(1 + 0.005 * abs(float(val["Qty"])) for _line, val in efaktur_lines))
         odoo_ppn = sum(float(val["VAT"]) for _line, val in efaktur_lines)
         odoo_dpp_lain = sum(float(val["OtherTaxBase"]) for _line, val in efaktur_lines)
         differences = []
@@ -354,7 +361,9 @@ class AccountMove(models.Model):
         """Buat e-Faktur di PajakMu untuk satu faktur, lalu (bila mode 'send')
         kirim ke DJP. e-Faktur terakhir yang masih draft di PajakMu diperbarui
         dengan isi faktur terkini (PUT), bukan dibuat baru, jadi isi lama tidak
-        pernah terkirim. Selalu menghasilkan dokumen coretax.faktur - yang gagal
+        pernah terkirim. Isi yang sama dengan yang terakhir dikirim tidak di-PUT
+        lagi: PUT mengembalikan e-Faktur Siap dikirim ke draft dan persetujuan di
+        PajakMu diulang. Selalu menghasilkan dokumen coretax.faktur - yang gagal
         berstatus 'Gagal - perlu tindakan' dengan pesan yang bisa dibaca."""
         self.ensure_one()
         connection = connection or self.env["coretax.connection"]._for_company(self.company_id)
@@ -368,9 +377,12 @@ class AccountMove(models.Model):
             raise UserError("\n".join(errors))
         if self.coretax_send_queued:
             self.coretax_send_queued = False  # dikirim sekarang: antrean kirim otomatis tidak mengirimnya lagi
+            # tersimpan sebelum PajakMu dihubungi: cron antrean melewati faktur yang sedang dikirim di sini
+            self.flush_recordset(["coretax_send_queued"])
         faktur = self._coretax_pajakmu_draft()
         if faktur:
-            faktur.send_mode = mode
+            # kode galat percobaan sebelumnya dihapus: setelah ini error_code hanya berisi hasil kiriman ini
+            faktur.write({"send_mode": mode, "error_code": False})
         else:
             replacing = self._coretax_replacing()
             previous = self.coretax_faktur_id
@@ -391,14 +403,24 @@ class AccountMove(models.Model):
                     "Coretax › Data Master › Lawan Transaksi, lalu kirim ulang.",
                     partner.display_name, partner._coretax_identity() or "-"), code="COUNTERPARTY_MISSING")
             payload = self._coretax_payload(counterparty, connection)
-            if update:
+            payload_hash = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+            if not update:
+                data = client.create_faktur(payload, faktur._idempotency_base())
+            elif faktur.payload_hash != payload_hash and (faktur.payload_hash or faktur.state != "validated"):
                 data = faktur._update_draft(client, payload)
             else:
-                data = client.create_faktur(payload, faktur._idempotency_base())
-            faktur._apply_remote(data)
+                # isi di PajakMu sudah sama, atau e-Faktur Siap dikirim dari sebelum versi 1.16 (belum punya sidik isi):
+                # tanpa PUT, supaya e-Faktur yang sudah disetujui di PajakMu tidak disetujui ulang
+                data = None
+                faktur.payload_hash = payload_hash
+            if data is not None:
+                faktur._apply_remote(data)
+                faktur.payload_hash = payload_hash
             mismatch = self._coretax_total_mismatch(faktur)
             if mismatch:
-                # draft PajakMu tetap tertaut (aksatax_id), tidak dikirim ke DJP; dicatat seperti kirim yang gagal
+                # draft PajakMu tetap tertaut (aksatax_id), tidak dikirim ke DJP; dicatat seperti kirim yang gagal.
+                # Kirim berikutnya menimpa draft dengan isi Odoo lagi (draft bisa sudah diubah di PajakMu).
+                faktur.payload_hash = False
                 raise AksaTaxError(mismatch, code="TOTAL_MISMATCH")
             if mode == "send":
                 # kunci baru per percobaan: jawaban kirim (mis. menunggu persetujuan) diputar ulang PajakMu 24 jam
@@ -422,13 +444,20 @@ class AccountMove(models.Model):
                 faktur.write({"state": "error", "last_error": exc.full_message()})
             faktur.message_post(body=_("Gagal mengirim ke PajakMu: %s", exc.full_message()))
             faktur.error_code = exc.code or ""
-            if self.env.context.get("coretax_auto"):
+            if self.env.context.get("coretax_auto") and exc.code != "RATE_LIMITED":
+                # dibatasi PajakMu: antrean mencobanya lagi sendiri, tanpa tindakan pengguna
                 faktur._schedule_fix_activity(_("e-Faktur gagal dikirim otomatis"))
             return faktur
-        if faktur.state != "pending_approval":  # yang menunggu persetujuan sudah dicatat _record_send_result
+        # yang menunggu persetujuan sudah dicatat _record_send_result; draft yang isinya sama tidak berubah di PajakMu
+        if faktur.state != "pending_approval" and (data is not None or mode == "send"):
             label = dict(STATES).get(faktur.state)
-            self.message_post(body=_("e-Faktur diperbarui di PajakMu (%s).", label) if update
-                              else _("e-Faktur dibuat di PajakMu (%s).", label))
+            if not update:
+                body = _("e-Faktur dibuat di PajakMu (%s).", label)
+            elif data is not None:
+                body = _("e-Faktur diperbarui di PajakMu (%s).", label)
+            else:
+                body = _("Draft e-Faktur di PajakMu dikirim (%s).", label)
+            self.message_post(body=body)
         return faktur
 
     def action_coretax_send(self):
@@ -554,20 +583,45 @@ class AccountMove(models.Model):
             if self.env["ir.cron"]._commit_progress(1, remaining=len(moves) - index) < AUTO_SEND_MIN_TIME:
                 break
 
-    def _coretax_send_from_queue(self):
-        """Kirim e-Faktur satu faktur dari antrean (jalur yang sama dengan Kirim e-Faktur, termasuk pengganti dan draft
-        PajakMu yang diperbarui). False bila PajakMu membatasi permintaan (dibatalkan, tetap antre). Kegagalan yang
-        membatalkan savepoint dicatat di faktur Odoo lewat savepoint kedua."""
+    def _coretax_lock_queued(self):
+        """Kunci baris faktur ini bila masih antre (SELECT ... FOR UPDATE NOWAIT). False bila sudah tidak antre (mis. sudah
+        dikirim lewat Kirim e-Faktur atau di-reset sejak antrean dibaca) atau sedang dikunci transaksi lain."""
         self.ensure_one()
         try:
             with self.env.cr.savepoint():
+                self.env.cr.execute(SQL("SELECT id FROM account_move WHERE id = %s AND coretax_send_queued "
+                                        "FOR UPDATE NOWAIT", self.id))
+                locked = bool(self.env.cr.fetchone())
+        except psycopg2.errors.LockNotAvailable:
+            return False
+        self.invalidate_recordset(["coretax_send_queued"])
+        return locked
+
+    def _coretax_send_from_queue(self):
+        """Kirim e-Faktur satu faktur dari antrean (jalur yang sama dengan Kirim e-Faktur, termasuk pengganti dan draft
+        PajakMu yang diperbarui). Faktur yang sudah tidak antre atau sedang dikunci transaksi lain dilewati. False bila
+        PajakMu membatasi permintaan: tetap antre; kiriman yang belum membuat draft di PajakMu dibatalkan, draft yang
+        sudah dibuat tetap tertaut dan dikirim putaran berikutnya. Kegagalan yang membatalkan savepoint dicatat di faktur
+        Odoo lewat savepoint kedua."""
+        self.ensure_one()
+        if not self._coretax_lock_queued():
+            return True
+        try:
+            with self.env.cr.savepoint():
                 self.coretax_send_queued = False
+                self.flush_recordset(["coretax_send_queued"])
                 connection = self.env["coretax.connection"]._for_company(self.company_id, raise_if_missing=False)
                 mode = self._coretax_auto_mode(connection)
                 if mode and self.coretax_can_send:
                     faktur = self.with_context(coretax_auto=True)._coretax_create_faktur(mode=mode, connection=connection)
                     if faktur.error_code == "RATE_LIMITED":
-                        raise CoretaxThrottled()
+                        if not faktur.aksatax_id:
+                            raise CoretaxThrottled()
+                        # tanpa tautan ini putaran berikutnya membuat e-Faktur baru (draft PajakMu ganda)
+                        faktur.last_error = _("Pengiriman ke DJP dibatasi PajakMu (terlalu banyak permintaan). Draft "
+                                              "e-Faktur sudah ada di PajakMu dan dicoba lagi otomatis sebentar lagi.")
+                        self.coretax_send_queued = True
+                        return False
         except CoretaxThrottled:
             return False
         except Exception as exc:  # noqa: BLE001 - satu faktur bermasalah tidak menghentikan antrean
@@ -666,6 +720,9 @@ class AccountMove(models.Model):
                 rules = [rule for rule in rules if not rule[0].startswith("ppn_")] + [(parent, 0)]
             return rules
         group = groups.get(tax.tax_group_id.id)
+        if group in ("ppn_non_luxury", "ppn_luxury") and not tax.amount:
+            # tarif 0 di grup PPN (mis. tax_PT6 "12% NCR", PPN masukan tidak dapat dikreditkan): DPP tetap dihitung
+            return [("ppn_zero", 0)]
         if group == "ppn_non_luxury" and abs(tax.amount - 11) > 1e-9:
             # hanya pajak 11% (DPP nilai lain 11/12) yang memakai aturan non-mewah PajakMu
             group = "ppn_generic" if tax.amount > 0 else None

@@ -337,14 +337,19 @@ Versi 17.0.1.16.0: perbaikan dari tinjauan kode modul.
 - **Kirim e-Faktur**: memakai koneksi PajakMu milik perusahaan faktur, bukan perusahaan yang sedang aktif. Satuan baris
   jasa diperiksa sebelum kirim: Unit (`UM.0018`) untuk jasa ditolak, pakai misalnya Jam, Hari, Kegiatan (`UM.0030`), atau
   Lainnya (`UM.0033`). Baris PPN non-mewah dikirim dengan DPP nilai lain 11/12 seperti `l10n_id_efaktur_coretax`, dan
-  total PPN serta DPP nilai lain dari PajakMu dibandingkan dengan Odoo sebelum dikirim ke DJP. Bila berbeda, e-Faktur
-  berhenti sebagai draft di PajakMu dengan keterangan kedua angka. NITKU cabang pembeli ikut dikirim. Faktur yang hanya
-  berisi PPh tidak lagi dianggap calon e-Faktur. Cek "tanggal di masa depan" memakai WIB.
+  total PPN serta DPP nilai lain dari PajakMu dibandingkan dengan Odoo sebelum dikirim ke DJP. Bila berbeda lebih dari
+  selisih pembulatan (Rp1 + Rp0,005 x jumlah barang per baris), e-Faktur berhenti sebagai draft di PajakMu dengan
+  keterangan kedua angka. NITKU cabang pembeli ikut dikirim. Faktur yang hanya berisi PPh tidak lagi dianggap calon
+  e-Faktur. Cek "tanggal di masa depan" memakai WIB.
 - **Draft di PajakMu**: faktur yang e-Faktur-nya masih draft di PajakMu dan diposting ulang memperbarui draft itu
-  (`PUT /faktur/{id}`) sebelum dikirim. **Kirim ke DJP** menolak faktur Odoo yang belum diposting.
+  (`PUT /faktur/{id}`) sebelum dikirim, hanya bila isinya berubah. e-Faktur **Siap dikirim** (sudah disetujui di
+  PajakMu) yang isinya sama langsung dikirim tanpa persetujuan ulang. **Kirim ke DJP** menolak faktur Odoo yang belum
+  diposting.
 - **Kirim lewat antrean**: e-Faktur otomatis setelah posting dan Dokumen Lain hasil impor **Langsung kirim ke DJP**
   dikirim oleh cron setelah transaksi posting atau impor selesai, biasanya dalam beberapa detik. Posting yang gagal tidak
-  lagi meninggalkan e-Faktur di DJP tanpa jejak di Odoo.
+  lagi meninggalkan e-Faktur di DJP tanpa jejak di Odoo. Faktur yang sudah dikirim lewat jalur lain tidak dikirim lagi
+  oleh cron. Bila PajakMu membatasi permintaan setelah draft dibuat, draft itu tetap tertaut dan dikirim putaran
+  berikutnya.
 - **Tidak ditemukan di PajakMu (404)**: e-Faktur, Dokumen Lain, dan bukti potong yang sudah dikirim tetap terkunci dan
   ditandai **Tidak ditemukan di PajakMu**. Hanya Administrator Coretax yang bisa **Lepas tautan PajakMu** setelah
   memeriksa di Coretax. Draft yang dihapus di PajakMu dilepas seperti sebelumnya.
@@ -354,14 +359,17 @@ Versi 17.0.1.16.0: perbaikan dari tinjauan kode modul.
 - **Bukti potong**: kirim ulang setelah timeout memakai kunci idempotensi yang sama. Tagihan tidak terkunci selamanya bila
   bupot dihapus atau dibetulkan di PajakMu; `bupot.amended` mengikuti bupot pengganti. Tanggal pemotongan dan dokumen
   referensi yang diisi user tidak ditimpa. DPP dibulatkan ke rupiah dan selisih PPh sekecil apa pun ditampilkan. Bupot
-  valas punya **Kurs pajak (KMK)** yang harus dicek sebelum dikirim.
-- **Nota retur**: nilai retur tidak boleh melebihi nota kredit.
+  valas punya **Kurs pajak (KMK)** yang harus dicek sebelum dikirim. Kiriman yang bentrok dengan kiriman sebelumnya
+  (`IDEMPOTENCY_CONFLICT`) bisa dilepas Administrator Coretax dengan **Lepas tautan PajakMu** setelah memeriksa PajakMu.
+- **Nota retur**: nilai retur tidak boleh melebihi nota kredit. DPP hanya dibatasi untuk nota kredit Rupiah, dan PPN
+  hanya bila nota kreditnya ber-PPN (mis. PPN masukan tidak dapat dikreditkan tidak membatasi PPN retur).
 - **Impor Dokumen Lain**: kolom identitas di templat berformat teks. NIK atau nomor dokumen yang terbaca sebagai angka
   ditolak. Angka seperti `1,500` dan `12%` dibaca dengan aturan yang jelas. Berkas dibatasi 10 MB.
 - **Faktur masukan**: pilihan dari beberapa perusahaan diproses lewat koneksi masing-masing. Masa kredit diperiksa (masa
   faktur sampai 3 masa sesudahnya) sebelum dikirim.
 - **Lawan transaksi**: **Cocokkan semua lawan transaksi** kini mencakup vendor dan kontak ber-NIK, dan NIK juga dicari
-  sebagai NPWP. Tombol lawan transaksi di kontak mensyaratkan grup Coretax.
+  sebagai NPWP. Bila PajakMu membatasi permintaan, pencocokan berhenti dan yang sudah cocok tetap tersimpan. Tombol lawan
+  transaksi di kontak mensyaratkan grup Coretax.
 - **Salinan database**: database yang dinetralkan (`neutralize`) mengosongkan API key dan webhook secret serta
   mematikan kirim otomatis, sehingga salinan produksi di staging tidak mengirim ke DJP.
 

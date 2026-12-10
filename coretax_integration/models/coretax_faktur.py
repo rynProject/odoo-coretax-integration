@@ -156,6 +156,10 @@ class CoretaxFaktur(models.Model):
                                   index=True, ondelete="set null")
     replaced_by_id = fields.Many2one("coretax.faktur", string="Diganti oleh", copy=False, readonly=True,
                                      ondelete="set null")
+    payload_hash = fields.Char(string="Sidik isi di PajakMu", readonly=True, copy=False,
+                               help="Sidik isi faktur Odoo yang terakhir dibuat/diperbarui di PajakMu. Isi yang sama tidak "
+                                    "diperbarui (PUT) lagi saat dikirim, karena PUT mengembalikan e-Faktur ke draft dan "
+                                    "persetujuan di PajakMu harus diulang.")
     send_attempt = fields.Integer(string="Percobaan kirim", default=0, readonly=True, copy=False)
     submitted_at = fields.Datetime(string="Dikirim ke DJP pada", readonly=True, copy=False)
     approval_step = fields.Char(string="Tahap persetujuan", readonly=True, copy=False,
@@ -551,8 +555,9 @@ class CoretaxFaktur(models.Model):
 
     # ── tindakan pengguna ─────────────────────────────────────────────
     def action_send_to_djp(self):
-        """Kirim e-Faktur yang masih draft di PajakMu ke DJP. Draft-nya lebih dulu diperbarui dengan isi faktur Odoo
-        terkini dan totalnya dibandingkan dengan Odoo (`_coretax_create_faktur`), jadi isi lama tidak pernah terkirim.
+        """Kirim e-Faktur yang masih draft di PajakMu ke DJP. Draft-nya lebih dulu diperbarui bila isi faktur Odoo berubah
+        sejak terakhir dikirim ke PajakMu, dan totalnya dibandingkan dengan Odoo (`_coretax_create_faktur`), jadi isi lama
+        tidak terkirim. Isi yang sama tidak diperbarui: e-Faktur Siap dikirim tidak perlu disetujui ulang.
         Kegagalan tersimpan di e-Faktur dan ditampilkan sebagai notifikasi, bukan galat yang membatalkan catatannya."""
         errors = []
         for rec in self:
