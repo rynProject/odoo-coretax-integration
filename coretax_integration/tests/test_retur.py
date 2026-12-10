@@ -425,6 +425,43 @@ class TestRetur(CoretaxTestCommon):
             retur.action_send()
         self.assertFalse(fake.calls)
 
+    def _in_retur_for(self, taxes, **bill_vals):
+        """Nota retur masukan atas nota kredit tagihan 100.000 dengan pajak `taxes` (DPP 100.000, PPN 11.000 di DJP)."""
+        self.partner_a.street = "Jl. Vendor 1"
+        bill = self.env["account.move"].create({
+            "move_type": "in_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
+            "coretax_vendor_tax_number": "040.002-26.00000099",
+            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 100000,
+                                         "tax_ids": [(6, 0, taxes.ids)]})], **bill_vals})
+        bill.action_post()
+        credit = self._credit_note(bill)
+        return self.env["coretax.retur"].create({
+            "sisi": "masukan", "move_id": credit.id, "nomor_faktur": FM_NOMOR, "faktur_masukan_id": FM_ID,
+            "nomor_dokumen_retur": "RTR/003", "tanggal_retur": "2026-10-05", "is_creditable": False,
+            "line_ids": [(0, 0, {"index": 0, "nama": "product_a", "retur_jumlah": 1, "retur_dpp": 100000,
+                                 "retur_dpp_lain": 91666.67, "retur_ppn": 11000})]})
+
+    def test_credit_note_cap_non_creditable_input_vat(self):
+        """PPN masukan tidak dapat dikreditkan (tax_PT6 "12% NCR", tarif 0 di grup non-mewah): DPP nota kredit tetap
+        dikenali, dan PPN nota kredit 0 tidak membatasi PPN retur (PPN faktur masukan di DJP tidak 0)."""
+        retur = self._in_retur_for(self._chart_tax("tax_PT6"))
+        self.assertEqual(retur.move_id._coretax_retur_amounts(), {"dpp": 100000, "ppn": 0, "ppnbm": 0, "tarif": 12})
+        self.assertFalse(retur._check_before_send())
+        retur.line_ids.retur_dpp = 100002
+        self.assertRegex("\n".join(retur._check_before_send()), "Total DPP retur .* melebihi DPP nota kredit")
+
+    def test_credit_note_cap_dpp_skipped_for_foreign_currency(self):
+        """Nota kredit valas: DPP DJP memakai kurs KMK, bukan kurs pembukuan, jadi DPP tidak dibatasi; PPN tetap."""
+        usd = self.setup_other_currency("USD", rates=[("2026-01-01", 0.0002)])  # 1 USD = 5.000 IDR
+        self.tax_purchase_a.amount = 12.0
+        retur = self._in_retur_for(self.tax_purchase_a, currency_id=usd.id)
+        amounts = retur.move_id._coretax_retur_amounts()
+        self.assertEqual((amounts["dpp"], amounts["ppn"]), (500000000, 60000000))
+        retur.line_ids.write({"retur_dpp": 600000000, "retur_ppn": 11000})
+        self.assertFalse(retur._check_before_send())
+        retur.line_ids.retur_ppn = 60000002
+        self.assertRegex("\n".join(retur._check_before_send()), "Total PPN retur .* melebihi PPN nota kredit")
+
     def test_send_rechecks_remainder_of_faktur_masukan(self):
         retur = self._in_retur()
         zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}

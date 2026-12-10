@@ -460,6 +460,30 @@ class TestPphBupot(PphTestCommon):
         self.assertEqual((bupot.state, bupot.version), ("error", 1))
         self.assertIn("mungkin sudah ada di PajakMu", bupot.last_error)
 
+    def test_idempotency_conflict_released_by_manager(self):
+        """Tanpa jalan keluar, setiap kirim ulang memakai kunci yang sama dan bentrok lagi. Administrator Coretax yang
+        sudah memeriksa PajakMu melepasnya: versi (kunci) naik dan kirim ulang membuat bukti potong baru."""
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        self.partner_a.with_company(bill.company_id).coretax_counterparty_id = CP_ID
+        _fake, patcher = self._patch({("POST", "/bupot-unifikasi"): (
+            409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "x"}})})
+        with patcher:
+            bupot.action_send_draft()
+        self.assertRecordValues(bupot, [{"state": "error", "version": 1, "error_code": "IDEMPOTENCY_CONFLICT"}])
+        user = self._plain_user("coretax_integration.group_coretax_user")
+        with self.assertRaises(AccessError):
+            bupot.with_user(user).action_coretax_release_link()
+        bupot.action_coretax_release_link()
+        self.assertRecordValues(bupot, [{"state": "error", "version": 2, "error_code": False, "aksatax_id": False}])
+        self.assertIn("PajakMu", bupot.message_ids[0].body)
+        self.assertIn(self.env.user.name, bupot.message_ids[0].body)
+        fake, patcher = self._patch({("POST", "/bupot-unifikasi"): (201, {"id": BUPOT_ID, "status": "DRAFT"})})
+        with patcher:
+            bupot.action_send_draft()
+        self.assertTrue(fake.calls[-1]["headers"]["Idempotency-Key"].endswith("-v2"))
+        self.assertEqual(bupot.state, "draft")
+
     def _at_pajakmu(self, state, **vals):
         bill = self._bill([(10_000_000, self.pph23)])
         bupot = self._teknik(bill)
