@@ -1,10 +1,17 @@
+from datetime import date, timedelta
 from unittest.mock import patch
 
-from odoo.exceptions import UserError
+import requests
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from ..models.coretax_bupot import DOK_DASAR, DOK_DASAR_PAJAKMU
-from .common import CP_ID, PphTestCommon
+from .common import CP_ID, FakeResponse, PphTestCommon
+
+BUPOT_ID = "55555555-5555-4555-8555-555555555555"
+NOT_FOUND = (404, {"error": {"code": "NOT_FOUND", "message": "Bukti potong tidak ditemukan"}})
 
 
 @tagged("post_install", "-at_install", "post_install_l10n")
@@ -55,8 +62,48 @@ class TestPphBupot(PphTestCommon):
         self.env["res.currency.rate"].create({"name": "2026-01-01", "rate": 0.0001, "currency_id": usd.id,
                                               "company_id": self.company_data["company"].id})  # 1 USD = 10.000 IDR
         bill = self._bill([(1_000, self.pph23)], currency_id=usd.id)
-        self.assertEqual(bill.coretax_bupot_ids.jumlah_bruto, 10_000_000)
-        self.assertEqual(bill.coretax_bupot_ids.pph_gl, 200_000)
+        bupot = bill.coretax_bupot_ids
+        # kurs pajak awal = kurs tagihan, jadi DPP sama dengan jurnal sampai kurs KMK diisi
+        self.assertRecordValues(bupot, [{"jumlah_bruto": 10_000_000, "pph_gl": 200_000, "kurs_pajak": 10_000,
+                                         "is_foreign_currency": True, "kurs_pajak_checked": False}])
+        with self.assertRaisesRegex(UserError, "Kurs pajak"):
+            bupot._check_before_send()
+        bupot.kurs_pajak = 15_000  # kurs KMK pada tanggal pemotongan
+        self.assertRecordValues(bupot, [{"jumlah_bruto": 15_000_000, "pph_estimasi": 300_000,
+                                         "kurs_pajak_checked": True}])
+        bupot._check_before_send()
+        # sinkron ulang dari tagihan memakai kurs pajak bupot, tidak menimpanya; jurnal tetap memakai kurs tagihan
+        bill.button_draft()
+        bill.action_post()
+        self.assertRecordValues(bupot, [{"kurs_pajak": 15_000, "jumlah_bruto": 15_000_000, "pph_gl": 200_000}])
+        idr_bupot = self._teknik(self._bill([(1_000, self.pph23)]))
+        self.assertRecordValues(idr_bupot, [{"is_foreign_currency": False, "kurs_pajak": 0}])
+        idr_bupot._check_before_send()
+
+    def test_foreign_currency_rate_confirmed_without_change(self):
+        usd = self.setup_other_currency("USD", rates=[("2026-01-01", 0.0001)])
+        bupot = self._bill([(1_000, self.pph23)], currency_id=usd.id).coretax_bupot_ids
+        bupot.kurs_pajak_checked = True
+        bupot._check_before_send()
+        self.assertEqual(bupot.jumlah_bruto, 10_000_000)
+
+    def test_dpp_rounded_half_up_and_estimate_matches_payload(self):
+        bill = self._bill([(1_000.50, self.pph23)])
+        bupot = self._teknik(bill)
+        # DPP Rupiah utuh, setengah ke atas; PPh perkiraan dari bruto yang sama dengan isi kiriman
+        self.assertRecordValues(bupot, [{"jumlah_bruto": 1_001, "pph_estimasi": 20}])
+        self.assertEqual(bupot._payload(CP_ID)["jumlahBruto"], 1_001)
+        # selisih di bawah Rp1 tetap terlihat (jurnal 20,01 vs perkiraan 20)
+        self.assertAlmostEqual(bupot.pph_selisih, 0.01)
+        manual = self.env["coretax.bupot"].create({
+            "partner_id": self.partner_a.id, "tax_object_id": self.obj_teknik.id, "jumlah_bruto": 1_002.5,
+            "dok_nomor": "X"})
+        # round() Python membulatkan 1002,5 ke 1002 (banker's); PajakMu menerima 1003 dan memotong dari 1003
+        self.assertEqual(manual._payload(CP_ID)["jumlahBruto"], 1_003)
+        self.assertEqual(manual.pph_estimasi, 20)
+        manual.write({"jumlah_bruto": 700_000, "tarif": 0.7})
+        # tarif desimal dihitung dengan bilangan bulat seperti PajakMu: float memberi 4.899
+        self.assertEqual(manual.pph_estimasi, 4_900)
 
     def test_analytic_split_still_one_bupot(self):
         plan = self.env["account.analytic.plan"].create({"name": "Proyek"})
@@ -167,6 +214,20 @@ class TestPphBupot(PphTestCommon):
         bill.button_draft()
         bill.action_post()
         self.assertRecordValues(bupot, [{"fasilitas": "SKD", "nomor_fasilitas": "SKD-1"}])
+
+    def test_repost_keeps_user_date_and_document(self):
+        bill = self._three_lines()
+        bupot = self._teknik(bill)
+        user_vals = {"tanggal_pemotongan": date(2026, 10, 20), "dok_jenis": "04", "dok_nomor": "KONTRAK-7",
+                     "dok_tanggal": date(2026, 9, 15)}
+        bupot.write(user_vals)
+        bill.button_draft()
+        bill.invoice_line_ids[0].price_unit = 20_000_000
+        bill.partner_id = self.partner_b
+        bill.action_post()
+        # isian pengguna tetap; penerima, kode objek, tarif, dan DPP mengikuti tagihan
+        self.assertRecordValues(bupot, [{**user_vals, "partner_id": self.partner_b.id, "tarif": 2.0,
+                                         "jumlah_bruto": 25_000_000}])
 
     def _teknik(self, bill):
         return bill.coretax_bupot_ids.filtered(lambda b: b.tax_object_id == self.obj_teknik and b.state != "rejected")
@@ -361,3 +422,124 @@ class TestPphBupot(PphTestCommon):
         tax.coretax_tax_object_id = self.obj_teknik
         refund = bill._reverse_moves([{"invoice_date": bill.invoice_date}], cancel=True)
         self.assertEqual(refund.invoice_line_ids.coretax_tax_object_id, self.obj_teknik)
+
+    # --- review 1.12: kirim ulang, bupot hilang atau diganti di PajakMu ---
+
+    def test_send_error_keeps_version_for_transient_and_conflict(self):
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        self.partner_a.with_company(bill.company_id).coretax_counterparty_id = CP_ID
+
+        def timeout(params, body):
+            raise requests.Timeout("habis waktu")
+
+        unavailable = FakeResponse(503, {"error": {"code": "UNAVAILABLE", "message": "x"}}, headers={"Retry-After": "0"})
+        keys = []
+        for code, answer, version in (
+                ("TIMEOUT", timeout, 1), ("UNAVAILABLE", unavailable, 1),
+                ("IDEMPOTENCY_CONFLICT", (409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "x"}}), 1),
+                ("VALIDATION", (422, {"error": {"code": "VALIDATION", "message": "Tarif salah"}}), 2)):
+            fake, patcher = self._patch({("POST", "/bupot-unifikasi"): answer})
+            with patcher:
+                bupot.action_send_draft()
+            keys.append(fake.calls[-1]["headers"]["Idempotency-Key"])
+            self.assertEqual((bupot.state, bupot.version), ("error", version), code)
+        # kiriman yang mungkin sudah diterima PajakMu diulang dengan kunci yang sama (v1)
+        self.assertEqual(len(set(keys)), 1)
+        self.assertTrue(keys[0].endswith("-v1"))
+        fake, patcher = self._patch({("POST", "/bupot-unifikasi"): (201, {"id": BUPOT_ID, "status": "DRAFT"})})
+        with patcher:
+            bupot.action_send_draft()
+        self.assertTrue(fake.calls[-1]["headers"]["Idempotency-Key"].endswith("-v2"))
+        self.assertEqual(bupot.state, "draft")
+
+    def test_send_idempotency_conflict_asks_to_check_pajakmu(self):
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        self.partner_a.with_company(bill.company_id).coretax_counterparty_id = CP_ID
+        _fake, patcher = self._patch({("POST", "/bupot-unifikasi"): (
+            409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "x"}})})
+        with patcher:
+            bupot.action_send_draft()
+        self.assertEqual((bupot.state, bupot.version), ("error", 1))
+        self.assertIn("mungkin sudah ada di PajakMu", bupot.last_error)
+
+    def _at_pajakmu(self, state, **vals):
+        bill = self._bill([(10_000_000, self.pph23)])
+        bupot = self._teknik(bill)
+        bupot.write({"aksatax_id": BUPOT_ID, "state": state, **vals})
+        return bill, bupot
+
+    def _refresh(self, bupot, answer):
+        fake, patcher = self._patch({("GET", f"/dokumen/bupot-unifikasi/{BUPOT_ID}"): answer})
+        with patcher:
+            bupot.action_refresh()
+        return fake
+
+    def test_refresh_not_found_draft_unlocks_bill(self):
+        bill, bupot = self._at_pajakmu("draft")
+        self._refresh(bupot, NOT_FOUND)
+        # draf dihapus di PajakMu: tautan lepas, versi naik (kirim ulang tidak memutar ulang jawaban lama)
+        self.assertRecordValues(bupot, [{"state": "error", "aksatax_id": False, "version": 2, "error_code": False}])
+        self.assertIn("tidak ditemukan di PajakMu", bupot.last_error)
+        self.assertIn(BUPOT_ID, bupot.message_ids[0].body)
+        bill.button_draft()
+        self.assertEqual(bill.state, "draft")
+
+    def test_refresh_not_found_sent_keeps_link_until_manager_releases(self):
+        bill, bupot = self._at_pajakmu("submitted", nomor_bupot="2600000001")
+        self._refresh(bupot, NOT_FOUND)
+        self.assertRecordValues(bupot, [{"state": "submitted", "aksatax_id": BUPOT_ID, "error_code": "NOT_FOUND",
+                                         "version": 1}])
+        self.assertIn("tidak ditemukan di PajakMu", bupot.last_error)
+        with self.assertRaisesRegex(UserError, "PajakMu"):
+            bill.button_draft()
+        # sinkron berkala tidak menanyakannya lagi
+        bupot.last_sync = fields.Datetime.now() - timedelta(hours=1)
+        fake, patcher = self._patch({})
+        with patcher:
+            self.connection._refresh_pending(self.connection._client())
+        self.assertFalse([c for c in fake.calls if BUPOT_ID in c["path"]])
+        user = self._plain_user("coretax_integration.group_coretax_user")
+        with self.assertRaises(AccessError):
+            bupot.with_user(user).action_coretax_release_link()
+        bupot.action_coretax_release_link()
+        self.assertRecordValues(bupot, [{"state": "error", "aksatax_id": False, "error_code": False, "version": 2}])
+        self.assertIn("dilepas", bupot.message_ids[0].body)
+        bill.button_draft()
+        self.assertEqual(bill.state, "draft")
+
+    def test_refresh_found_again_clears_not_found(self):
+        _bill, bupot = self._at_pajakmu("submitted", error_code="NOT_FOUND", last_error="x")
+        self._refresh(bupot, (200, {"jenis": "bupot-unifikasi", "id": BUPOT_ID, "status": "APPROVED",
+                                    "nomor": "2600000001", "lastError": None}))
+        self.assertRecordValues(bupot, [{"state": "approved", "error_code": False, "last_error": False,
+                                         "nomor_bupot": "2600000001"}])
+
+    def test_sync_polls_draft_bupot(self):
+        _bill, bupot = self._at_pajakmu("draft", last_sync=fields.Datetime.now() - timedelta(hours=1))
+        _fake, patcher = self._patch({
+            ("GET", f"/dokumen/bupot-unifikasi/{BUPOT_ID}"): NOT_FOUND,
+            ("GET", "/events"): (200, {"data": [], "next_after": 0, "has_more": False}),
+        })
+        with patcher:
+            self.connection._sync()
+        self.assertRecordValues(bupot, [{"state": "error", "aksatax_id": False}])
+
+    def test_release_link_only_when_not_found_or_replaced(self):
+        bill, bupot = self._at_pajakmu("approved")
+        with self.assertRaisesRegex(UserError, "hanya bisa dilepas"):
+            bupot.action_coretax_release_link()
+        # diganti pembetulan yang tidak dikenal Odoo: tetap mengunci tagihan sampai tautannya dilepas
+        bupot.state = "replaced"
+        with self.assertRaisesRegex(UserError, "PajakMu"):
+            bill.button_draft()
+        bupot.action_coretax_release_link()
+        self.assertFalse(bupot.aksatax_id)
+        bill.button_draft()
+        self.assertEqual(bill.state, "draft")
+
+    def test_error_bupot_does_not_lock_bill(self):
+        bill, _bupot = self._at_pajakmu("error")
+        bill.button_draft()
+        self.assertEqual(bill.state, "draft")

@@ -1014,7 +1014,7 @@ class CoretaxFaktur(models.Model):
                 ("approved_month", _("Disetujui bulan ini"), "success",
                  [("state", "=", "approved")] + month_domain("tanggal_pemotongan"), "approved_month"),
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
-            ], [("state", "in", ["error", "rejected"])])
+            ], ["|", ("state", "in", ["error", "rejected"]), ("error_code", "=", "NOT_FOUND")])
         faktur_masukan = section(
             "faktur_masukan", _("Faktur Masukan"), "fa-inbox", "coretax.faktur.masukan", "tanggal_faktur",
             "coretax_integration.action_coretax_faktur_masukan", [
