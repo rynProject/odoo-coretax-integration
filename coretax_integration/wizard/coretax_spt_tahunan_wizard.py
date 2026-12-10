@@ -176,6 +176,12 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
             values["signer_id"] = signer.id
         return values
 
+    @api.onchange("signer_id")
+    def _onchange_signer_id(self):
+        # Konfirmasi Kode Otorisasi habis berlaku untuk penandatangan yang pesannya ditampilkan, bukan orang lain.
+        self.expired_note = False
+        self.renew_expired = False
+
     def _payload(self):
         self.ensure_one()
         spt = self.spt_id
@@ -255,6 +261,10 @@ class CoretaxSptTahunanBillingWizard(models.TransientModel):
         result = spt._call("create_spt_tahunan_billing", spt.aksatax_id, amount, f"odoo-spt-tahunan-billing-{self.token}")
         spt._apply_spt(result.get("spt") or {})
         latest = spt.billing_ids[:1]
+        if latest.status == "PENDING":
+            message = _("ID billing untuk %s diminta, tetapi statusnya di PJAP belum pasti. Segarkan SPT ini beberapa saat "
+                        "lagi sebelum membayar; jangan buat ID billing baru.", spt.name)
+            return spt._notify(message, kind="warning")
         if latest and latest.kode_billing:
             message = _("ID billing %(kode)s dibuat untuk %(spt)s. Bayar dengan kode itu, lalu cek hasil DJP.",
                         kode=latest.kode_label, spt=spt.name)
