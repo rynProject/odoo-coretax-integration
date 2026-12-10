@@ -10,7 +10,7 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 | Fitur | Keterangan |
 |---|---|
 | Kirim e-Faktur | Dari faktur pelanggan (tombol **Kirim e-Faktur**), tombol **Kirim** per baris, atau banyak sekaligus (centang di **e-Faktur › Siap dikirim**). Pilihannya: langsung kirim ke DJP, atau simpan sebagai draft di PajakMu untuk disetujui di sana. |
-| Pemeriksaan sebelum kirim | Sebelum mengirim, setiap faktur diperiksa: NPWP/NIK pelanggan, kode transaksi, kode barang/jasa, mata uang IDR, kelompok pajak, tanggal. Pesannya ditulis dalam bahasa yang mudah dipahami. |
+| Pemeriksaan sebelum kirim | Sebelum mengirim, setiap faktur diperiksa: NPWP/NIK pelanggan, kode transaksi, kode barang/jasa, satuan yang cocok dengan jenis barang/jasa, mata uang IDR, kelompok pajak, tanggal (WIB). Total PPN dan DPP nilai lain hasil hitungan PajakMu dibandingkan dengan Odoo sebelum dikirim ke DJP. Pesannya ditulis dalam bahasa yang mudah dipahami. |
 | Status otomatis | Odoo menanyakan kabar terbaru ke PajakMu setiap menit; tiap e-Faktur dicek ulang menurut umurnya (60 detik di 10 menit pertama, lalu 5 menit, lalu 15 menit) dan yang sedang diproses DJP "disenggol" lewat PajakMu agar DJP diperiksa saat itu juga. Bisa juga memakai webhook bertanda tangan HMAC supaya lebih cepat (header `X-PajakMu-*` atau `AksaTax-*`). Status, nomor faktur pajak, status lapor SPT Masa PPN, dan penggantian faktur/bukti potong yang dibuat di PajakMu tampil di Odoo. |
 | Perlu tindakan | e-Faktur yang ditolak DJP atau gagal dikirim dikumpulkan di satu daftar, lengkap dengan alasannya dan tombol **Buat ulang e-Faktur**. Penanggung jawab faktur juga menerima **aktivitas** "Perbaiki e-Faktur" di Odoo. |
 | Batal e-Faktur | Tombol **Batalkan e-Faktur** di faktur yang sudah disetujui meminta alasan (minimal 5 karakter). Status menjadi **Proses batal**, lalu **Dibatalkan**. Ditahan selama e-Faktur masih punya nota retur aktif. |
@@ -29,7 +29,7 @@ Modul ada di folder [`coretax_integration/`](coretax_integration/).
 | Pengaman bukti potong | Tagihan yang bukti potongnya sudah ada di PajakMu tidak bisa direset, dibatalkan, atau dihapus. Bukti potong yang belum dikirim ikut diperbarui saat diposting ulang dan dihapus bila tagihan dibatalkan atau dihapus. Nota kredit mengurangi DPP; bila bukti potong sudah di PajakMu, muncul peringatan dan aktivitas pembetulan per bukti potong. |
 | Pajak PPh | Saat modul dipasang, pajak PPh bawaan (PPh 23, PPh 23 SKB, PPh 4(2) sewa, PPh 26) dimuat otomatis untuk perusahaan yang memakai chart template `id`, beserta akun Hutang Pajak PPh 26 (21210060) yang belum ada di chart Odoo 18. Tagihan lama tanpa PPh tidak berubah. |
 | Ringkasan | Layar kerja harian. **Yang perlu dikerjakan** mengurutkan tindakan: e-Faktur dan dokumen yang ditolak atau gagal lebih dulu, lalu yang menunggu Anda (faktur siap dikirim, draft di PajakMu, SPT yang perlu diisi), lalu data master yang kurang. Tiap baris punya satu tombol ke daftar yang sudah disaring. Di sampingnya **Alur e-Faktur** (siap dikirim, draft, diproses DJP, disetujui bulan ini) dan **Masa pajak** berjalan (DPP dan PPN yang disetujui, komposisi status). Di bawahnya e-Faktur yang terakhir berubah dan **Modul lain** (jumlah per status, Impor, Segarkan, Baca, Buat). Selama koneksi belum terhubung atau belum ada e-Faktur, panel **Persiapan** menunjukkan empat langkah awal. |
-| Riwayat Sinkronisasi | Setiap panggilan ke PajakMu tercatat selama 90 hari, termasuk ID Permintaan untuk dukungan PajakMu. API key tidak pernah ikut dicatat. |
+| Riwayat Sinkronisasi | Setiap panggilan ke PajakMu tercatat selama 90 hari, termasuk ID Permintaan untuk dukungan PajakMu. API key tidak pernah ikut dicatat; NIK, alamat, email, dan telepon disamarkan. |
 | Pengaman | Faktur yang e-Faktur-nya sedang diproses atau sudah disetujui DJP tidak bisa dikembalikan ke draft atau dibatalkan di Odoo sebelum e-Faktur-nya dibatalkan di PajakMu. |
 
 ## Struktur menu
@@ -96,7 +96,7 @@ Hak akses ada dua tingkat:
    2. Pilih cara mengirim: manual dari faktur, atau otomatis saat faktur diposting.
    3. Opsional: pilih **Webhook**. Salin **Alamat webhook untuk PajakMu** ke PajakMu › Integrasi › Webhook, lalu
       tempel **Webhook Secret** (`whsec_…`) ke Odoo. Alamat Odoo harus bisa diakses dari internet (https).
-4. Klik **Cocokkan semua pelanggan** (di Ringkasan atau form Koneksi). Yang tidak ketemu bisa didaftarkan dari
+4. Klik **Cocokkan semua lawan transaksi** (di Ringkasan atau form Koneksi). Yang tidak ketemu bisa didaftarkan dari
    **Data Master › Lawan Transaksi** (tombol **Daftarkan ke PajakMu**); yang ganda dicocokkan manual.
 5. Pasang **Kode Barang/Jasa Coretax** di produk (tab Akuntansi). Produk tanpa kode akan memakai kode umum `000000`.
 
@@ -332,6 +332,41 @@ Versi 18.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 18.0.1.16.0: perbaikan dari tinjauan kode modul.
+- **Kirim e-Faktur**: memakai koneksi PajakMu milik perusahaan faktur, bukan perusahaan yang sedang aktif. Satuan baris
+  jasa diperiksa sebelum kirim: Unit (`UM.0018`) untuk jasa ditolak, pakai misalnya Jam, Hari, Kegiatan (`UM.0030`), atau
+  Lainnya (`UM.0033`). Baris PPN non-mewah dikirim dengan DPP nilai lain 11/12 seperti `l10n_id_efaktur_coretax`, dan
+  total PPN serta DPP nilai lain dari PajakMu dibandingkan dengan Odoo sebelum dikirim ke DJP. Bila berbeda, e-Faktur
+  berhenti sebagai draft di PajakMu dengan keterangan kedua angka. NITKU cabang pembeli ikut dikirim. Faktur yang hanya
+  berisi PPh tidak lagi dianggap calon e-Faktur. Cek "tanggal di masa depan" memakai WIB.
+- **Draft di PajakMu**: faktur yang e-Faktur-nya masih draft di PajakMu dan diposting ulang memperbarui draft itu
+  (`PUT /faktur/{id}`) sebelum dikirim. **Kirim ke DJP** menolak faktur Odoo yang belum diposting.
+- **Kirim lewat antrean**: e-Faktur otomatis setelah posting dan Dokumen Lain hasil impor **Langsung kirim ke DJP**
+  dikirim oleh cron setelah transaksi posting atau impor selesai, biasanya dalam beberapa detik. Posting yang gagal tidak
+  lagi meninggalkan e-Faktur di DJP tanpa jejak di Odoo.
+- **Tidak ditemukan di PajakMu (404)**: e-Faktur, Dokumen Lain, dan bukti potong yang sudah dikirim tetap terkunci dan
+  ditandai **Tidak ditemukan di PajakMu**. Hanya Administrator Coretax yang bisa **Lepas tautan PajakMu** setelah
+  memeriksa di Coretax. Draft yang dihapus di PajakMu dilepas seperti sebelumnya.
+- **Sinkron**: satu event atau dokumen yang bermasalah tidak lagi menghentikan sinkron perusahaan. Event yang sama dari
+  webhook dan polling hanya diterapkan sekali, dan event lama tidak menimpa status yang lebih baru. Galat sinkron tampil
+  di koneksi. Pesan galat kirim dan batal tidak lagi hilang.
+- **Bukti potong**: kirim ulang setelah timeout memakai kunci idempotensi yang sama. Tagihan tidak terkunci selamanya bila
+  bupot dihapus atau dibetulkan di PajakMu; `bupot.amended` mengikuti bupot pengganti. Tanggal pemotongan dan dokumen
+  referensi yang diisi user tidak ditimpa. DPP dibulatkan ke rupiah dan selisih PPh sekecil apa pun ditampilkan. Bupot
+  valas punya **Kurs pajak (KMK)** yang harus dicek sebelum dikirim.
+- **Nota retur**: nilai retur tidak boleh melebihi nota kredit.
+- **Impor Dokumen Lain**: kolom identitas di templat berformat teks. NIK atau nomor dokumen yang terbaca sebagai angka
+  ditolak. Angka seperti `1,500` dan `12%` dibaca dengan aturan yang jelas. Berkas dibatasi 10 MB.
+- **Faktur masukan**: pilihan dari beberapa perusahaan diproses lewat koneksi masing-masing. Masa kredit diperiksa (masa
+  faktur sampai 3 masa sesudahnya) sebelum dikirim.
+- **Lawan transaksi**: **Cocokkan semua lawan transaksi** kini mencakup vendor dan kontak ber-NIK, dan NIK juga dicari
+  sebagai NPWP. Tombol lawan transaksi di kontak mensyaratkan grup Coretax.
+- **Salinan database**: database yang dinetralkan (`neutralize`) mengosongkan API key dan webhook secret serta
+  mematikan kirim otomatis, sehingga salinan produksi di staging tidak mengirim ke DJP.
+
+Butuh PajakMu yang menerima `PUT /faktur/{id}`. Dengan PajakMu lama, draft tidak diperbarui dan pengiriman berhenti
+dengan pesan yang jelas. Tidak ada migrasi data.
 
 Versi 18.0.1.15.0: Odoo mengikuti event `faktur.pdf_ready`. Coretax kadang baru menerbitkan PDF beberapa jam sesudah
 e-Faktur disetujui; begitu event ini datang (putaran sinkron atau webhook), PDF Faktur Pajak yang belum tersimpan dicoba
