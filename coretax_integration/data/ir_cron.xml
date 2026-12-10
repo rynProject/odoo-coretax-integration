@@ -37,4 +37,16 @@
         <field name="interval_type">minutes</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- Kirim draf Dokumen Lain hasil impor "Langsung kirim ke DJP", satu per satu di luar transaksi impor. Dipicu
+         segera setelah impor; jadwal berkala mengirim sisanya setelah PajakMu membatasi permintaan. -->
+    <record id="ir_cron_coretax_dokumen_lain_send" model="ir.cron">
+        <field name="name">Coretax: kirim Dokumen Lain hasil impor</field>
+        <field name="model_id" ref="model_coretax_dokumen_lain"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_send_queued()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>
