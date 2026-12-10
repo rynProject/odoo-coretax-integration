@@ -13,6 +13,7 @@
                 <filter name="approved" string="Disetujui DJP" domain="[('state', '=', 'approved')]"/>
                 <filter name="pdf_ready" string="PDF siap" domain="[('pdf_state', '=', 'ready')]"/>
                 <filter name="draft" string="Draft di PajakMu" domain="[('state', '=', 'draft')]"/>
+                <filter name="not_found" string="Tidak ditemukan di PajakMu" domain="[('error_code', '=', 'NOT_FOUND')]"/>
                 <separator/>
                 <filter name="this_month" string="Bulan ini"
                         domain="[('invoice_date', '&gt;=', (context_today() + relativedelta(day=1)).strftime('%Y-%m-%d'))]"/>
@@ -108,6 +109,9 @@
                     <button name="action_retry_pdf" type="object" string="Siapkan ulang PDF" icon="fa-repeat" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('pdf_state', '!=', 'failed')]}" />
                     <button name="action_refresh_pdf" type="object" string="Perbarui PDF" icon="fa-refresh" groups="coretax_integration.group_coretax_user" help="Ambil ulang PDF dari PajakMu dan timpa lampiran di faktur." attrs="{'invisible': [('pdf_state', '!=', 'ready')]}" />
                     <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                            groups="coretax_integration.group_coretax_manager"
+                            confirm="Lepas tautan e-Faktur ini dari PajakMu? e-Faktur menjadi Gagal tanpa ID PajakMu, faktur Odoo tidak terkunci lagi, dan e-Faktur bisa dibuat ulang. Pastikan dulu e-Faktur ini tidak berlaku di DJP, supaya tidak terbit dua kali." attrs="{'invisible': ['|', ('error_code', '!=', 'NOT_FOUND'), ('state', 'in', ['rejected', 'cancelled', 'error'])]}" />
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,processing,approved"/>
                 </header>
                 <sheet>
@@ -124,6 +128,7 @@
                     <field name="active" invisible="1"/>
                     <field name="aksatax_id" invisible="1"/>
                     <field name="attention" invisible="1"/>
+                    <field name="error_code" invisible="1"/>
                     <field name="replace_requested" invisible="1"/>
                     <field name="pdf_state" invisible="1"/>
                     <field name="replacement_state" invisible="1"/>
@@ -169,7 +174,7 @@
                         <div><strong>PDF Faktur Pajak belum berhasil disiapkan.</strong> <field name="pdf_error" class="d-inline" readonly="1"/>
                             Klik <b>Siapkan ulang PDF</b> untuk mencoba lagi.</div>
                     </div>
-                    <div class="alert alert-info d-flex gap-2" role="status" attrs="{'invisible': [('state', 'not in', ['submitted', 'processing', 'cancel_requested'])]}">
+                    <div class="alert alert-info d-flex gap-2" role="status" attrs="{'invisible': ['|', ('state', 'not in', ['submitted', 'processing', 'cancel_requested']), ('error_code', '=', 'NOT_FOUND')]}">
                         <i title="Sedang diproses" class="fa fa-hourglass-half fa-lg mt-1"/>
                         <div><strong>Sedang diproses DJP.</strong> Odoo memperbarui status otomatis setiap menit - tidak perlu melakukan apa pun.</div>
                     </div>
@@ -195,7 +200,7 @@
                         <div>
                             <strong>Perlu tindakan.</strong>
                             <field name="last_error" class="d-block" readonly="1"/>
-                            <div class="small mt-1">
+                            <div class="small mt-1" attrs="{'invisible': [('error_code', '=', 'NOT_FOUND'), ('state', 'not in', ['rejected', 'cancelled', 'error'])]}">
                                 Perbaiki datanya (di faktur, pelanggan, atau di PajakMu), lalu klik
                                 <b attrs="{'invisible': [('state', 'not in', ['rejected', 'cancelled', 'error'])]}">Buat ulang e-Faktur</b>
                                 <b attrs="{'invisible': [('state', 'in', ['rejected', 'cancelled', 'error'])]}">Kirim ke DJP</b>.

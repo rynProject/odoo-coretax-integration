@@ -4,8 +4,9 @@ from freezegun import freeze_time
 
 from odoo.exceptions import UserError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
-from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
+from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
 
 
 @tagged("post_install", "-at_install", "post_install_l10n")
@@ -236,6 +237,72 @@ class TestCoretaxFlow(CoretaxTestCommon):
             wizard.action_send()
         self.assertEqual(wizard.line_ids.result, "failed")
         self.assertIn("Rp 10.800", wizard.line_ids.result_message)
+
+    # ── kirim otomatis lewat antrean, di luar transaksi posting (A7) ──
+    def _run_send_cron(self):
+        # cron kirim otomatis menyimpan per faktur lewat ir.cron._commit_progress; commit dilarang di dalam uji
+        with patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=float("inf")) as commit:
+            self.env["account.move"]._cron_coretax_send_queued()
+        return commit
+
+    def test_auto_send_runs_in_cron_after_posting(self):
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        fake, patcher = self._patch({
+            ("POST", "/faktur"): (201, faktur_body()),
+            ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"}),
+        })
+        cron = self.env.ref("coretax_integration.ir_cron_coretax_send")
+        with patcher, patch.object(type(cron), "_trigger") as trigger:
+            move = self._invoice()
+        self.assertEqual(fake.calls, [], "posting tidak menghubungi PajakMu")
+        self.assertTrue(move.coretax_send_queued)
+        self.assertFalse(move.coretax_faktur_id)
+        trigger.assert_called_once()
+        with patcher:
+            commit = self._run_send_cron()
+        self.assertEqual(commit.call_count, 1, "disimpan per faktur")
+        self.assertFalse(move.coretax_send_queued)
+        self.assertEqual(move.coretax_state, "submitted")
+        self.assertEqual([c["path"] for c in fake.calls], ["/faktur", f"/faktur/{FAKTUR_ID}/kirim"])
+
+    def test_reset_or_cancel_removes_invoice_from_send_queue(self):
+        self.connection.auto_mode = "draft"
+        for action in ("button_draft", "button_cancel"):
+            with patch.object(type(self.env["ir.cron"]), "_trigger"):
+                move = self._invoice()
+            self.assertTrue(move.coretax_send_queued)
+            getattr(move, action)()
+            self.assertFalse(move.coretax_send_queued, action)
+        fake, patcher = self._patch({})
+        with patcher:
+            self._run_send_cron()
+        self.assertEqual(fake.calls, [])
+
+    def test_auto_send_unexpected_error_is_recorded_on_invoice(self):
+        self.connection.auto_mode = "send"
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        with patch.object(type(move), "_coretax_create_faktur", side_effect=RuntimeError("soket tertutup")), \
+                mute_logger("odoo.addons.coretax_integration.models.account_move"):
+            self._run_send_cron()
+        self.assertFalse(move.coretax_send_queued, "tidak diulang terus-menerus")
+        self.assertIn("soket tertutup", " ".join(move.message_ids.mapped("body")))
+        self.assertEqual(len(move.activity_ids), 1)
+        self.assertTrue(move.coretax_can_send, "bisa dikirim lagi dari faktur")
+
+    def test_auto_send_rate_limited_stays_queued(self):
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        _fake, patcher = self._patch({("POST", "/faktur"): FakeResponse(
+            429, {"error": {"code": "RATE_LIMITED", "message": "Terlalu banyak permintaan"}}, headers={"Retry-After": "0"})})
+        with patcher:
+            commit = self._run_send_cron()
+        self.assertTrue(move.coretax_send_queued, "dibatasi PajakMu: tetap antre untuk putaran berikutnya")
+        self.assertFalse(move.with_context(active_test=False).coretax_faktur_ids)
+        commit.assert_called_once_with(remaining=0)
 
     # ── hanya faktur ber-PPN (P2-a) ───────────────────────────────────
     def test_only_invoices_with_ppn_are_candidates(self):

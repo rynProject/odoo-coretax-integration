@@ -10,6 +10,7 @@
                 <field name="coretax_state" invisible="1"/>
                 <field name="coretax_pdf_state" invisible="1"/>
                 <field name="coretax_replacement_state" invisible="1"/>
+                <field name="coretax_send_queued" invisible="1"/>
                 <button name="action_coretax_send" type="object" string="Kirim e-Faktur" class="btn-primary" icon="fa-paper-plane" groups="coretax_integration.group_coretax_user" help="Kirim faktur ini ke DJP lewat PajakMu (Coretax)." attrs="{'invisible': [('coretax_can_send', '=', False)]}" />
                 <button name="action_coretax_open_item_wizard" type="object" string="Atur barang/jasa e-Faktur" icon="fa-list-alt" groups="coretax_integration.group_coretax_user" help="Pilih Barang atau Jasa dan kode barang/jasa Coretax tiap baris sebelum dikirim." attrs="{'invisible': [('coretax_can_send', '=', False)]}" />
                 <button name="action_coretax_refresh" type="object" string="Perbarui status e-Faktur" icon="fa-refresh" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_state', 'not in', ['submitted', 'processing', 'cancel_requested', 'draft', 'pending_approval', 'validated'])]}" />
@@ -56,6 +57,11 @@
                 <field name="coretax_tax_object_id" string="Kode objek" optional="show" options="{'no_create': True}" attrs="{'column_invisible': [('parent.move_type', 'not in', ['in_invoice', 'in_receipt', 'in_refund'])]}" />
             </xpath>
             <xpath expr="//div[@name='button_box']" position="after">
+                <div class="alert alert-info py-2" role="status"
+                     groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_send_queued', '=', False)]}">
+                    <i title="Dalam antrean" class="fa fa-clock-o"/> e-Faktur sedang dikirim ke PajakMu di latar belakang.
+                    Statusnya muncul di sini sebentar lagi.
+                </div>
                 <div class="alert alert-success py-2" role="status" groups="coretax_integration.group_coretax_user" attrs="{'invisible': [('coretax_state', '!=', 'approved')]}">
                     <i title="Berhasil" class="fa fa-check-circle"/> e-Faktur disetujui DJP · Nomor Faktur Pajak
                     <field name="coretax_nomor_faktur" class="d-inline fw-bold" readonly="1"/>

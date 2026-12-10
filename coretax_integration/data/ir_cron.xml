@@ -27,4 +27,16 @@
         <field name="numbercall">-1</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- Kirim e-Faktur otomatis faktur pelanggan yang baru diposting, satu per satu di luar transaksi posting.
+         Dipicu segera saat faktur diposting; jadwal berkala mengirim sisanya setelah PajakMu membatasi permintaan. -->
+    <record id="ir_cron_coretax_send" model="ir.cron">
+        <field name="name">Coretax: kirim e-Faktur otomatis faktur yang diposting</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_coretax_send_queued()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>
