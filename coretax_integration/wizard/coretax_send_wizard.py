@@ -41,12 +41,14 @@ class CoretaxSendWizard(models.TransientModel):
             elif isinstance(command, int):
                 move_ids.append(command)
         moves = self.env["account.move"].browse(move_ids)
-        connection = self.env["coretax.connection"]._for_company(self.env.company, raise_if_missing=False)
-        if connection:
-            res["mode"] = connection.default_send_mode
+        # setiap faktur diperiksa dan dikirim dengan koneksi PajakMu perusahaannya sendiri
+        connections = {company: self._connection_for(company) for company in moves.company_id}
+        default = self._connection_for(self.env.company) or next((c for c in connections.values() if c), None)
+        if default:
+            res["mode"] = default.default_send_mode
         lines = []
         for move in moves:
-            issues = move._coretax_check(connection)
+            issues = move._coretax_check(connections[move.company_id])
             level = "error" if any(l == "error" for l, _m in issues) else "warning" if issues else "ok"
             lines.append((0, 0, {
                 "move_id": move.id, "level": level,
@@ -55,19 +57,29 @@ class CoretaxSendWizard(models.TransientModel):
         res["line_ids"] = lines
         return res
 
-    @api.depends("line_ids.level", "line_ids.result")
+    @api.model
+    def _connection_for(self, company):
+        return self.env["coretax.connection"]._for_company(company, raise_if_missing=False)
+
+    @api.depends("line_ids.level", "line_ids.result", "line_ids.move_id")
     def _compute_summary(self):
         for wiz in self:
-            connection = self.env["coretax.connection"]._for_company(self.env.company, raise_if_missing=False)
-            wiz.connection_ready = bool(connection and connection.has_api_key)
-            if not connection:
-                wiz.connection_message = _("Koneksi PajakMu belum diatur.")
-            elif not connection.has_api_key:
-                wiz.connection_message = _("API key PajakMu belum diisi.")
-            elif connection.state == "error":
-                wiz.connection_message = _("Uji koneksi terakhir gagal - periksa Pengaturan › Koneksi PajakMu.")
-            else:
-                wiz.connection_message = False
+            # siap bila minimal satu perusahaan faktur punya koneksi ber-API key; masalah koneksi disebut per perusahaan
+            companies = wiz.line_ids.move_id.company_id or self.env.company
+            ready, messages = False, []
+            for company in companies:
+                connection = self._connection_for(company)
+                if not connection:
+                    messages.append(_("Koneksi PajakMu untuk %s belum diatur.", company.name))
+                elif not connection.has_api_key:
+                    messages.append(_("API key PajakMu untuk %s belum diisi.", company.name))
+                else:
+                    ready = True
+                    if connection.state == "error":
+                        messages.append(_("Uji koneksi terakhir untuk %s gagal - periksa Pengaturan › Koneksi "
+                                          "PajakMu.", company.name))
+            wiz.connection_ready = ready
+            wiz.connection_message = " ".join(messages) or False
             wiz.ready_count = len(wiz.line_ids.filtered(lambda l: l.level == "ok"))
             wiz.warning_count = len(wiz.line_ids.filtered(lambda l: l.level == "warning"))
             wiz.blocked_count = len(wiz.line_ids.filtered(lambda l: l.level == "error"))
@@ -81,14 +93,19 @@ class CoretaxSendWizard(models.TransientModel):
 
     def action_send(self):
         self.ensure_one()
-        connection = self.env["coretax.connection"]._for_company(self.env.company)
-        if not connection.has_api_key:
-            raise UserError(_("API key PajakMu belum diisi. Buka Coretax › Pengaturan › Koneksi PajakMu."))
         sendable = self.line_ids.filtered(lambda l: l.level != "error")
         if not sendable:
             raise UserError(_("Tidak ada faktur yang siap dikirim. Perbaiki dulu catatan pada setiap faktur."))
         labels = dict(STATES)
+        connections = {company: self._connection_for(company) for company in sendable.move_id.company_id}
         for line in sendable:
+            company = line.move_id.company_id
+            connection = connections[company]
+            if not connection or not connection.has_api_key:
+                line.write({"result": "failed", "result_message": _(
+                    "Koneksi PajakMu untuk %s belum diatur atau API key-nya belum diisi. Buka Coretax › Pengaturan "
+                    "› Koneksi PajakMu di perusahaan itu.", company.name)})
+                continue
             try:
                 with self.env.cr.savepoint():
                     faktur = line.move_id._coretax_create_faktur(mode=self.mode, connection=connection)
@@ -99,8 +116,8 @@ class CoretaxSendWizard(models.TransientModel):
                 _logger.exception("Kirim e-Faktur gagal untuk %s", line.move_id.name)
                 line.write({"result": "failed", "result_message": _("Kesalahan tak terduga: %s", exc)})
                 continue
-            failed = faktur.state == "error" or (faktur.last_error and faktur.state in ("draft", "validated")
-                                                 and self.mode == "send")
+            # draft PajakMu dengan keterangan galat: kirim ke DJP gagal, atau totalnya berbeda dengan Odoo
+            failed = faktur.state == "error" or (faktur.last_error and faktur.state in ("draft", "validated"))
             if failed:
                 result, message = "failed", faktur.last_error
             elif faktur.state == "pending_approval":
