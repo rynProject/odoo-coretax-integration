@@ -206,6 +206,7 @@ class TestFakturMasukanKeputusan(CoretaxTestCommon):
 
     def test_pembetulan_notice(self):
         rows = self._rows("prepopulated")
+        rows.sudo().write({"masa_pajak": 9})  # masa kredit 9 tidak boleh sebelum masa faktur
         pembetulan = [{"id": FM1, "nomorFaktur": "N0", "menunggu": {"masa": 9, "tahun": 2026}, "dilepas": None, "dipulihkan": False}]
         _fake, result = self._confirm(self._wizard("kredit", rows, masa_kredit="9", tahun_kredit=2026), {KREDIT: ok(1, None, pembetulan)})
         self.assertEqual(result["params"]["type"], "warning")
@@ -274,6 +275,47 @@ class TestFakturMasukanKeputusan(CoretaxTestCommon):
         with patcher, self.assertRaises(UserError):
             self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026).action_confirm()
         self.assertEqual([c["method"] for c in fake.calls], ["POST"])
+
+    def test_credit_period_outside_three_masa_is_refused_before_pajakmu(self):
+        rows = self._rows("prepopulated", "prepopulated", "prepopulated")
+        rows[1].sudo().write({"masa_pajak": 6})   # 10/2026 - 6/2026 = 4 masa
+        rows[2].sudo().write({"masa_pajak": 12})  # 10/2026 sebelum 12/2026
+        fake, patcher = self._patch({KREDIT: ok(3)})
+        with patcher, self.assertRaises(UserError) as caught:
+            self._wizard("kredit", rows, masa_kredit="10", tahun_kredit=2026).action_confirm()
+        message = str(caught.exception)
+        self.assertIn("N1", message)
+        self.assertIn("melewati batas 3 masa", message)
+        self.assertIn("N2", message)
+        self.assertIn("tidak boleh sebelum masa faktur", message)
+        self.assertNotIn("N0", message)
+        self.assertFalse(fake.calls)
+
+    def test_credit_period_counts_masa_across_the_year(self):
+        rows = self._rows("prepopulated")  # masa 10/2026: 1/2027 = 3 masa sesudahnya, masih boleh
+        fake, _result = self._confirm(self._wizard("kredit", rows, masa_kredit="1", tahun_kredit=2027), {KREDIT: ok()})
+        post = next(c for c in fake.calls if c["method"] == "POST")
+        self.assertEqual((post["json"]["masaKredit"], post["json"]["tahunKredit"]), (1, 2027))
+        _fake, patcher = self._patch({KREDIT: ok()})
+        with patcher, self.assertRaisesRegex(UserError, "melewati batas 3 masa"):
+            self._wizard("kredit", rows, masa_kredit="2", tahun_kredit=2027).action_confirm()
+
+    def test_selection_across_companies_uses_each_company_connection(self):
+        other = self.env["res.company"].create({"name": "Perusahaan Lain"})
+        self.env["coretax.connection"].create({"company_id": other.id, "base_url": "https://aksatax.test",
+                                               "api_key": "ak_test_" + "y" * 32})
+        mine = self._rows("prepopulated")
+        theirs = self.FM.sudo().create({"company_id": other.id, "aksatax_id": FM3, "nomor_faktur": "L0",
+                                        "state": "prepopulated", "masa_pajak": 9, "tahun_pajak": 2026})
+        fake, result = self._confirm(self._wizard("kredit", mine | theirs, masa_kredit="10", tahun_kredit=2026),
+                                     {KREDIT: ok(1)})
+        key = {"Bearer ak_test_" + "x" * 32: "mine", "Bearer ak_test_" + "y" * 32: "theirs"}
+        posts = {key[c["headers"]["Authorization"]]: c["json"]["ids"] for c in fake.calls if c["method"] == "POST"}
+        self.assertEqual(posts, {"mine": [FM1], "theirs": [FM3]})
+        resyncs = sorted((key[c["headers"]["Authorization"]], c["params"]["masa"])
+                         for c in fake.calls if c["method"] == "GET")
+        self.assertEqual(resyncs, [("mine", 10), ("theirs", 9)])
+        self.assertIn("2 faktur masukan", result["params"]["message"])
 
     def test_missing_connection_is_explained(self):
         rows = self._rows("prepopulated")

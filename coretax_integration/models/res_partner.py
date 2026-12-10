@@ -3,7 +3,7 @@ import json
 import re
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import AksaTaxError
 from ..tools.countries import iso3
@@ -17,6 +17,7 @@ def digits(value):
 # Jenis identitas pembeli (l10n_id_efaktur_coretax) -> jenisId lawan transaksi PajakMu.
 JENIS_ID = {"NIK": "NIK", "Passport": "PASPOR", "Other": "LAINNYA"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+USER_GROUP = "coretax_integration.group_coretax_user"
 
 
 class ResPartner(models.Model):
@@ -118,9 +119,11 @@ class ResPartner(models.Model):
 
     @api.model
     def _coretax_unmatched_domain(self):
-        npwp_field = self._coretax_identity_fields()[0]
-        return [("is_company", "=", True), (npwp_field, "!=", False), ("coretax_counterparty_id", "=", False),
-                ("customer_rank", ">", 0)]
+        """Lawan transaksi (pelanggan atau pemasok) ber-NPWP/NIK/nomor identitas yang belum cocok: sama dengan
+        filter "Belum ada di PajakMu" di daftar Lawan Transaksi."""
+        # kontak teratas (bukan kontak anak), termasuk orang pribadi ber-NIK yang bukan perusahaan
+        return [("parent_id", "=", False), "|", ("customer_rank", ">", 0), ("supplier_rank", ">", 0),
+                ("coretax_match_state", "=", "unmatched")]
 
     def _coretax_set_counterparty(self, row):
         self.ensure_one()
@@ -135,7 +138,13 @@ class ResPartner(models.Model):
         hasilnya tepat satu. Mengembalikan ID PajakMu atau False."""
         self.ensure_one()
         client = connection._client(self)
-        for npwp in self._coretax_npwp_variants(connection):
+        candidates = self._coretax_npwp_variants(connection)
+        if self._coretax_kind(connection) == "NIK":
+            # orang pribadi: NIK 16 digit berlaku sebagai NPWP; PajakMu hanya bisa dicari lewat NPWP
+            nik = self._coretax_identity(connection)
+            if len(nik) == 16 and nik not in candidates:
+                candidates.append(nik)
+        for npwp in candidates:
             rows = client.find_counterparties(npwp=npwp)
             if len(rows) == 1:
                 self._coretax_set_counterparty(rows[0])
@@ -231,7 +240,14 @@ class ResPartner(models.Model):
         return False
 
     # ── tombol ────────────────────────────────────────────────────────
+    def _coretax_check_user(self):
+        """Tombol di bawah bisa dipanggil lewat RPC oleh pengguna internal mana pun: hanya Pengguna Coretax."""
+        if not self.env.user.has_group(USER_GROUP):
+            raise AccessError(_("Hanya Pengguna Coretax yang boleh mencocokkan, mendaftarkan, memperbarui, atau "
+                                "melepas tautan kontak dengan PajakMu."))
+
     def action_coretax_register(self):
+        self._coretax_check_user()
         partners = self.commercial_partner_id
         if not partners:
             raise UserError(_("Pilih minimal satu kontak."))
@@ -242,9 +258,10 @@ class ResPartner(models.Model):
         }
 
     def action_coretax_match_all(self):
-        """Cocokkan massal lewat NPWP: kontak terpilih (atau semua pelanggan
-        ber-NPWP yang belum cocok bila dipanggil tanpa record). Yang hasilnya
+        """Cocokkan massal lewat NPWP: kontak terpilih (atau semua lawan transaksi
+        ber-NPWP/NIK yang belum cocok bila dipanggil tanpa record). Yang hasilnya
         tidak tepat satu dilewati - bisa dicocokkan manual atau didaftarkan."""
+        self._coretax_check_user()
         connection = self.env["coretax.connection"]._for_company(self.env.company)
         partners = self.filtered(lambda p: p._coretax_identity() and not p.coretax_counterparty_id) \
             if self else self.search(self._coretax_unmatched_domain())
@@ -270,6 +287,7 @@ class ResPartner(models.Model):
 
     def action_coretax_update_counterparty(self):
         """Kirim data kontak terbaru ke lawan transaksi PajakMu yang sudah tertaut."""
+        self._coretax_check_user()
         connection = self.env["coretax.connection"]._for_company(self.env.company)
         partners = self.commercial_partner_id
         if not partners:
@@ -306,6 +324,7 @@ class ResPartner(models.Model):
         """Wizard dibuat (dan dicari) di server lalu dibuka sebagai record
         tersimpan: tombol "Pilih ini" pada baris hasil yang belum tersimpan
         hanya memunculkan "Please save your changes first"."""
+        self._coretax_check_user()
         self.ensure_one()
         wizard = self.env["coretax.partner.match.wizard"].with_context(
             default_partner_id=self.commercial_partner_id.id).create({})
@@ -315,5 +334,6 @@ class ResPartner(models.Model):
         }
 
     def action_coretax_unlink(self):
+        self._coretax_check_user()
         self.write({"coretax_counterparty_id": False, "coretax_counterparty_name": False, "coretax_vswp_status": False})
         return True
