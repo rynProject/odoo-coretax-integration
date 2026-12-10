@@ -155,7 +155,8 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
 
     def test_refresh_pending_validated_can_be_sent_again(self):
         faktur = self._pending()
-        self._sync(faktur_body("VALIDATED"))
+        # total dari PajakMu sama dengan Odoo (DPP nilai lain 11/12): tanpa sidik isi, dikirim tanpa PUT
+        self._sync(faktur_body("VALIDATED", totalDpp=90000, totalDppNilaiLain=82500, totalPpn=9900, totalPpnbm=0))
         self.assertEqual(faktur.state, "validated")
         self.assertFalse(faktur.submitted_at)
         self.assertIn("disetujui di PajakMu, tetapi belum terkirim ke DJP", self._bodies(faktur.move_id))
@@ -355,6 +356,59 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
         self.assertEqual(faktur.state, "draft")
         self.assertIn("NPWP pembeli salah", faktur.last_error)
         self.assertTrue(faktur.attention)
+
+    # ── isi tidak berubah: tanpa PUT (review akhir 1.16.0) ───────────
+    def _validated(self):
+        """e-Faktur yang diajukan dari Odoo, lalu disetujui di PajakMu tanpa terkirim ke DJP (Siap dikirim)."""
+        move, faktur, _fake = self._send()
+        faktur.last_sync = fields.Datetime.now() - timedelta(hours=1)
+        self._sync(faktur_body("VALIDATED", totalDpp=90000, totalDppNilaiLain=82500, totalPpn=9900, totalPpnbm=0))
+        self.assertEqual(faktur.state, "validated")
+        return move, faktur
+
+    def test_validated_unchanged_is_sent_without_update(self):
+        """PUT mengembalikan e-Faktur ke draft di PajakMu sehingga persetujuan diulang: isi faktur yang sama langsung
+        dikirim."""
+        _move, faktur = self._validated()
+        fake, patcher = self._patch({KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED", "attempt": 2})})
+        with patcher:
+            self.assertIs(faktur.action_send_to_djp(), True)
+        self.assertEqual(self._routes_called(fake), [KIRIM])
+        self.assertEqual((faktur.state, faktur.send_attempt, faktur.last_error), ("submitted", 2, False))
+
+    def test_validated_without_hash_from_before_upgrade_is_sent_without_update(self):
+        """e-Faktur Siap dikirim dari sebelum versi 1.16 belum punya sidik isi: dikirim seperti dulu, tanpa disetujui
+        ulang."""
+        _move, faktur = self._validated()
+        faktur.payload_hash = False
+        fake, patcher = self._patch({KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED", "attempt": 2})})
+        with patcher:
+            self.assertIs(faktur.action_send_to_djp(), True)
+        self.assertEqual(self._routes_called(fake), [KIRIM])
+        self.assertTrue(faktur.payload_hash)
+
+    def test_validated_changed_content_is_updated_first(self):
+        move, faktur = self._validated()
+        move.button_draft()  # e-Faktur Siap dikirim tidak mengunci faktur Odoo
+        move.invoice_line_ids.price_unit = 60000
+        move.with_context(coretax_no_auto=True).action_post()
+        fake, patcher = self._patch({KIRIM: PENDING})
+        with patcher:
+            faktur.action_send_to_djp()
+        self.assertEqual(self._routes_called(fake), [PUT, KIRIM], "isi berubah: diperbarui dan disetujui ulang")
+        self.assertEqual(fake.calls[0]["json"]["items"][0]["hargaSatuan"], 60000.0)
+        self.assertEqual(faktur.state, "pending_approval")
+
+    def test_draft_unchanged_is_sent_without_update(self):
+        move = self._invoice()
+        _fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body())})
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="draft", connection=self.connection)
+        fake, patcher = self._patch({KIRIM: (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})})
+        with patcher:
+            faktur.action_send_to_djp()
+        self.assertEqual(self._routes_called(fake), [KIRIM])
+        self.assertEqual(faktur.state, "submitted")
 
     def test_draft_already_submitted_in_pajakmu_is_not_sent_again(self):
         move, faktur = self._draft()

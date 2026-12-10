@@ -240,6 +240,25 @@ class TestApiPajakMu(PphTestCommon):
         self.assertEqual((connection.auto_mode, connection.state, connection.last_error), ("manual", "draft", False))
         self.assertFalse(move.coretax_send_queued)
 
+    def test_neutralize_runs_on_database_not_yet_upgraded(self):
+        """Salinan dari database yang belum di-upgrade ke 1.16.0 belum punya kolom antrean kirim: API key tetap
+        dihapus (tanpa pemeriksaan kolom, seluruh netralisasi gagal dan API key produksi tertinggal)."""
+        self.env.flush_all()
+        cr = self.env.cr
+        cr.execute("SAVEPOINT coretax_neutralize_lama")
+        try:
+            cr.execute("ALTER TABLE account_move DROP COLUMN coretax_send_queued")
+            cr.execute("ALTER TABLE coretax_dokumen_lain DROP COLUMN send_queued")
+            for query in get_neutralization_queries(["coretax_integration"]):
+                cr.execute(query)
+            cr.execute("SELECT api_key FROM coretax_connection WHERE id = %s", [self.connection.id])
+            api_key = cr.fetchone()[0]
+        finally:
+            cr.execute("ROLLBACK TO SAVEPOINT coretax_neutralize_lama")
+            self.env.invalidate_all()
+        self.assertFalse(api_key)
+        self.assertTrue(self.connection.sudo().api_key, "kolom dan data dipulihkan setelah uji")
+
 
 @tagged("post_install", "-at_install")
 class TestWebhookHeaders(HttpCase):
