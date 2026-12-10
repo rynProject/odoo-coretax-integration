@@ -3,6 +3,11 @@ from odoo.exceptions import ValidationError
 from odoo.tools import frozendict
 from odoo.tools.sql import column_exists, create_column
 
+# Satuan Coretax khusus jasa (Tahun, Bulan, Minggu, Hari, Jam, Menit, Persen, Kegiatan, Laporan); Lainnya (UM.0033)
+# berlaku untuk barang dan jasa. Sama dengan satuanCocokJenis PajakMu (packages/shared/src/coretax.ts).
+SERVICE_ONLY_UNITS = frozenset(f"UM.{n:04d}" for n in range(23, 32))
+UNIT_FOR_BOTH = "UM.0033"
+
 
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
@@ -63,6 +68,29 @@ class AccountMoveLine(models.Model):
                  "Samakan jenis atau ganti kodenya.",
                  baris=self.name or self.display_name, kode=self.coretax_product_code_id.code,
                  jenis_kode=labels[kind], jenis_baris=labels[self.coretax_item_type])
+
+    def _coretax_unit_mismatch(self):
+        """Pesan galat bila kode satuan Coretax baris tidak cocok dengan jenisnya (barang/jasa), selain itu False.
+        Kode satuan dan jenis sama dengan yang dikirim: E-Faktur UoM code satuan (bawaan Odoo UM.0018), dan jenis
+        pilihan baris atau jenis produk."""
+        self.ensure_one()
+        if self._l10n_id_coretax_is_negative_line():
+            return False  # baris negatif (mis. diskon global) dibagikan ke baris lain, tidak dikirim sendiri
+        unit = self.product_uom_id.l10n_id_uom_code or self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        service = (self.coretax_item_type or ("service" if self.product_id.type == "service" else "goods")) == "service"
+        if unit.code == UNIT_FOR_BOTH or (unit.code in SERVICE_ONLY_UNITS) == service:
+            return False
+        values = {"baris": self.name or self.display_name, "satuan": self.product_uom_id.name or "-",
+                  "nama": unit.name, "kode": unit.code}
+        if service:
+            return _("Baris '%(baris)s' berjenis jasa, tetapi satuannya %(satuan)s memakai kode Coretax %(nama)s "
+                     "(%(kode)s) yang hanya untuk barang. Pakai satuan jasa, mis. Jam (UM.0027), Hari (UM.0026), "
+                     "Kegiatan (UM.0030) atau Lainnya (UM.0033): ganti satuan (UoM) pada baris faktur, atau isi "
+                     "'E-Faktur UoM code' pada satuan %(satuan)s.", **values)
+        return _("Baris '%(baris)s' berjenis barang, tetapi satuannya %(satuan)s memakai kode Coretax %(nama)s "
+                 "(%(kode)s) yang khusus jasa. Pakai satuan barang, mis. Unit (UM.0018) atau Lainnya (UM.0033): ganti "
+                 "satuan (UoM) pada baris faktur, atau isi 'E-Faktur UoM code' pada satuan %(satuan)s. Bila baris ini "
+                 "memang jasa, ubah jenisnya lewat Atur barang/jasa.", **values)
 
     @api.depends("tax_ids")
     def _compute_coretax_tax_object_id(self):

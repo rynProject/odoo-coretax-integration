@@ -1,4 +1,5 @@
 import json
+import math
 from unittest.mock import patch
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
@@ -45,18 +46,55 @@ class FakeAksaTax:
                     answer = answer(params, body)
                 if isinstance(answer, FakeResponse):
                     return answer
-                status, body = answer
-                return FakeResponse(status, body)
+                status, answer_body = answer
+                if isinstance(answer_body, FakturBody) and isinstance(body, dict) and body.get("items"):
+                    # seperti PajakMu: total faktur dihitung dari baris yang dikirim
+                    answer_body = {**answer_body, **pajakmu_totals(body)}
+                return FakeResponse(status, answer_body)
         # Rute tidak dikenal: amplop PajakMu asli (AllExceptionsFilter atas NotFoundException NestJS).
         return FakeResponse(404, {"error": {"code": "NOT_FOUND", "message": f"Cannot {method} /api/v1/public{path}"}})
 
 
+TOTAL_KEYS = {"totalDpp", "totalDppNilaiLain", "totalPpn", "totalPpnbm"}
+
+
+class FakturBody(dict):
+    """Isi faktur PajakMu tiruan tanpa total tetap: sebagai jawaban POST/PUT /faktur totalnya dihitung dari baris
+    yang dikirim (`pajakmu_totals`)."""
+
+
+def pajakmu_totals(payload):
+    """Total faktur keluaran seperti `hitungFaktur` PajakMu (packages/shared/src/ppn.ts, aturan 2025: PPN 12%,
+    DPP nilai lain bawaan 11/12 hanya untuk kode 04, presisi sen per baris, total dibulatkan ke rupiah)."""
+    def sen(value):
+        return math.floor(value * 100 + 0.5 + 1e-9) / 100
+
+    def floor(value):
+        return math.floor(value + 1e-9)
+
+    kode = payload.get("kdJenisTransaksi") or "01"
+    sums = dict.fromkeys(TOTAL_KEYS, 0.0)
+    for item in payload["items"]:
+        dpp = max(0, floor(item["hargaSatuan"] * item["jumlahBarang"]) - floor(item.get("diskon") or 0))
+        dpp_lain = dpp
+        if kode == "04" or item.get("cekDppLain") is True:
+            manual = item.get("dppNilaiLain")
+            dpp_lain = sen(manual) if manual is not None else sen(dpp * 11 / 12) if kode == "04" else dpp
+        sums["totalDpp"] += dpp
+        sums["totalDppNilaiLain"] += dpp_lain
+        sums["totalPpn"] += sen(dpp_lain * 12 / 100)
+        sums["totalPpnbm"] += sen(dpp * (item.get("tarifPpnbm") or 0) / 100)
+    return {key: math.floor(sen(value) + 0.5) for key, value in sums.items()}
+
+
 def faktur_body(status="DRAFT", **extra):
-    return {"id": FAKTUR_ID, "status": status, "nomorFaktur": None, "referensi": "INV/1", "tanggalFaktur": "2026-10-01",
+    body = {"id": FAKTUR_ID, "status": status, "nomorFaktur": None, "referensi": "INV/1", "tanggalFaktur": "2026-10-01",
             "masaPajak": 10, "tahunPajak": 2026, "kdJenisTransaksi": "04",
             "pembeli": {"counterpartyId": CP_ID, "nama": "PT Pelanggan", "npwp": "1234567890123457"},
             "totalDpp": 100000, "totalDppNilaiLain": 91667, "totalPpn": 11000, "totalPpnbm": 0,
             "kodeApproval": None, "tanggalApproval": None, "lastError": None, **extra}
+    # total yang diisi tes dipakai apa adanya (mis. untuk menguji total PajakMu yang berbeda dengan Odoo)
+    return body if TOTAL_KEYS & extra.keys() else FakturBody(body)
 
 
 class CoretaxTestCommon(AccountTestInvoicingCommon):
