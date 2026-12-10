@@ -3,11 +3,8 @@ import re
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..models.coretax_retur import ITEM_VALUES, KELUARAN_MESSAGE, LIVE_STATES
+from ..models.coretax_retur import ITEM_VALUES, KELUARAN_MESSAGE, LIVE_STATES, NOISE
 from ..tools.client import AksaTaxError
-
-# Derau pecahan saat membandingkan nilai retur dengan sisa (bukan toleransi rupiah).
-NOISE = 1e-6
 
 
 def _digits(value):
@@ -214,6 +211,7 @@ class CoretaxReturWizard(models.TransientModel):
                                       nama=line.nama, label=line._fields[field].string, sisa=line[f"sisa_{part}"]))
         if not any(line.retur_dpp > 0 for line in self.line_ids):
             problems.append(_("DPP retur harus lebih dari 0 pada minimal satu barang/jasa."))
+        problems += self.env["coretax.retur"]._credit_note_problems(move, self.line_ids)
         if problems:
             raise UserError("\n".join(problems))
 
