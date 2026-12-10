@@ -789,6 +789,9 @@ class CoretaxDokumenLain(models.Model):
         """Event dokumen_lain.* (webhook / polling). Isi event ringkas, jadi dokumen dibaca ulang dari PajakMu; bila
         pembacaan gagal, status dari event tetap dicatat dan rinciannya menyusul di putaran sinkron berikutnya."""
         self.ensure_one()
+        if event.get("type") == "dokumen_lain.pdf_ready":
+            self._apply_pdf_ready(connection)
+            return
         data = event.get("data") or {}
         try:
             remote = self._remote_get(connection._client(self))
@@ -803,6 +806,34 @@ class CoretaxDokumenLain(models.Model):
             if data.get("alasan"):
                 remote["lastError"] = data["alasan"]
         self._apply_remote(remote)
+
+    def _apply_pdf_ready(self, connection):
+        """Event dokumen_lain.pdf_ready: PDF Coretax terbit belakangan (bisa berjam-jam sesudah disetujui DJP) dan langsung
+        disimpan sebagai lampiran. Dokumen yang di Odoo belum tercatat disetujui dibaca ulang dulu. PDF yang sudah tersimpan
+        dibiarkan; gagal mengambil tidak menghentikan sinkron (PDF tetap bisa diunduh lewat tombol Unduh PDF)."""
+        self.ensure_one()
+        self.write({"last_sync": fields.Datetime.now()})
+        if self.pdf_attachment_id.exists() or not self.aksatax_id:
+            return
+        client = connection._client(self)
+        try:
+            if self.state != "approved":
+                try:
+                    self._apply_remote(self._remote_get(client))
+                except AksaTaxError as exc:
+                    if exc.code != "NOT_FOUND":
+                        raise
+                    self._mark_not_found()
+                    return
+            if self.state != "approved":
+                return
+            self._store_pdf(client)
+        except (AksaTaxError, UserError) as exc:
+            _logger.warning("PDF dokumen lain %s belum tersimpan: %s", self.id, exc.args[0] if exc.args else exc)
+            return
+        message = _("PDF dokumen lain %s siap diunduh.", self.nomor_dokumen or self.display_name)
+        self.message_post(body=message)
+        self._notify_responsible(message)
 
     def _apply_remote(self, data):
         """Isi dari bentuk `publicDokumenLain` PajakMu."""

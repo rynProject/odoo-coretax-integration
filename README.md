@@ -199,7 +199,9 @@ PDF terbaru dari PajakMu.
   **Perbarui status** memeriksa saat itu juga. Hasilnya tercatat di chatter dan pembuat dokumen menerima notifikasi.
 - Setelah dikirim, isiannya terkunci. Hanya draf yang bisa dihapus (draf di PajakMu ikut dihapus).
 - **Batalkan dokumen** (hanya yang **Disetujui DJP**) meminta alasan minimal 5 karakter; **Unduh PDF** mengambil PDF
-  resmi Coretax sebagai satu lampiran dokumen (bila belum tersedia, coba lagi sebentar lagi).
+  resmi Coretax sebagai satu lampiran dokumen (bila belum tersedia, coba lagi sebentar lagi). Coretax kadang baru
+  menerbitkan PDF beberapa jam sesudah disetujui; begitu PajakMu mengirim event `dokumen_lain.pdf_ready`, Odoo langsung
+  menyimpannya sebagai lampiran, mencatat "PDF dokumen lain … siap diunduh" di chatter, dan memberi tahu pembuat dokumen.
 - Status pengkreditan dokumen masukan dari DJP (Dikreditkan, Tidak dikreditkan) ditampilkan; mengkreditkan dilakukan di
   PajakMu.
 
@@ -332,6 +334,18 @@ Versi 16.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 16.0.1.17.0: Odoo mengikuti event `dokumen_lain.pdf_ready`. Begitu PDF Coretax dokumen lain terbit (bisa beberapa
+jam sesudah disetujui DJP), PajakMu mengirim event ini dan Odoo langsung menyimpan PDF-nya sebagai lampiran dokumen,
+mencatatnya di chatter, dan memberi tahu pembuat dokumen. Dokumen yang di Odoo belum tercatat disetujui dibaca ulang
+lebih dulu (bila tidak ditemukan di PajakMu, ditandai **Tidak ditemukan di PajakMu** seperti event lain); PDF yang sudah
+tersimpan dibiarkan; bila pengambilan gagal, sinkron tetap berjalan dan PDF tetap bisa diambil
+lewat **Unduh PDF**. Butuh PajakMu yang memancarkan `dokumen_lain.pdf_ready` (PajakMu lama mengabaikan tipe yang tidak
+dikenal). Webhook yang sudah ada tidak ikut otomatis: centang `dokumen_lain.pdf_ready` di PajakMu › Integrasi › Webhook,
+atau biarkan putaran sinkron yang mengambilnya. Retur pajak di Odoo belum menyimpan PDF, jadi `retur.pdf_ready` tidak
+diikuti. Tidak ada migrasi data.
+
+Versi 20.0.1.16.0: perbaikan dari tinjauan kode modul.
 
 Versi 16.0.1.16.0: perbaikan dari tinjauan kode modul.
 - **Kirim e-Faktur**: memakai koneksi PajakMu milik perusahaan faktur, bukan perusahaan yang sedang aktif. Satuan baris

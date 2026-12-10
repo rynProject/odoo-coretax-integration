@@ -13,6 +13,7 @@ from .test_dokumen_lain import DL_ID, DokumenLainCommon, dl_body
 
 SEGARKAN = ("POST", f"/dokumen-lain/{DL_ID}/segarkan")
 GET = ("GET", f"/dokumen-lain/{DL_ID}")
+PDF = ("GET", f"/dokumen-lain/{DL_ID}/pdf")
 RATE_LIMITED = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
 
 
@@ -48,6 +49,76 @@ class TestDokumenLainSync(DokumenLainCommon):
         for kind in ("approved", "rejected", "cancelled"):
             self.assertIn(f"dokumen_lain.{kind}", EVENT_TYPES)
         self.assertLess(len(",".join(EVENT_TYPES)), 1000)  # batas panjang filter `types` di PajakMu
+
+    # --- event dokumen_lain.pdf_ready (modul 1.17.0): PDF Coretax bisa terbit beberapa jam sesudah disetujui ---
+
+    def _approved_doc(self):
+        doc = self._submitted()
+        doc.write({"state": "approved", "kode_approval": "KA-1", "last_sync": False})
+        return doc
+
+    def _pdf_ready(self):
+        return _event("pdf_ready", status="APPROVED")
+
+    def test_event_types_include_pdf_ready(self):
+        self.assertIn("dokumen_lain.pdf_ready", EVENT_TYPES)
+        self.assertLess(len(",".join(EVENT_TYPES)), 1000)
+
+    def test_pdf_ready_event_stores_pdf_without_rereading(self):
+        doc = self._approved_doc()
+        messages = len(doc.message_ids)
+        fake, patcher = self._patch({PDF: FakeResponse(200, raw=b"%PDF-1.7 isi", headers={"Content-Type": "application/pdf"})})
+        with patcher:
+            handled = self.connection._process_event(self._pdf_ready())
+        self.assertTrue(handled)
+        self.assertEqual(self._paths(fake), [PDF])
+        self.assertEqual(doc.state, "approved")
+        self.assertTrue(doc.last_sync)
+        self.assertEqual((doc.pdf_attachment_id.name, bytes(doc.pdf_attachment_id.raw)), ("Dokumen Lain PEB-1.pdf", b"%PDF-1.7 isi"))
+        self.assertEqual(len(doc.message_ids), messages + 1)
+        self.assertIn("PDF dokumen lain PEB-1 siap diunduh", doc.message_ids[0].body)
+
+    def test_pdf_ready_event_leaves_stored_pdf_alone(self):
+        doc = self._approved_doc()
+        _fake, patcher = self._patch({PDF: FakeResponse(200, raw=b"%PDF-1.7 lama", headers={"Content-Type": "application/pdf"})})
+        with patcher:
+            doc.action_download_pdf()
+        attachment, messages = doc.pdf_attachment_id, len(doc.message_ids)
+        fake, patcher = self._patch({})
+        with patcher:
+            self.assertTrue(self.connection._process_event(self._pdf_ready()))
+        self.assertEqual((fake.calls, doc.pdf_attachment_id, len(doc.message_ids)), ([], attachment, messages))
+
+    def test_pdf_ready_event_failure_does_not_stop_sync(self):
+        doc = self._approved_doc()
+        messages = len(doc.message_ids)
+        not_available = (409, {"error": {"code": "PDF_NOT_AVAILABLE", "message": "PDF dokumen lain dari Coretax belum tersedia"}})
+        fake, patcher = self._patch({PDF: not_available})
+        with patcher:
+            self.assertTrue(self.connection._process_event(self._pdf_ready()))
+        self.assertEqual(self._paths(fake), [PDF])
+        self.assertEqual((doc.state, doc.pdf_attachment_id.id, len(doc.message_ids)), ("approved", False, messages))
+
+    def test_pdf_ready_event_rereads_document_not_yet_approved(self):
+        doc = self._submitted()
+        fake, patcher = self._patch({
+            GET: (200, dl_body("APPROVED", kodeApproval="KA-3")),
+            PDF: FakeResponse(200, raw=b"%PDF-1.7 isi", headers={"Content-Type": "application/pdf"}),
+        })
+        with patcher:
+            self.connection._process_event(self._pdf_ready())
+        self.assertEqual(self._paths(fake), [GET, PDF])
+        self.assertEqual((doc.state, doc.kode_approval), ("approved", "KA-3"))
+        self.assertTrue(doc.pdf_attachment_id)
+
+    def test_pdf_ready_event_not_found_marks_document_like_other_events(self):
+        doc = self._submitted()
+        fake, patcher = self._patch({GET: (404, {"error": {"code": "NOT_FOUND", "message": "Dokumen lain tidak ditemukan"}})})
+        with patcher:
+            self.assertTrue(self.connection._process_event(self._pdf_ready()))
+        self.assertEqual(self._paths(fake), [GET])
+        self.assertEqual((doc.state, doc.aksatax_id, doc.error_code, doc.pdf_attachment_id.id),
+                         ("submitted", DL_ID, "NOT_FOUND", False))
 
     def test_event_approved_updates_state(self):
         doc = self._submitted()
