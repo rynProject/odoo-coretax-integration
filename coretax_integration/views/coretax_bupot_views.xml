@@ -67,6 +67,10 @@
                             groups="coretax_integration.group_coretax_manager"
                             invisible="not aksatax_id or (error_code != 'NOT_FOUND' and state != 'replaced')"
                             confirm="Lepas tautan bukti potong ini dari PajakMu? Bukti potong menjadi Gagal tanpa ID PajakMu, tagihannya tidak terkunci lagi, dan bukti potong bisa dikirim ulang. Pastikan dulu bukti potong ini memang tidak ada di PajakMu dan DJP, supaya tidak terkirim dua kali."/>
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                            groups="coretax_integration.group_coretax_manager"
+                            invisible="error_code != 'IDEMPOTENCY_CONFLICT'"
+                            confirm="Periksa dulu di PajakMu › Bukti Potong Unifikasi: kiriman sebelumnya mungkin sudah membuat bukti potong ini di sana. Lanjutkan hanya bila bukti potong ini belum ada di PajakMu. Odoo lalu memakai kunci kirim baru, sehingga kirim ulang membuat bukti potong baru di PajakMu."/>
                     <field name="state" widget="statusbar" statusbar_visible="new,draft,pending_approval,approved"/>
                 </header>
                 <sheet>

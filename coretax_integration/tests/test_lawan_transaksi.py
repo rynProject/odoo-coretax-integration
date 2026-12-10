@@ -2,7 +2,7 @@ from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from ..tools.client import mask_personal
-from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, faktur_body
+from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon, FakeResponse, faktur_body
 
 CP_BARU = "33333333-3333-4333-8333-333333333333"
 NIK = "3171012345678901"
@@ -183,6 +183,28 @@ class TestLawanTransaksi(CoretaxTestCommon):
         with patcher:
             Partner.action_coretax_match_all()
         self.assertEqual(vendor.coretax_counterparty_id, CP_BARU)
+
+    def test_bulk_match_rate_limited_keeps_matches_so_far(self):
+        """PajakMu membatasi permintaan di tengah pencocokan massal: yang sudah cocok tetap tersimpan (tidak dibatalkan
+        oleh galat) dan pengguna diminta mencoba lagi untuk sisanya."""
+        Partner = self.env["res.partner"]
+        first, second = (Partner.create({"name": name, "vat": vat, "is_company": True, "supplier_rank": 1,
+                                         "country_id": self.env.ref("base.id").id})
+                         for name, vat in (("PT Satu", "0013456785073000"), ("PT Dua", "0013456785173000")))
+        limited = FakeResponse(429, {"error": {"code": "RATE_LIMITED", "message": "x"}}, headers={"Retry-After": "0"})
+        find = self._find_by_npwp({"0013456785073000": CP_BARU})
+
+        def answer(params, body):
+            return find(params, body) if params["npwp"] == "0013456785073000" else limited
+
+        _fake, patcher = self._patch({("GET", "/lawan-transaksi"): answer})
+        with patcher:
+            action = (first | second).action_coretax_match_all()
+        self.assertEqual(first.coretax_counterparty_id, CP_BARU)
+        self.assertFalse(second.coretax_counterparty_id)
+        self.assertEqual(action["params"]["type"], "warning")
+        self.assertIn("1 kontak berhasil dicocokkan", action["params"]["message"])
+        self.assertIn("coba lagi sebentar lagi", action["params"]["message"])
 
     def test_auto_match_finds_nik_only_contact_by_nik_as_npwp(self):
         person = self.env["res.partner"].create({"name": "Budi", "l10n_id_buyer_document_type": "NIK",

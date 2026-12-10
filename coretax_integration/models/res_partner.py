@@ -258,28 +258,35 @@ class ResPartner(models.Model):
     def action_coretax_match_all(self):
         """Cocokkan massal lewat NPWP: kontak terpilih (atau semua lawan transaksi
         ber-NPWP/NIK yang belum cocok bila dipanggil tanpa record). Yang hasilnya
-        tidak tepat satu dilewati - bisa dicocokkan manual atau didaftarkan."""
+        tidak tepat satu dilewati - bisa dicocokkan manual atau didaftarkan. Bila
+        PajakMu membatasi permintaan, berhenti; yang sudah cocok tetap tersimpan."""
         self._coretax_check_user()
         connection = self.env["coretax.connection"]._for_company(self.env.company)
         partners = self.filtered(lambda p: p._coretax_identity() and not p.coretax_counterparty_id) \
             if self else self.search(self._coretax_unmatched_domain())
-        matched, skipped = 0, []
-        for partner in partners.filtered("is_company"):
+        matched, skipped, limited = 0, [], False
+        for partner in partners.filtered(lambda p: not p.parent_id):
             try:
                 if partner.commercial_partner_id._coretax_auto_match(connection):
                     matched += 1
                 else:
                     skipped.append(partner.display_name)
             except AksaTaxError as exc:
-                raise UserError(exc.full_message()) from exc
+                if exc.code != "RATE_LIMITED":
+                    raise UserError(exc.full_message()) from exc
+                # dibatasi PajakMu: yang sudah cocok tetap tersimpan, sisanya dicocokkan lagi nanti
+                limited = True
+                break
         message = _("%s kontak berhasil dicocokkan.", matched)
         if skipped:
             message += _(" Belum ditemukan/ganda di PajakMu (%s): %s%s. Klik Daftarkan ke PajakMu untuk mendaftarkannya.",
                          len(skipped), ", ".join(skipped[:5]), "…" if len(skipped) > 5 else "")
+        if limited:
+            message += _(" PajakMu membatasi permintaan, jadi sisanya belum dicocokkan: coba lagi sebentar lagi.")
         return {
             "type": "ir.actions.client", "tag": "display_notification",
-            "params": {"title": _("Pencocokan PajakMu"), "message": message, "sticky": bool(skipped),
-                       "type": "success" if not skipped else "warning",
+            "params": {"title": _("Pencocokan PajakMu"), "message": message, "sticky": bool(skipped or limited),
+                       "type": "success" if not (skipped or limited) else "warning",
                        "next": {"type": "ir.actions.client", "tag": "soft_reload"}},
         }
 
