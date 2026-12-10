@@ -11,3 +11,8 @@ UPDATE coretax_connection
 UPDATE account_move
    SET coretax_send_queued = FALSE
  WHERE coretax_send_queued;
+
+-- Dokumen Lain hasil impor yang masih antre kirim juga tidak dikirim dari salinan.
+UPDATE coretax_dokumen_lain
+   SET send_queued = FALSE
+ WHERE send_queued;
