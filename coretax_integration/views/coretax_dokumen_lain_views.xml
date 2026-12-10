@@ -87,11 +87,11 @@
                     <group>
                         <group>
                             <field name="sisi" string="Faktur" widget="radio" options="{'horizontal': true}"
-                                   readonly="state != 'draft'"/>
+                                   readonly="state != 'draft' or aksatax_id"/>
                         </group>
                         <group>
                             <field name="company_id" string="Dicatat untuk" groups="base.group_multi_company"
-                                   readonly="state != 'draft'"/>
+                                   readonly="state != 'draft' or aksatax_id"/>
                         </group>
                     </group>
                     <group>
@@ -126,9 +126,14 @@
                                    readonly="state != 'draft'" placeholder="OSD.006xx"/>
                             <field name="ref_doc" string="Dokumen referensi (opsional)" invisible="sisi != 'masukan'"
                                    readonly="state != 'draft'"/>
-                            <field name="keterangan_tambahan" readonly="state != 'draft'"
-                                   invisible="detail_transaksi not in ('TD.00307', 'TD.00308')"
-                                   required="detail_transaksi in ('TD.00307', 'TD.00308')"/>
+                            <field name="keterangan_07" string="Keterangan tambahan" readonly="state != 'draft'"
+                                   invisible="detail_transaksi != 'TD.00307'"
+                                   required="detail_transaksi == 'TD.00307' and not keterangan_tambahan"/>
+                            <field name="keterangan_08" string="Keterangan tambahan" readonly="state != 'draft'"
+                                   invisible="detail_transaksi != 'TD.00308'"
+                                   required="detail_transaksi == 'TD.00308' and not keterangan_tambahan"/>
+                            <field name="keterangan_tambahan" string="Kode keterangan tambahan" readonly="1"
+                                   invisible="detail_transaksi not in ('TD.00307', 'TD.00308') or keterangan_07 or keterangan_08 or not keterangan_tambahan"/>
                         </group>
                     </group>
                     <group>
@@ -191,7 +196,8 @@
                     <notebook>
                         <page string="Barang/jasa" name="objek"
                               invisible="sisi != 'keluaran' or detail_transaksi not in ('TD.00312', 'TD.00313')">
-                            <field name="objek_ids" readonly="state != 'draft'">
+                            <field name="objek_ids" readonly="state != 'draft'"
+                                   context="{'default_brg_jasa': 'services' if detail_transaksi == 'TD.00313' else 'goods'}">
                                 <list editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="brg_jasa"/>
