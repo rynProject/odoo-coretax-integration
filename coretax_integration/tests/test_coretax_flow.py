@@ -360,12 +360,19 @@ class TestCoretaxFlow(CoretaxTestCommon):
             "jumlah_bruto": 10_000_000, "dok_nomor": "INV/V/001",
         })
         self.assertEqual(bupot.pph_estimasi, 200_000)
+        # PajakMu sibuk: percobaan berikutnya memakai kunci idempotensi yang sama
+        busy, patcher = self._patch({("POST", "/bupot-unifikasi"): FakeResponse(
+            503, {"error": {"code": "UNAVAILABLE", "message": "x"}}, headers={"Retry-After": "0"})})
+        with patcher:
+            bupot.action_send_draft()
+        self.assertEqual((bupot.state, bupot.version), ("error", 1))
         fake, patcher = self._patch({
             ("POST", "/bupot-unifikasi"): (201, {"id": "33333333-3333-4333-8333-333333333333", "status": "DRAFT"}),
         })
         with patcher:
             bupot.action_send_draft()
         self.assertEqual(bupot.state, "draft")
+        self.assertEqual(fake.calls[-1]["headers"]["Idempotency-Key"], busy.calls[-1]["headers"]["Idempotency-Key"])
         sent = fake.calls[-1]["json"]
         self.assertEqual(sent["kodeObjek"], "24-104-01")
         self.assertEqual(sent["jumlahBruto"], 10_000_000)

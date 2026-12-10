@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from ..tools.client import AksaTaxError
+from ..tools.client import TRANSIENT_CODES, AksaTaxError
 from ..tools.counts import SyncCount
 
 _logger = logging.getLogger(__name__)
@@ -70,8 +70,6 @@ def ppn_otomatis(dpp):
     """PPN otomatis 12% x DPP nilai lain (11/12), dibulatkan seperti PajakMu; pengguna boleh mengubahnya."""
     return int(math.floor(math.floor((dpp or 0) * 11 / 12) * 0.12 + 0.5))
 
-# Galat sementara: kiriman belum tentu gagal di PajakMu, jadi percobaan ulang memakai kunci idempotensi yang sama.
-TRANSIENT_CODES = ("TIMEOUT", "CONNECTION", "UNAVAILABLE", "RATE_LIMITED", "IDEMPOTENCY_IN_PROGRESS")
 OLD_PAJAKMU_MESSAGE = ("Dokumen Lain butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu "
                        "lebih dulu.")
 NOT_FOUND_MESSAGE = "Dokumen lain tidak ditemukan di PajakMu. Kirim ulang dari Odoo."

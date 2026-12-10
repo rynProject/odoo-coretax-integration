@@ -420,9 +420,11 @@ class CoretaxConnection(models.Model):
                     faktur._mark_not_found(exc.user_message)
             except Exception as exc:  # noqa: BLE001 - satu dokumen bermasalah tidak menghentikan sinkron
                 self._log_refresh_failure(faktur, exc)
+        # draft PajakMu ikut dicek (bisa dihapus di sana); bupot NOT_FOUND tidak dicek lagi sampai ditemukan/dilepas
         bupots = self.env["coretax.bupot"].sudo().search([
             ("company_id", "=", self.company_id.id), ("aksatax_id", "!=", False),
-            ("state", "in", ["pending_approval", "validated", "submitted", "processing", "cancel_requested"]),
+            ("state", "in", ["draft", "pending_approval", "validated", "submitted", "processing", "cancel_requested"]),
+            ("error_code", "!=", "NOT_FOUND"),
             "|", ("last_sync", "=", False), ("last_sync", "<", threshold),
         ], limit=REFRESH_BATCH, order="last_sync asc")
         for bupot in bupots:
@@ -433,6 +435,8 @@ class CoretaxConnection(models.Model):
             except AksaTaxError as exc:
                 if exc.code == "RATE_LIMITED":
                     return count  # batas laju: hentikan seluruh putaran
+                if exc.code == "NOT_FOUND":
+                    bupot._mark_not_found()
                 continue
             except Exception as exc:  # noqa: BLE001
                 self._log_refresh_failure(bupot, exc)
