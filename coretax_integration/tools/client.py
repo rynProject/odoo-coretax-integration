@@ -27,6 +27,8 @@ TIMEOUT = 25
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # Impor isian SPT Tahunan mengirim satu panggilan ke PJAP per lembar; batas biasa terlalu pendek.
 IMPORT_TIMEOUT = 180
+# Kirim SPT Tahunan ke DJP berjalan sinkron di PajakMu (bisa lebih dari dua menit).
+SEND_TIMEOUT = 200
 # Dicoba ulang sekali bila PajakMu sibuk/batas laju (aman: POST ber-Idempotency-Key).
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
@@ -87,11 +89,12 @@ class AksaTaxError(Exception):
     def full_message(self):
         lines = [self.user_message]
         for detail in self.details:
-            path = detail.get("path") if isinstance(detail, dict) else ""
-            message = detail.get("message") if isinstance(detail, dict) else str(detail)
+            # Butir pemeriksaan SPT Tahunan berbentuk {label, detail}, galat isian berbentuk {path, message}.
+            path = (detail.get("path") or detail.get("label") or "") if isinstance(detail, dict) else ""
+            message = (detail.get("message") or detail.get("detail") or "") if isinstance(detail, dict) else str(detail)
             if isinstance(path, list):
                 path = ".".join(str(p) for p in path)
-            lines.append(f"• {path + ': ' if path else ''}{message}")
+            lines.append("• " + (f"{path}: {message}" if path and message else path or message))
         return "\n".join(lines)
 
 
@@ -320,7 +323,7 @@ class AksaTaxClient:
         return self.request("GET", f"/nota-retur/faktur-masukan/{faktur_masukan_id}/items",
                             operation="Ambil barang/jasa faktur masukan")
 
-    # SPT Tahunan PPh Badan: buat, muat data awal, cek konsep, isian lewat Excel, dokumen. Kirim ke DJP tidak ada di klien ini.
+    # SPT Tahunan PPh Badan: buat, muat data awal, cek konsep, isian lewat Excel, keputusan data DJP, kirim ke DJP, ID billing, dokumen.
     def list_spt_tahunan(self, tahun=None):
         return self.request("GET", "/spt-tahunan", params={"tahun": tahun} if tahun else {}, operation="Daftar SPT Tahunan")
 
@@ -348,8 +351,33 @@ class AksaTaxClient:
                             operation="Impor isian SPT Tahunan", timeout=IMPORT_TIMEOUT)
 
     def spt_tahunan_document(self, spt_id, kind):
-        """PDF `spt` atau `bpe`."""
+        """PDF `spt`, `bpe`, atau lembar kode `billing` DJP."""
         return self.request("GET", f"/spt-tahunan/{spt_id}/dokumen/{kind}", operation="Unduh dokumen SPT Tahunan", raw=True)
+
+    def decide_spt_tahunan_base(self, spt_id, choice, idempotency_key):
+        """Data DJP berubah: `choice` DJP_TERBARU atau ISIAN_SAYA. Jawabannya `spt` dan `hasil` (isian dibawa/tidak dipakai/bentrok)."""
+        return self.request("POST", f"/spt-tahunan/{spt_id}/keputusan-dasar", payload={"pilihan": choice},
+                            idempotency_key=idempotency_key, operation="Putuskan sumber data DJP SPT Tahunan",
+                            timeout=IMPORT_TIMEOUT)
+
+    def apply_spt_tahunan_backup(self, spt_id, idempotency_key):
+        return self.request("POST", f"/spt-tahunan/{spt_id}/terapkan-cadangan", payload={}, idempotency_key=idempotency_key,
+                            operation="Pakai lagi isian cadangan SPT Tahunan", timeout=IMPORT_TIMEOUT)
+
+    def send_spt_tahunan(self, spt_id, payload, idempotency_key):
+        """Tandatangani dan kirim ke DJP (tidak bisa ditarik kembali). `payload`: penandatanganId, setuju, dan bila perlu
+        versiSpt, bayarDenganDeposit, kirimKonsepApaAdanya, lanjutkanMasaBerlaku."""
+        return self.request("POST", f"/spt-tahunan/{spt_id}/kirim", payload=payload, idempotency_key=idempotency_key,
+                            operation="Kirim SPT Tahunan ke DJP", timeout=SEND_TIMEOUT)
+
+    def check_spt_tahunan_result(self, spt_id, idempotency_key):
+        return self.request("POST", f"/spt-tahunan/{spt_id}/cek-hasil", payload={}, idempotency_key=idempotency_key,
+                            operation="Cek hasil DJP SPT Tahunan", timeout=IMPORT_TIMEOUT)
+
+    def create_spt_tahunan_billing(self, spt_id, amount, idempotency_key):
+        """ID billing PPh Pasal 29 untuk SPT yang menunggu pembayaran (KAP, KJS, masa, dan tahun dari SPT)."""
+        return self.request("POST", f"/spt-tahunan/{spt_id}/billing", payload={"jumlah": amount},
+                            idempotency_key=idempotency_key, operation="Buat ID billing SPT Tahunan")
 
     # SPT Masa: ringkasan per masa, buat konsep, segarkan, dan dokumen (PDF). Kirim SPT tidak ada di klien ini.
     def list_spt(self, **params):
