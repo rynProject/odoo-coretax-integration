@@ -49,7 +49,7 @@ class CoretaxFakturMasukan(models.Model):
 
     company_id = fields.Many2one("res.company", string="Perusahaan", required=True, index=True,
                                  default=lambda self: self.env.company)
-    currency_id = fields.Many2one(related="company_id.currency_id", string="Mata uang")
+    currency_id = fields.Many2one("res.currency", string="Mata uang", compute="_compute_currency_id")
     aksatax_id = fields.Char(string="ID PajakMu", required=True, index=True, copy=False)
     nomor_faktur = fields.Char(string="Nomor faktur", index=True)
     kd_jenis_transaksi = fields.Char(string="Kode transaksi")
@@ -72,6 +72,10 @@ class CoretaxFakturMasukan(models.Model):
     last_error = fields.Text(string="Galat terakhir")
 
     _sql_constraints = [("aksatax_uniq", "unique(company_id, aksatax_id)", "Faktur masukan ini sudah ada untuk perusahaan ini.")]
+
+    def _compute_currency_id(self):
+        # Nilai dari PajakMu/Coretax selalu Rupiah, apa pun mata uang perusahaan Odoo.
+        self.currency_id = self.env.ref("base.IDR")
 
     def _decision_action(self, mode):
         names = {"kredit": _("Kreditkan faktur masukan"), "tidak": _("Faktur masukan tidak dikreditkan"),

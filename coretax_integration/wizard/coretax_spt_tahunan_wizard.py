@@ -152,7 +152,7 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
     spt_id = fields.Many2one("coretax.spt.tahunan", string="SPT", required=True, ondelete="cascade")
     currency_id = fields.Many2one(related="spt_id.currency_id")
     kurang_bayar = fields.Monetary(related="spt_id.kurang_bayar", currency_field="currency_id")
-    versi_spt = fields.Integer(related="spt_id.versi_spt", aggregator=False)
+    versi_spt = fields.Integer(related="spt_id.versi_spt", group_operator=None)
     isian_tersedia = fields.Boolean(related="spt_id.isian_tersedia")
     signer_id = fields.Many2one("coretax.spt.tahunan.signer", string="Penandatangan", required=True,
                                 domain="[('spt_id', '=', spt_id)]",
@@ -175,6 +175,12 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
             signer = spt.signer_ids.filtered("bawaan")[:1] or spt.signer_ids[:1]
             values["signer_id"] = signer.id
         return values
+
+    @api.onchange("signer_id")
+    def _onchange_signer_id(self):
+        # Konfirmasi Kode Otorisasi habis berlaku untuk penandatangan yang pesannya ditampilkan, bukan orang lain.
+        self.expired_note = False
+        self.renew_expired = False
 
     def _payload(self):
         self.ensure_one()
@@ -255,6 +261,10 @@ class CoretaxSptTahunanBillingWizard(models.TransientModel):
         result = spt._call("create_spt_tahunan_billing", spt.aksatax_id, amount, f"odoo-spt-tahunan-billing-{self.token}")
         spt._apply_spt(result.get("spt") or {})
         latest = spt.billing_ids[:1]
+        if latest.status == "PENDING":
+            message = _("ID billing untuk %s diminta, tetapi statusnya di PJAP belum pasti. Segarkan SPT ini beberapa saat "
+                        "lagi sebelum membayar; jangan buat ID billing baru.", spt.name)
+            return spt._notify(message, kind="warning")
         if latest and latest.kode_billing:
             message = _("ID billing %(kode)s dibuat untuk %(spt)s. Bayar dengan kode itu, lalu cek hasil DJP.",
                         kode=latest.kode_label, spt=spt.name)

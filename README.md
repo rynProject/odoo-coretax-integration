@@ -286,14 +286,17 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
   butir yang belum lolos ditampilkan. Bila Kode Otorisasi penandatangan sudah habis, Odoo meminta konfirmasi lalu Anda
   mengirim lagi (dicatat di PajakMu). Bila form isian PJAP belum tersedia, yang dikirim adalah konsep DJP apa adanya
   (wajib dikonfirmasi) dan kurang bayarnya dibayar dari deposit atau lewat ID billing DJP. Pengiriman berjalan sinkron
-  dan bisa lebih dari dua menit (batas tunggu 200 detik; proxy Odoo dan PajakMu perlu ≥ 180 detik). Bila waktunya habis,
+  dan bisa lebih dari dua menit (batas tunggu 200 detik; proxy Odoo dan PajakMu perlu ≥ 180 detik, dan `limit_time_real`
+  worker Odoo ≥ 210 detik agar permintaannya tidak dihentikan lebih dulu). Bila waktunya habis,
   segarkan status dulu: PajakMu membaca status DJP sebelum mengirim, jadi mengirim ulang tidak melapor dua kali.
 - **Cek hasil DJP** (tahap Terkirim atau Menunggu pembayaran) memeriksa DJP saat itu juga: dilaporkan (BPE terbit),
   ditolak (pesan DJP ditampilkan), atau menunggu pembayaran.
 - **Buat ID billing** (tahap Menunggu pembayaran) membuat ID billing PPh Pasal 29 (KAP 411126, KJS 200; masa dan tahun
   dari SPT) dengan jumlah setor yang Anda periksa (bawaan: kurang bayar konsep DJP awal). Kode billing, jumlah, dan status
   tampil di tab **ID billing**; bayar di bank atau Coretax dengan kodenya, lalu **Cek hasil DJP**. Selama ada ID billing
-  aktif atau lunas, yang baru tidak dibuat. **Unduh billing DJP** mengambil lembar kode billing dari DJP.
+  aktif atau lunas, yang baru tidak dibuat. **Unduh billing DJP** (tahap Menunggu pembayaran) mengambil lembar kode
+  billing yang diterbitkan DJP sendiri, yaitu bila SPT dikirim dengan pilihan ID billing DJP; tanpa itu PajakMu menjawab
+  bahwa lembarnya belum ada. ID billing yang dibuat dari Odoo dibayar dengan kode di tab **ID billing**.
 - Mengirim, memutuskan data DJP, dan membuat ID billing hanya untuk grup **Administrator** Coretax (seperti izin SPT di
   PajakMu); kunci API PajakMu perlu izin `spt:kirim` dan, untuk ID billing, `billing:tulis` atau `spt:kirim`.
 - Tahap SPT Tahunan tidak punya event webhook: gunakan **Segarkan**, **Cek hasil DJP**, atau **Baca dari PajakMu**.
@@ -327,6 +330,14 @@ Versi 17.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 17.0.1.14.1: perbaikan audit. **Dokumen Lain**: keterangan tambahan TD.00307/TD.00308 dipilih dari daftar
+Coretax, label detail penyerahan sama dengan PajakMu, PPN ekspor tersimpan dan terkirim 0, memilih kontak dalam negeri
+tidak lagi menghapus NPWP-nya, sisi dan entitas terkunci setelah draf ada di PajakMu, baris barang/jasa baru berisi
+Barang (Jasa untuk TD.00313), kode 000000, satuan UM.0018. Nilai dari PajakMu (Dokumen Lain, Faktur Masukan, Nota
+Retur, SPT Masa, SPT Tahunan) selalu ditampilkan dalam Rupiah walau mata uang perusahaan bukan IDR. **SPT Tahunan**:
+**Unduh billing DJP** tampil di tahap Menunggu pembayaran, PajakMu lama tanpa daftar penandatangan diberi pesan
+versi, konfirmasi Kode Otorisasi tidak terbawa saat penandatangan diganti. Tidak ada migrasi data.
 
 Versi 17.0.1.14.0: **SPT Tahunan Badan** bisa diselesaikan dari Odoo: keputusan sumber data DJP (pakai data DJP terbaru,
 pertahankan isian, isian cadangan), **Kirim ke DJP** dengan penandatangan dari daftar PajakMu, **Cek hasil DJP**, dan ID

@@ -13,7 +13,16 @@ _logger = logging.getLogger(__name__)
 
 # Konstanta berikut disalin dari paket shared PajakMu (dokumen-lain.ts); uji kontrak di PajakMu mengunci kesamaannya.
 DL_DETAIL = (
-    [(f"TD.003{i:02d}", f"TD.003{i:02d} Penyerahan") for i in range(1, 11)]
+    [("TD.00301", "TD.00301 Penyerahan yang PPN/PPnBM-nya dipungut oleh PKP penjual (selain kode 02–10)"),
+     ("TD.00302", "TD.00302 Kepada Pemungut PPN Instansi Pemerintah"),
+     ("TD.00303", "TD.00303 Kepada Pemungut PPN selain Instansi Pemerintah"),
+     ("TD.00304", "TD.00304 Penyerahan yang menggunakan Dasar Pengenaan Pajak (DPP) Nilai Lain"),
+     ("TD.00305", "TD.00305 Penyerahan yang PPN-nya dipungut dengan besaran tertentu"),
+     ("TD.00306", "TD.00306 Kepada pemegang paspor luar negeri dalam rangka VAT Refund for Tourist"),
+     ("TD.00307", "TD.00307 Penyerahan yang mendapat fasilitas PPN dan/atau PPnBM Tidak Dipungut atau Ditanggung Pemerintah"),
+     ("TD.00308", "TD.00308 Penyerahan yang mendapat fasilitas dibebaskan dari pengenaan PPN dan/atau PPnBM"),
+     ("TD.00309", "TD.00309 Penyerahan aktiva yang menurut tujuan semula tidak untuk diperjualbelikan"),
+     ("TD.00310", "TD.00310 Untuk penyerahan lainnya")]
     + [("TD.00311", "TD.00311 Ekspor BKP berwujud"), ("TD.00312", "TD.00312 Ekspor BKP tidak berwujud"),
        ("TD.00313", "TD.00313 Ekspor JKP")]
     + [("TD.00314", "TD.00314 Impor BKP"),
@@ -113,7 +122,7 @@ class CoretaxDokumenLain(models.Model):
     name = fields.Char(string="Dokumen", compute="_compute_name", store=True)
     company_id = fields.Many2one("res.company", string="Perusahaan", required=True, index=True,
                                  default=lambda self: self.env.company)
-    currency_id = fields.Many2one(related="company_id.currency_id", string="Mata uang")
+    currency_id = fields.Many2one("res.currency", string="Mata uang", compute="_compute_currency_id")
     sisi = fields.Selection([("keluaran", "Keluaran"), ("masukan", "Masukan")], string="Sisi", required=True,
                             default="keluaran", tracking=True)
     detail_transaksi = fields.Selection(DL_DETAIL, string="Detail transaksi", required=True)
@@ -181,6 +190,10 @@ class CoretaxDokumenLain(models.Model):
     kode_dokumen_penyerahan = fields.Selection(DL_KODE_PENYERAHAN, string="Kode dokumen (penyerahan)",
                                                compute="_compute_form_helpers",
                                                inverse="_inverse_kode_dokumen_penyerahan")
+    keterangan_07 = fields.Selection(selection="_selection_keterangan_07", string="Keterangan tambahan (TD.00307)",
+                                     compute="_compute_form_helpers", inverse="_inverse_keterangan_07")
+    keterangan_08 = fields.Selection(selection="_selection_keterangan_08", string="Keterangan tambahan (TD.00308)",
+                                     compute="_compute_form_helpers", inverse="_inverse_keterangan_08")
     luar_negeri = fields.Boolean(string="Lawan transaksi di luar negeri (NPWP 0000000000000000)",
                                  compute="_compute_form_helpers", inverse="_inverse_luar_negeri")
     pengganti = fields.Boolean(string="Dokumen pengganti (TD.00401)", compute="_compute_form_helpers",
@@ -189,9 +202,29 @@ class CoretaxDokumenLain(models.Model):
     ppn_diubah = fields.Boolean(string="PPN diubah pengguna", default=False, copy=False,
                                 help="PPN terisi otomatis dari DPP sampai pengguna mengubahnya.")
 
-    @api.depends("detail_transaksi", "kd_transaksi", "kode_dokumen", "npwp_lawan", "fg_pengganti", "tanggal_dokumen")
+    def _compute_currency_id(self):
+        # Nilai dari PajakMu/Coretax selalu Rupiah, apa pun mata uang perusahaan Odoo.
+        self.currency_id = self.env.ref("base.IDR")
+
+    @api.model
+    def _selection_keterangan_07(self):
+        # Keterangan tambahan TD.00307 = daftar faktur kode transaksi 07 (Reference Data Coretax, sama dengan PajakMu).
+        return self.env["account.move"]._fields["l10n_id_coretax_add_info_07"]._description_selection(self.env)
+
+    @api.model
+    def _selection_keterangan_08(self):
+        return self.env["account.move"]._fields["l10n_id_coretax_add_info_08"]._description_selection(self.env)
+
+    @api.depends("detail_transaksi", "kd_transaksi", "kode_dokumen", "npwp_lawan", "fg_pengganti", "tanggal_dokumen",
+                 "keterangan_tambahan")
     def _compute_form_helpers(self):
+        ket07 = dict(self._selection_keterangan_07())
+        ket08 = dict(self._selection_keterangan_08())
         for rec in self:
+            # Kode di luar daftar (mis. diimpor dari PajakMu yang lebih baru) tetap tersimpan di keterangan_tambahan.
+            ket = rec.keterangan_tambahan
+            rec.keterangan_07 = ket if rec.detail_transaksi == "TD.00307" and ket in ket07 else False
+            rec.keterangan_08 = ket if rec.detail_transaksi == "TD.00308" and ket in ket08 else False
             kd, detail, kode = rec.kd_transaksi, rec.detail_transaksi, rec.kode_dokumen
             rec.kd_keluaran = kd if kd in ("EXPORT", "DELIVERY") else False
             rec.detail_ekspor = detail if detail in dict(DL_DETAIL_EKSPOR) else False
@@ -228,6 +261,20 @@ class CoretaxDokumenLain(models.Model):
         for rec in self.filtered("kode_dokumen_penyerahan"):
             rec.kode_dokumen = rec.kode_dokumen_penyerahan
 
+    def _inverse_keterangan_07(self):
+        for rec in self.filtered(lambda r: r.detail_transaksi == "TD.00307" and r.keterangan_07):
+            rec.keterangan_tambahan = rec.keterangan_07
+
+    def _inverse_keterangan_08(self):
+        for rec in self.filtered(lambda r: r.detail_transaksi == "TD.00308" and r.keterangan_08):
+            rec.keterangan_tambahan = rec.keterangan_08
+
+    @api.onchange("keterangan_07", "keterangan_08")
+    def _onchange_keterangan_form(self):
+        ket = {"TD.00307": self.keterangan_07, "TD.00308": self.keterangan_08}.get(self.detail_transaksi)
+        if ket:
+            self.keterangan_tambahan = ket
+
     def _inverse_luar_negeri(self):
         for rec in self:
             if rec.luar_negeri:
@@ -261,10 +308,15 @@ class CoretaxDokumenLain(models.Model):
         for rec in self:
             rec.tahun_pajak = rec.tanggal_dokumen.year if rec.tanggal_dokumen else (rec.tahun_pajak or 0)
 
-    @api.depends("objek_ids.dpp", "objek_ids.ppn", "objek_ids.ppnbm")
+    @api.depends("objek_ids.dpp", "objek_ids.ppn", "objek_ids.ppnbm", "kd_transaksi")
     def _compute_totals(self):
         for rec in self:
-            if rec.objek_ids:
+            if rec.kd_transaksi == "EXPORT":
+                # Ekspor tidak terutang PPN (PajakMu mengirim jumlahPpn 0); kolomnya baca-saja di formulir.
+                rec.jumlah_dpp = sum(rec.objek_ids.mapped("dpp")) if rec.objek_ids else (rec.jumlah_dpp or 0)
+                rec.jumlah_ppn = 0
+                rec.jumlah_ppnbm = sum(rec.objek_ids.mapped("ppnbm")) if rec.objek_ids else (rec.jumlah_ppnbm or 0)
+            elif rec.objek_ids:
                 rec.jumlah_dpp = sum(rec.objek_ids.mapped("dpp"))
                 rec.jumlah_ppn = sum(rec.objek_ids.mapped("ppn"))
                 rec.jumlah_ppnbm = sum(rec.objek_ids.mapped("ppnbm"))
@@ -321,7 +373,11 @@ class CoretaxDokumenLain(models.Model):
 
     @api.onchange("luar_negeri")
     def _onchange_luar_negeri(self):
-        self.npwp_lawan = NPWP_FOREIGN if self.luar_negeri else False
+        # Sakelar terhitung dari NPWP: memilih kontak dalam negeri mematikannya, dan NPWP kontak itu tidak boleh terhapus.
+        if self.luar_negeri:
+            self.npwp_lawan = NPWP_FOREIGN
+        elif npwp16(self.npwp_lawan) == NPWP_FOREIGN:
+            self.npwp_lawan = False
 
     @api.onchange("pengganti")
     def _onchange_pengganti(self):
@@ -366,6 +422,11 @@ class CoretaxDokumenLain(models.Model):
     def write(self, vals):
         if CONTENT_FIELDS & vals.keys():
             self._assert_editable()
+        remote = self.filtered("aksatax_id")
+        if remote and (("sisi" in vals and any(rec.sisi != vals["sisi"] for rec in remote))
+                       or ("company_id" in vals and any(rec.company_id.id != vals["company_id"] for rec in remote))):
+            raise UserError(_("Sisi dan entitas pencatat dokumen yang sudah ada di PajakMu tidak bisa diubah. "
+                              "Buat dokumen baru bila perlu."))
         return super().write(vals)
 
     def unlink(self):
@@ -424,7 +485,7 @@ class CoretaxDokumenLain(models.Model):
             payload["alamatLawan"] = (self.alamat_lawan or "").strip()
         payload.update({
             "jumlahDpp": round(self.jumlah_dpp, 2),
-            "jumlahPpn": round(self.jumlah_ppn, 2),
+            "jumlahPpn": 0 if self.kd_transaksi == "EXPORT" else round(self.jumlah_ppn, 2),
             "jumlahPpnbm": round(self.jumlah_ppnbm, 2),
         })
         if keluaran:
@@ -894,7 +955,7 @@ class CoretaxDokumenLainObjek(models.Model):
     sequence = fields.Integer(default=10)
     currency_id = fields.Many2one(related="dokumen_id.currency_id")
     brg_jasa = fields.Selection([("goods", "Barang"), ("services", "Jasa")], string="Barang/Jasa", required=True,
-                                default="services")
+                                default="goods")
     kd_brg_jasa_id = fields.Many2one("l10n_id_efaktur_coretax.product.code", string="Kode barang/jasa")
     nama = fields.Char(string="Nama barang/jasa")
     satuan_id = fields.Many2one("l10n_id_efaktur_coretax.uom.code", string="Satuan")
@@ -930,6 +991,29 @@ class CoretaxDokumenLainObjek(models.Model):
     def _onchange_ppn(self):
         for line in self:
             line.ppn = round((line.harga_satuan * line.jumlah - line.diskon) * line.tarif_ppn / 100, 2)
+
+    @api.model
+    def _kode_umum(self, brg_jasa):
+        """Kode barang/jasa 000000 (umum) sesuai jenisnya."""
+        xmlid = "product_code_000000_service" if brg_jasa == "services" else "product_code_000000_goods"
+        return self.env.ref(f"l10n_id_efaktur_coretax.{xmlid}", raise_if_not_found=False)
+
+    @api.model
+    def default_get(self, fields_list):
+        values = super().default_get(fields_list)
+        brg_jasa = values.get("brg_jasa") or "goods"
+        if "kd_brg_jasa_id" in fields_list and not values.get("kd_brg_jasa_id"):
+            values["kd_brg_jasa_id"] = self._kode_umum(brg_jasa).id or False
+        if "satuan_id" in fields_list and not values.get("satuan_id"):
+            values["satuan_id"] = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018", raise_if_not_found=False).id or False
+        return values
+
+    @api.onchange("brg_jasa")
+    def _onchange_brg_jasa(self):
+        for line in self:
+            # Kode umum 000000 ikut jenisnya; kode lain dibiarkan (pengguna memilihnya sendiri).
+            if line.kd_brg_jasa_id.code == "000000":
+                line.kd_brg_jasa_id = line._kode_umum(line.brg_jasa)
 
     @api.onchange("kd_brg_jasa_id")
     def _onchange_kode(self):
