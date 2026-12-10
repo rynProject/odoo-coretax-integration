@@ -416,6 +416,13 @@ class CoretaxFaktur(models.Model):
         if event.get("type") in ("faktur.approval_rejected", "faktur.approval_withdrawn"):
             self._apply_approval_event(event, connection)
             return
+        if event.get("type") == "faktur.pdf_ready":
+            # PDF Coretax baru terbit (bisa berjam-jam sesudah disetujui). Status dokumen tidak berubah; PDF yang belum
+            # tersimpan (menunggu jeda atau gagal karena percobaan habis) dicoba lagi sekarang lewat cron PDF.
+            self.write(vals)
+            if self.pdf_state != "ready":
+                self._schedule_pdf()
+            return
         state = REMOTE_STATES.get((data.get("status") or "").upper()) or {
             "faktur.submitted": "submitted", "faktur.approved": "approved",
             "faktur.rejected": "rejected", "faktur.cancelled": "cancelled", "faktur.amended": "replaced",
