@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import AksaTaxError
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
@@ -201,11 +201,11 @@ class CoretaxFaktur(models.Model):
                 value = False
             rec.replacement_state = value
 
-    @api.depends("state", "last_error", "send_mode")
+    @api.depends("state", "last_error", "send_mode", "error_code")
     def _compute_flags(self):
         for rec in self:
-            # draft yang gagal dikirim ke DJP juga perlu tindakan
-            rec.attention = rec.state in ATTENTION_STATES or bool(
+            # draft yang gagal dikirim ke DJP, dan e-Faktur yang tidak ditemukan di PajakMu, juga perlu tindakan
+            rec.attention = rec.state in ATTENTION_STATES or rec.error_code == "NOT_FOUND" or bool(
                 rec.state in SENDABLE_STATES and rec.send_mode == "send" and rec.last_error)
             rec.in_progress = rec.state in IN_PROGRESS_STATES
 
@@ -398,6 +398,9 @@ class CoretaxFaktur(models.Model):
             vals["last_error"] = data.get("lastError") or False
         if state and state not in ATTENTION_STATES and "lastError" not in data:
             vals["last_error"] = False
+        if "last_error" in vals or self.error_code == "NOT_FOUND":
+            # keterangan galat Odoo diganti keterangan PajakMu; NOT_FOUND: e-Faktur ditemukan lagi di PajakMu
+            vals["error_code"] = False
         if (state or self.state) == "pending_approval" and "persetujuan" in data:
             vals["approval_step"] = self._approval_step_label(data.get("persetujuan"))
         self.write(vals)
@@ -472,7 +475,7 @@ class CoretaxFaktur(models.Model):
                 remote["lastError"] = f"Dikembalikan penyetuju: {data.get('alasan') or ''}".strip()
         self._apply_remote(remote)
 
-    def _schedule_fix_activity(self, summary):
+    def _schedule_fix_activity(self, summary, recreate_hint=True):
         """Aktivitas 'perbaiki' untuk penanggung jawab faktur, supaya penolakan
         tidak luput (muncul di lonceng aktivitas & chatter faktur)."""
         self.ensure_one()
@@ -480,27 +483,76 @@ class CoretaxFaktur(models.Model):
         user = move.invoice_user_id or move.create_uid
         if not user or user == self.env.ref("base.user_root"):
             return
-        note = _("%s<br/>Keterangan: %s<br/>Perbaiki datanya, lalu klik <b>Kirim e-Faktur</b> untuk membuat ulang.",
-                 summary, self.last_error or "-")
+        if recreate_hint:
+            note = _("%s<br/>Keterangan: %s<br/>Perbaiki datanya, lalu klik <b>Kirim e-Faktur</b> untuk membuat ulang.",
+                     summary, self.last_error or "-")
+        else:
+            note = _("%s<br/>Keterangan: %s", summary, self.last_error or "-")
         move.activity_schedule("mail.mail_activity_data_todo", user_id=user.id,
                                summary=_("Perbaiki e-Faktur %s", move.name), note=note)
 
+    def _mark_not_found(self, message):
+        """`aksatax_id` tidak ditemukan di PajakMu (404), juga tidak lewat nomor faktur. Draft PajakMu (belum dikirim ke
+        DJP) menjadi Gagal dan bisa dibuat ulang. Yang sudah lebih jauh mungkin masih berlaku di DJP (mis. koneksi atau
+        NPWP entitas salah): status, ID PajakMu, dan kunci faktur Odoo tetap; ditandai perlu tindakan dan dilewati
+        sinkron berkala sampai ditemukan lagi (Perbarui status) atau dilepas (`action_coretax_release_link`)."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        if self.state in SENDABLE_STATES:
+            self.write({"state": "error", "last_error": message, "error_code": "NOT_FOUND", "last_sync": now})
+            return
+        first = self.error_code != "NOT_FOUND"
+        self.write({"error_code": "NOT_FOUND", "last_sync": now, "last_error": _(
+            "e-Faktur ini tidak ditemukan di PajakMu. Periksa koneksi PajakMu dan NPWP entitas perusahaan: e-Faktur ini "
+            "mungkin masih ada di DJP, jadi status, ID PajakMu, dan kunci faktur Odoo tidak diubah dan statusnya tidak "
+            "lagi diperbarui otomatis. Setelah koneksi diperbaiki, klik Perbarui status. Bila e-Faktur ini memang tidak "
+            "ada di PajakMu, Administrator Coretax dapat memakai Lepas tautan PajakMu.")})
+        if first:
+            self.move_id.message_post(body=_("e-Faktur %(efaktur)s: %(message)s", efaktur=self.display_name,
+                                             message=self.last_error))
+            self._schedule_fix_activity(_("e-Faktur tidak ditemukan di PajakMu"), recreate_hint=False)
+
+    def _update_draft(self, client, payload):
+        """Ganti isi draft e-Faktur di PajakMu dengan isi faktur Odoo terkini (PUT /faktur/{id}); jawabannya data faktur
+        dengan total yang dihitung ulang. 409: draft sudah diajukan/dikirim di PajakMu, statusnya diikuti dulu."""
+        self.ensure_one()
+        try:
+            return client.update_faktur(self.aksatax_id, payload)
+        except AksaTaxError as exc:
+            if exc.code == "NOT_SUPPORTED":
+                raise AksaTaxError(_(
+                    "Draft e-Faktur di PajakMu tidak bisa diperbarui dari Odoo karena butuh PajakMu versi terbaru, jadi "
+                    "isinya yang lama tidak dikirim. Minta admin PajakMu memperbarui server, atau perbarui dan kirim "
+                    "draft-nya langsung dari PajakMu."), code=exc.code, status=exc.status,
+                    request_id=exc.request_id) from exc
+            if exc.status == 409:
+                try:
+                    self._apply_remote(client.get_faktur(self.aksatax_id))
+                except AksaTaxError:
+                    pass
+            raise
+
     # ── tindakan pengguna ─────────────────────────────────────────────
     def action_send_to_djp(self):
-        """Kirim e-Faktur yang masih draft di PajakMu ke DJP."""
+        """Kirim e-Faktur yang masih draft di PajakMu ke DJP. Draft-nya lebih dulu diperbarui dengan isi faktur Odoo
+        terkini dan totalnya dibandingkan dengan Odoo (`_coretax_create_faktur`), jadi isi lama tidak pernah terkirim.
+        Kegagalan tersimpan di e-Faktur dan ditampilkan sebagai notifikasi, bukan galat yang membatalkan catatannya."""
+        errors = []
         for rec in self:
-            if rec.state not in SENDABLE_STATES or not rec.aksatax_id:
+            move = rec.move_id
+            if rec.state not in SENDABLE_STATES or not rec.aksatax_id or move._coretax_pajakmu_draft() != rec:
                 raise UserError(_("e-Faktur %s tidak dalam status yang bisa dikirim ke DJP.", rec.display_name))
+            if move.state != "posted":
+                raise UserError(_("Faktur %s belum diposting (masih draft atau dibatalkan), jadi e-Faktur-nya belum bisa "
+                                  "dikirim ke DJP. Posting fakturnya dulu.", move.name))
             connection = self.env["coretax.connection"]._for_company(rec.company_id)
-            client = connection._client(rec)
-            try:
-                result = client.send_faktur(rec.aksatax_id, f"{rec._idempotency_base()}-kirim-{rec.send_attempt + 1}")
-            except AksaTaxError as exc:
-                result = rec._pending_after_conflict(client, exc)
-                if not result:
-                    rec.write({"last_error": exc.full_message()})
-                    raise UserError(exc.full_message()) from exc
-            rec._record_send_result(result, rec.send_attempt + 1)
+            move._coretax_create_faktur(mode="send", connection=connection)
+            if rec.last_error:
+                errors.append(rec.last_error)
+        if errors:
+            return {"type": "ir.actions.client", "tag": "display_notification",
+                    "params": {"title": _("Kirim e-Faktur ke DJP"), "message": "\n".join(errors), "type": "danger",
+                               "sticky": True, "next": {"type": "ir.actions.client", "tag": "soft_reload"}}}
         return True
 
     def _record_send_result(self, result, attempt):
@@ -787,6 +839,29 @@ class CoretaxFaktur(models.Model):
         cron = self.env.ref("coretax_integration.ir_cron_coretax_pdf", raise_if_not_found=False)
         if cron:
             cron.sudo()._trigger()
+        return True
+
+    def action_coretax_release_link(self):
+        """Administrator Coretax: lepas tautan e-Faktur yang tidak ditemukan di PajakMu (NOT_FOUND). e-Faktur menjadi
+        Gagal tanpa ID PajakMu, jadi faktur Odoo tidak terkunci lagi dan e-Faktur bisa dibuat ulang. PajakMu dan DJP
+        tidak dihubungi; dicatat di chatter."""
+        if not self.env.user.has_group("coretax_integration.group_coretax_manager"):
+            raise AccessError(_("Hanya Administrator Coretax yang boleh melepas tautan PajakMu."))
+        for rec in self:
+            if rec.error_code != "NOT_FOUND" or rec.state in RECREATE_STATES:
+                raise UserError(_("Tautan PajakMu e-Faktur %s hanya bisa dilepas bila e-Faktur-nya tidak ditemukan di "
+                                  "PajakMu.", rec.display_name))
+        labels = dict(STATES)
+        for rec in self:
+            old_id, old_state = rec.aksatax_id, labels[rec.state]
+            rec.write({"state": "error", "aksatax_id": False, "replace_requested": False, "last_error": _(
+                "Tautan PajakMu dilepas karena e-Faktur ini tidak ditemukan di PajakMu. Pastikan e-Faktur ini tidak "
+                "berlaku di DJP, lalu buat ulang dari faktur Odoo.")})
+            body = _("Tautan PajakMu e-Faktur %(efaktur)s (ID %(id)s) dilepas oleh %(user)s; status sebelumnya %(state)s. "
+                     "Faktur Odoo tidak terkunci lagi. Pastikan e-Faktur ini tidak berlaku di DJP sebelum membuat ulang.",
+                     efaktur=rec.display_name, id=old_id, user=self.env.user.name, state=old_state)
+            rec.message_post(body=body)
+            rec.move_id.message_post(body=body)
         return True
 
     def action_recreate(self):
