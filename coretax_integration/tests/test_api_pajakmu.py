@@ -11,6 +11,7 @@ from ..tools.signature import compute_signature
 from .common import FAKTUR_ID, PphTestCommon, faktur_body
 
 BUPOT_ID = "55555555-5555-4555-8555-555555555555"
+BUPOT2_ID = "66666666-6666-4666-8666-666666666666"
 
 
 @tagged("post_install", "-at_install")
@@ -127,6 +128,26 @@ class TestApiPajakMu(PphTestCommon):
         bupot.write({"aksatax_id": BUPOT_ID, "state": "approved"})
         self.connection._process_event(self._event("bupot.amended", BUPOT_ID, status="AMENDED"))
         self.assertEqual(bupot.state, "replaced")
+        # pengganti tidak diketahui: tagihan tetap terkunci (Administrator Coretax bisa melepas tautannya)
+        with self.assertRaisesRegex(UserError, "PajakMu"):
+            bill.button_draft()
+
+    def test_bupot_amended_event_follows_replacement(self):
+        bill = self._bill([(1_000_000, self.pph23, self.obj_teknik)])
+        bupot = bill.coretax_bupot_ids
+        bupot.write({"aksatax_id": BUPOT_ID, "state": "approved", "nomor_bupot": "2600000001"})
+        _fake, patcher = self._patch({("GET", f"/dokumen/bupot-unifikasi/{BUPOT2_ID}"): (200, {
+            "jenis": "bupot-unifikasi", "id": BUPOT2_ID, "status": "APPROVED", "nomor": "2600000002", "lastError": None})})
+        with patcher:
+            self.connection._process_event(self._event(
+                "bupot.amended", BUPOT_ID, status="AMENDED", nomor="2600000001", penggantiId=BUPOT2_ID,
+                nomorPengganti="2600000002"))
+        self.assertRecordValues(bupot, [{"aksatax_id": BUPOT2_ID, "nomor_bupot": "2600000002", "state": "approved"}])
+        self.assertIn("2600000002", bupot.message_ids[0].body)
+        # event berikutnya untuk bupot pengganti diterapkan ke bupot yang sama
+        self.assertTrue(self.connection._process_event(
+            {**self._event("bupot.cancelled", BUPOT2_ID, status="CANCELLED"), "id": "evt_2", "sequence": 2}))
+        self.assertEqual(bupot.state, "cancelled")
 
     def test_new_events_followed(self):
         fake, patcher = self._patch({("GET", "/events"): (200, {"data": [], "next_after": 0, "has_more": False})})

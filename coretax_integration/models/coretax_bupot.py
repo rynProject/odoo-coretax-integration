@@ -1,10 +1,10 @@
-import math
 import re
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import float_round
 
-from ..tools.client import AksaTaxError
+from ..tools.client import TRANSIENT_CODES, AksaTaxError
 from .coretax_faktur import REMOTE_STATES
 
 BUPOT_STATES = [
@@ -43,6 +43,19 @@ TAX_LINE_DEPENDS = (
     "move_id.line_ids.tax_line_id", "move_id.reversal_move_ids.state", "move_id.reversal_move_ids.line_ids.balance",
     "move_id.reversal_move_ids.line_ids.coretax_tax_object_id",
 )
+# Kunci idempotensi sama dengan isi berbeda: PajakMu hanya menyimpan kiriman yang berhasil, jadi kiriman sebelumnya dengan
+# kunci ini sudah membuat bukti potong di sana. Versi (kunci) tidak dinaikkan supaya tidak terbentuk bukti potong ganda.
+CONFLICT_MESSAGE = ("Bukti potong ini mungkin sudah ada di PajakMu: kiriman sebelumnya sudah diterima PajakMu dengan isi "
+                    "yang berbeda. Periksa di PajakMu › Bukti Potong Unifikasi sebelum mengirim ulang, supaya tidak "
+                    "terbentuk bukti potong ganda.")
+NOT_FOUND_DRAFT_MESSAGE = ("Draft bukti potong tidak ditemukan di PajakMu (mungkin dihapus di sana). Tautan PajakMu "
+                           "dilepas; periksa isinya lalu kirim ulang dari Odoo.")
+# PajakMu hanya membaca bukti potong milik entitasnya: 404 untuk bukti potong yang sudah lewat draft bisa berarti
+# koneksi/NPWP entitas berbeda. Status dan ID PajakMu tetap; hanya Administrator Coretax yang bisa melepasnya.
+NOT_FOUND_SENT_MESSAGE = ("Bukti potong tidak ditemukan di PajakMu. Periksa koneksi PajakMu dan NPWP entitas perusahaan: "
+                          "bukti potongnya mungkin masih ada di DJP. Status dan ID PajakMu tidak diubah; bila bukti potong "
+                          "memang tidak ada di PajakMu, Administrator Coretax dapat memakai Lepas tautan PajakMu.")
+MANAGER_GROUP = "coretax_integration.group_coretax_manager"
 FASILITAS = [
     ("NONE", "Tanpa fasilitas"), ("SKB", "Surat Keterangan Bebas (SKB)"), ("SKD", "Surat Keterangan Domisili (SKD/P3B)"),
     ("DTP", "Ditanggung Pemerintah (DTP)"), ("PP23", "PP 23 / PP 55 (UMKM)"), ("LAINNYA", "Fasilitas lainnya"),
@@ -110,6 +123,13 @@ class CoretaxBupot(models.Model):
                                      tracking=True)
     jumlah_bruto = fields.Monetary(string="Jumlah bruto (DPP)", required=True, tracking=True,
                                    help="Nilai penghasilan sebelum dipotong pajak, dalam Rupiah.")
+    is_foreign_currency = fields.Boolean(string="Tagihan valas", compute="_compute_is_foreign_currency")
+    kurs_pajak = fields.Float(string="Kurs pajak (KMK)", digits=(16, 6), tracking=True, copy=False,
+                              help="Rupiah per 1 unit mata uang tagihan menurut Keputusan Menteri Keuangan (KMK) yang "
+                                   "berlaku pada tanggal pemotongan. Awalnya kurs tagihan; DPP dihitung dengan kurs ini.")
+    kurs_pajak_checked = fields.Boolean(string="Kurs pajak sudah dicek", tracking=True, copy=False,
+                                        help="Tercentang otomatis saat kurs pajak diubah. Centang bila kurs tagihan "
+                                             "sudah sama dengan kurs KMK.")
     kira_netto = fields.Float(string="Perkiraan penghasilan neto (%)", default=100.0,
                               help="Untuk PPh 26 (BPNR). Biarkan 100 bila tidak ada ketentuan khusus.")
     pph_estimasi = fields.Monetary(string="Perkiraan PPh dipotong", compute="_compute_pph_estimasi")
@@ -127,6 +147,9 @@ class CoretaxBupot(models.Model):
     aksatax_id = fields.Char(string="ID PajakMu", readonly=True, copy=False, index=True)
     nomor_bupot = fields.Char(string="Nomor bukti potong", readonly=True, copy=False, tracking=True)
     last_error = fields.Text(string="Keterangan dari PajakMu/DJP", readonly=True, copy=False)
+    error_code = fields.Char(string="Kode galat", readonly=True, copy=False,
+                             help="NOT_FOUND: bukti potong yang sudah lewat draft tidak ditemukan di PajakMu; tidak dicek "
+                                  "ulang otomatis sampai ditemukan lagi (Perbarui status) atau tautannya dilepas.")
     version = fields.Integer(default=1, readonly=True, copy=False)
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
     last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
@@ -179,7 +202,30 @@ class CoretaxBupot(models.Model):
     @api.depends("pph_estimasi", *TAX_LINE_DEPENDS)
     def _compute_pph_selisih(self):
         for rec in self:
-            rec.pph_selisih = -sum(rec.tax_line_ids.mapped("balance")) - rec.pph_estimasi
+            # dibulatkan ke sen supaya derau float tidak tampil sebagai selisih
+            rec.pph_selisih = float_round(-sum(rec.tax_line_ids.mapped("balance")) - rec.pph_estimasi, precision_digits=2)
+
+    @api.depends("origin", "move_id.currency_id", "move_id.company_currency_id")
+    def _compute_is_foreign_currency(self):
+        for rec in self:
+            rec.is_foreign_currency = rec.origin == "bill" and rec.move_id._coretax_is_foreign_currency()
+
+    @api.onchange("kurs_pajak")
+    def _onchange_kurs_pajak(self):
+        if self.is_foreign_currency and self.state in EDITABLE_STATES and self.kurs_pajak > 0:
+            self.kurs_pajak_checked = True
+            self.jumlah_bruto = self.move_id._coretax_bupot_dpp(self.source_line_ids, self.kurs_pajak)
+
+    def write(self, vals):
+        manual_rate = "kurs_pajak" in vals and not self.env.context.get("coretax_bupot_sync")
+        if manual_rate:
+            # kurs yang diisi pengguna dianggap sudah dicek; DPP tagihan dihitung ulang dengan kurs itu
+            vals = {"kurs_pajak_checked": True, **vals}
+        result = super().write(vals)
+        if manual_rate and "jumlah_bruto" not in vals:
+            for rec in self.filtered(lambda b: b.is_foreign_currency and b.state in EDITABLE_STATES and b.kurs_pajak > 0):
+                rec.jumlah_bruto = rec.move_id._coretax_bupot_dpp(rec.source_line_ids, rec.kurs_pajak)
+        return result
 
     def unlink(self):
         if not self.env.context.get("coretax_bupot_sync") and self.filtered(lambda b: b.origin == "bill" and b.move_id):
@@ -188,8 +234,9 @@ class CoretaxBupot(models.Model):
         return super().unlink()
 
     def _coretax_is_at_aksatax(self):
+        """Bupot yang menahan tagihannya: tertaut ke PajakMu dan masih berlaku. Bupot gagal/baru tidak menahan."""
         self.ensure_one()
-        return bool(self.aksatax_id) and self.state not in INACTIVE_STATES
+        return bool(self.aksatax_id) and self.state not in INACTIVE_STATES + EDITABLE_STATES
 
     @api.depends("nomor_bupot", "partner_id", "tax_object_id")
     def _compute_name(self):
@@ -204,7 +251,13 @@ class CoretaxBupot(models.Model):
                 continue
             neto = rec.kira_netto if rec.jenis == "BPNR" else 100.0
             rate = rec.tarif_fasilitas if rec.fasilitas == "SKD" and rec.tarif_fasilitas else rec.tarif
-            rec.pph_estimasi = math.floor((rec.jumlah_bruto or 0) * neto / 100 * (rate or 0) / 100)
+            # sama dengan hitungPphUnifikasi PajakMu: bruto yang dikirim x neto x tarif dalam basis ratusan, bilangan bulat
+            rec.pph_estimasi = rec._bruto_rupiah() * round(neto * 100) * round((rate or 0) * 100) // 100_000_000
+
+    def _bruto_rupiah(self):
+        """Jumlah bruto yang dikirim ke PajakMu: Rupiah utuh, dibulatkan setengah ke atas (bukan pembulatan bankir)."""
+        self.ensure_one()
+        return int(float_round(self.jumlah_bruto or 0, precision_digits=0, rounding_method="HALF-UP"))
 
     def _compute_aksatax_url(self):
         for rec in self:
@@ -234,7 +287,7 @@ class CoretaxBupot(models.Model):
         payload = {
             "jenis": self.jenis, "counterpartyId": counterparty_id, "kodeObjek": self.tax_object_id.code,
             "tanggalPemotongan": fields.Date.to_string(self.tanggal_pemotongan),
-            "jumlahBruto": int(round(self.jumlah_bruto)), "kiraNetto": self.kira_netto if self.jenis == "BPNR" else 100,
+            "jumlahBruto": self._bruto_rupiah(), "kiraNetto": self.kira_netto if self.jenis == "BPNR" else 100,
             "sertifikatInsentif": self._sertifikat_insentif() or SERTIFIKAT_PAJAKMU["NONE"],
             "dokumenDasar": [{"jenisDok": DOK_DASAR_PAJAKMU.get(self.dok_jenis, "OTHER"),
                               "nomorDok": self.dok_nomor[:100], "tanggalDok": fields.Date.to_string(self.dok_tanggal)}],
@@ -270,6 +323,13 @@ class CoretaxBupot(models.Model):
             problems.append(_("Kode objek PPh 26 hanya untuk penerima luar negeri (BPNR)."))
         if not self.partner_id._coretax_identity():
             problems.append(_("Penerima %s belum punya NPWP/NIK.", self.partner_id.display_name))
+        if self.is_foreign_currency and self.kurs_pajak <= 0:
+            problems.append(_("Tagihan %s dalam mata uang asing: isi Kurs pajak (KMK) yang berlaku pada tanggal "
+                              "pemotongan.", self.move_id.display_name))
+        elif self.is_foreign_currency and not self.kurs_pajak_checked:
+            problems.append(_("Tagihan %s dalam mata uang asing. Kurs pajak harus kurs KMK yang berlaku pada tanggal "
+                              "pemotongan: isi Kurs pajak (KMK) atau centang Kurs pajak sudah dicek.",
+                              self.move_id.display_name))
         if problems:
             raise UserError("\n".join(problems))
 
@@ -290,12 +350,18 @@ class CoretaxBupot(models.Model):
                 uuid = self.env["ir.config_parameter"].sudo().get_param("database.uuid", "odoo")
                 data = client.create_bupot_unifikasi(rec._payload(counterparty), f"odoo-{uuid}-bupot-{rec.id}-v{rec.version}")
             except AksaTaxError as exc:
-                rec.write({"state": "error", "last_error": exc.full_message(), "version": rec.version + 1})
+                vals = {"state": "error", "last_error": exc.full_message()}
+                if exc.code == "IDEMPOTENCY_CONFLICT":
+                    vals["last_error"] = _(CONFLICT_MESSAGE)
+                elif exc.code not in TRANSIENT_CODES:
+                    # galat sementara: kiriman belum tentu gagal di PajakMu, jadi kunci idempotensi dipakai ulang
+                    vals["version"] = rec.version + 1
+                rec.write(vals)
                 continue
             rec.write({
                 "aksatax_id": data.get("id"), "state": REMOTE_STATES.get((data.get("status") or "").upper(), "draft"),
                 "nomor_bupot": data.get("nomorBupot") or False, "last_error": data.get("lastError") or False,
-                "last_sync": fields.Datetime.now(),
+                "error_code": False, "last_sync": fields.Datetime.now(),
             })
             rec.message_post(body=_("Draft bukti potong dibuat di PajakMu. Tanda tangani & kirim ke DJP dari PajakMu."))
         return True
@@ -304,9 +370,53 @@ class CoretaxBupot(models.Model):
         for rec in self.filtered("aksatax_id"):
             connection = self.env["coretax.connection"]._for_company(rec.company_id)
             try:
-                rec._apply_status(connection._client(rec).document_status("bupot-unifikasi", rec.aksatax_id))
+                data = connection._client(rec).document_status("bupot-unifikasi", rec.aksatax_id)
             except AksaTaxError as exc:
+                if exc.code == "NOT_FOUND":
+                    rec._mark_not_found()
+                    continue
                 raise UserError(exc.full_message()) from exc
+            rec._apply_status(data)
+        return True
+
+    def _mark_not_found(self):
+        """PajakMu tidak menemukan bupot ini. Draft PajakMu dianggap dihapus di sana: tautan dilepas (status Gagal, versi
+        naik supaya kirim ulang tidak memutar ulang jawaban lama) sehingga tagihannya tidak terkunci. Bupot yang sudah
+        lewat draft tetap pada status dan ID-nya, ditandai NOT_FOUND dan dilewati sinkron berkala sampai ditemukan lagi
+        (Perbarui status) atau tautannya dilepas (`action_coretax_release_link`)."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        if self.state == "draft":
+            old_id = self.aksatax_id
+            self.write({"state": "error", "aksatax_id": False, "version": self.version + 1, "error_code": False,
+                        "last_error": _(NOT_FOUND_DRAFT_MESSAGE), "last_sync": now})
+            self.message_post(body=_("Draft bukti potong %s tidak ditemukan di PajakMu; tautan PajakMu dilepas.", old_id))
+            return
+        first = self.error_code != "NOT_FOUND"
+        self.write({"last_error": _(NOT_FOUND_SENT_MESSAGE), "error_code": "NOT_FOUND", "last_sync": now})
+        if first:
+            self.message_post(body=_("Bukti potong %(name)s: %(message)s", name=self.display_name, message=self.last_error))
+
+    def action_coretax_release_link(self):
+        """Lepas tautan PajakMu (Administrator Coretax saja) bupot yang tidak ditemukan di PajakMu atau diganti pembetulan
+        yang tidak dikenal Odoo: bupot menjadi Gagal tanpa ID PajakMu sehingga tagihannya tidak terkunci lagi. PajakMu
+        dan DJP tidak dihubungi."""
+        if not self.env.user.has_group(MANAGER_GROUP):
+            raise AccessError(_("Hanya Administrator Coretax yang boleh melepas tautan PajakMu."))
+        for rec in self:
+            if rec.error_code != "NOT_FOUND" and rec.state != "replaced":
+                raise UserError(_("Tautan PajakMu bukti potong %s hanya bisa dilepas bila bukti potongnya tidak "
+                                  "ditemukan di PajakMu atau sudah diganti pembetulan.", rec.display_name))
+        labels = dict(BUPOT_STATES)
+        for rec in self:
+            old_id, old_state = rec.aksatax_id, labels[rec.state]
+            rec.write({"state": "error", "aksatax_id": False, "version": rec.version + 1, "error_code": False,
+                       "last_error": _("Tautan PajakMu dilepas. Pastikan bukti potong ini tidak ada di PajakMu dan DJP "
+                                       "sebelum mengirim ulang."),
+                       "last_sync": fields.Datetime.now()})
+            rec.message_post(body=_("Tautan PajakMu %(id)s dilepas oleh %(user)s; bukti potong keluar dari status "
+                                    "%(state)s. Pastikan bukti potong ini tidak ada di DJP sebelum mengirim ulang.",
+                                    id=old_id, user=self.env.user.name, state=old_state))
         return True
 
     def _apply_status(self, data):
@@ -320,14 +430,33 @@ class CoretaxBupot(models.Model):
             vals["nomor_bupot"] = data["nomor"]
         if "lastError" in data:
             vals["last_error"] = data.get("lastError") or False
+        vals["error_code"] = False  # ditemukan (lagi) di PajakMu
         self.write(vals)
 
     def _apply_event(self, event, connection):
         data = event.get("data") or {}
+        if event.get("type") == "bupot.amended" and data.get("penggantiId"):
+            self._follow_replacement(data, connection)
+            return
         state = {"bupot.approved": "APPROVED", "bupot.rejected": "REJECTED", "bupot.cancelled": "CANCELLED",
                  "bupot.amended": "AMENDED"}.get(event.get("type"))
         self._apply_status({"status": data.get("status") or state, "nomor": data.get("nomor"),
                             **({"lastError": data["alasan"]} if data.get("alasan") else {})})
+
+    def _follow_replacement(self, data, connection):
+        """`bupot.amended` dengan pembetulan PajakMu (`penggantiId`, `nomorPengganti`): bupot ini mengikuti pembetulannya
+        (ID, nomor, status) sehingga event pembetulan berikutnya ikut diterapkan. PajakMu menandai bupot asal Diganti
+        setelah pembetulannya disetujui DJP; status pembetulan dibaca ulang dari PajakMu bila bisa."""
+        self.ensure_one()
+        old = self.nomor_bupot or self.aksatax_id
+        self.write({"aksatax_id": data["penggantiId"], "nomor_bupot": data.get("nomorPengganti") or False,
+                    "state": "approved", "error_code": False, "last_error": False, "last_sync": fields.Datetime.now()})
+        try:
+            self._apply_status(connection._client(self).document_status("bupot-unifikasi", self.aksatax_id))
+        except AksaTaxError:
+            pass  # status pembetulan menyusul lewat event berikutnya
+        self.message_post(body=_("Bukti potong %(old)s diganti pembetulan %(new)s di PajakMu. Bukti potong ini sekarang "
+                                 "mengikuti pembetulannya.", old=old or "-", new=self.nomor_bupot or self.aksatax_id))
 
     def action_open_aksatax(self):
         self.ensure_one()
