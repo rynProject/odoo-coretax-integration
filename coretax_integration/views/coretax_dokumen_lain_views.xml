@@ -49,7 +49,7 @@
                        decoration-danger="state == 'rejected'" decoration-info="state in ('submitted', 'cancel_requested')"
                        decoration-warning="state == 'draft'"/>
                 <field name="last_error" optional="hide" string="Keterangan"/>
-                <field name="currency_id" invisible="1" />
+                <field name="currency_id" invisible="1"/>
             </tree>
         </field>
     </record>
@@ -60,47 +60,104 @@
         <field name="arch" type="xml">
             <form string="Dokumen Lain">
                 <header>
-                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('state', '!=', 'draft')]}" />
-                    <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download" attrs="{'invisible': [('state', '!=', 'approved')]}" />
-                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('sisi', '!=', 'masukan')]}" />
-                    <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban" attrs="{'invisible': [('state', '!=', 'approved')]}" />
-                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}" />
+                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('state', '!=', 'draft')]}"/>
+                    <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download" attrs="{'invisible': [('state', '!=', 'approved')]}"/>
+                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('sisi', '!=', 'masukan')]}"/>
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban" attrs="{'invisible': [('state', '!=', 'approved')]}"/>
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>
                 </header>
                 <sheet>
-                    <field name="company_id" invisible="1"/>
                     <div class="alert alert-danger" role="alert" attrs="{'invisible': [('last_error', '=', False)]}">
                         <field name="last_error" readonly="1"/>
                     </div>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <!-- Urutan dan isian mengikuti dialog "Buat dokumen lain" di PajakMu. Kolom hidden ikut disimpan
+                         (diisi onchange); pilihan detail dan kode dokumen tampil bergantian menurut jenis transaksi. -->
+                    <field name="detail_transaksi" invisible="1"/>
+                    <field name="kode_dokumen" invisible="1"/>
+                    <field name="fg_pengganti" invisible="1"/>
+                    <field name="ppn_diubah" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="company_id" invisible="1"/>
                     <group>
-                        <group string="Dokumen">
-                            <field name="sisi" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="detail_transaksi" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="kd_transaksi"/>
-                            <field name="kode_dokumen" attrs="{'invisible': [('sisi', '!=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="dokumen_transaksi" attrs="{'invisible': [('sisi', '!=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="keterangan_tambahan" attrs="{'invisible': [('detail_transaksi', 'not in', ['TD.00307', 'TD.00308'])], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="ref_doc" attrs="{'invisible': [('sisi', '!=', 'masukan')], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="nomor_dokumen" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="tanggal_dokumen" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="masa_pajak" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="tahun_pajak" options="{'enable_formatting': false}" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="referensi" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="fg_pengganti" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="nomor_dokumen_diganti" attrs="{'invisible': [('fg_pengganti', '!=', 'TD.00401')], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="tanggal_dokumen_diganti" attrs="{'invisible': [('fg_pengganti', '!=', 'TD.00401')], 'readonly': [('state', '!=', 'draft')]}" />
+                        <group>
+                            <field name="sisi" string="Faktur" widget="radio" options="{'horizontal': true}" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
                         </group>
-                        <group string="Lawan transaksi">
-                            <field name="partner_id" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="npwp_lawan" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="nama_lawan" attrs="{'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="alamat_lawan" attrs="{'invisible': [('sisi', '!=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}" />
-                            <field name="jumlah_dpp" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('objek_ids', '!=', [])]}" />
-                            <field name="jumlah_ppn" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('objek_ids', '!=', [])]}" />
-                            <field name="jumlah_ppnbm" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('objek_ids', '!=', [])]}" />
-                            <field name="currency_id" invisible="1"/>
-                            <field name="company_id" groups="base.group_multi_company" attrs="{'readonly': [('state', '!=', 'draft')]}" />
+                        <group>
+                            <field name="company_id" string="Dicatat untuk" groups="base.group_multi_company" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="kd_keluaran" string="Jenis transaksi" widget="radio" options="{'horizontal': true}" attrs="{'invisible': [('sisi', '!=', 'keluaran')], 'required': [('sisi', '=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="kd_transaksi" readonly="1" attrs="{'invisible': [('sisi', '!=', 'masukan')]}"/>
+                        </group>
+                        <group>
+                            <field name="detail_ekspor" string="Detail transaksi" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'EXPORT')], 'required': ['&amp;', ('sisi', '=', 'keluaran'), ('kd_transaksi', '=', 'EXPORT')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="detail_penyerahan" string="Detail transaksi" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'DELIVERY')], 'required': ['&amp;', ('sisi', '=', 'keluaran'), ('kd_transaksi', '=', 'DELIVERY')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="detail_impor" string="Detail transaksi" attrs="{'invisible': [('sisi', '!=', 'masukan')], 'required': [('sisi', '=', 'masukan')], 'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="kode_dokumen_ekspor" string="Kode dokumen" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'EXPORT')], 'required': ['&amp;', ('sisi', '=', 'keluaran'), ('kd_transaksi', '=', 'EXPORT')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="kode_dokumen_penyerahan" string="Kode dokumen" placeholder="Tidak ada" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'DELIVERY')], 'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group>
+                            <field name="dokumen_transaksi" placeholder="OSD.006xx" attrs="{'invisible': [('sisi', '!=', 'keluaran')], 'required': [('sisi', '=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="ref_doc" string="Dokumen referensi (opsional)" attrs="{'invisible': [('sisi', '!=', 'masukan')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="keterangan_tambahan" attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('detail_transaksi', 'not in', ['TD.00307', 'TD.00308'])], 'required': [('detail_transaksi', 'in', ['TD.00307', 'TD.00308'])]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="nomor_dokumen" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group>
+                            <field name="tanggal_dokumen" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="masa_label" string="Masa pajak"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="referensi" string="Referensi (opsional)" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group>
+                            <field name="pengganti" widget="boolean_toggle" options="{'autosave': false}" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="nomor_dokumen_diganti" attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('pengganti', '=', False)], 'required': [('pengganti', '!=', False)]}"/>
+                            <field name="tanggal_dokumen_diganti" attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('pengganti', '=', False)], 'required': [('pengganti', '!=', False)]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="partner_id" string="Kontak (opsional)" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <label for="nama_lawan" string="Pembeli / penerima" attrs="{'invisible': [('sisi', '!=', 'keluaran')]}"/>
+                            <label for="nama_lawan" string="Penjual / pemasok" attrs="{'invisible': [('sisi', '!=', 'masukan')]}"/>
+                            <field name="nama_lawan" nolabel="1" required="1"
+                                   placeholder="Contoh: Contoh Holdings Pte. Ltd." attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                        <group>
+                            <field name="npwp_lawan" string="NPWP" required="1" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('luar_negeri', '!=', False)]}"/>
+                            <field name="luar_negeri" widget="boolean_toggle" options="{'autosave': false}" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                        </group>
+                    </group>
+                    <group attrs="{'invisible': [('sisi', '!=', 'keluaran')]}">
+                        <field name="alamat_lawan" string="Alamat" attrs="{'required': [('sisi', '=', 'keluaran')], 'readonly': [('state', '!=', 'draft')]}"/>
+                    </group>
+                    <group col="3">
+                        <group>
+                            <field name="jumlah_dpp" string="DPP (Rp)" required="1" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('objek_ids', '!=', [])]}"/>
+                        </group>
+                        <group>
+                            <field name="jumlah_ppn" string="PPN (Rp)" required="1" attrs="{'readonly': ['|', '|', ('state', '!=', 'draft'), ('objek_ids', '!=', []), ('kd_transaksi', '=', 'EXPORT')]}"/>
+                        </group>
+                        <group>
+                            <field name="jumlah_ppnbm" string="PPnBM (Rp)" attrs="{'readonly': ['|', ('state', '!=', 'draft'), ('objek_ids', '!=', [])]}"/>
                         </group>
                     </group>
                     <notebook>
@@ -126,13 +183,13 @@
                         <page string="PajakMu" name="pajakmu" attrs="{'invisible': [('aksatax_id', '=', False)]}">
                             <group>
                                 <field name="aksatax_id"/>
-                                <field name="kode_approval" attrs="{'invisible': [('kode_approval', '=', False)]}" />
+                                <field name="kode_approval" attrs="{'invisible': [('kode_approval', '=', False)]}"/>
                                 <field name="last_sync"/>
-                                <field name="alasan_batal" attrs="{'invisible': [('alasan_batal', '=', False)]}" />
-                                <field name="status_kredit" attrs="{'invisible': [('status_kredit', '=', False)]}" />
-                                <field name="kredit_proses" attrs="{'invisible': [('kredit_proses', '=', False)]}" />
-                                <field name="alasan_kredit" attrs="{'invisible': [('alasan_kredit', '=', False)]}" />
-                                <field name="pdf_attachment_id" attrs="{'invisible': [('pdf_attachment_id', '=', False)]}" />
+                                <field name="alasan_batal" attrs="{'invisible': [('alasan_batal', '=', False)]}"/>
+                                <field name="status_kredit" attrs="{'invisible': [('status_kredit', '=', False)]}"/>
+                                <field name="kredit_proses" attrs="{'invisible': [('kredit_proses', '=', False)]}"/>
+                                <field name="alasan_kredit" attrs="{'invisible': [('alasan_kredit', '=', False)]}"/>
+                                <field name="pdf_attachment_id" attrs="{'invisible': [('pdf_attachment_id', '=', False)]}"/>
                             </group>
                         </page>
                     </notebook>
@@ -150,6 +207,8 @@
         <field name="res_model">coretax.dokumen.lain</field>
         <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_coretax_dokumen_lain_search"/>
+        <field name="context">{'default_detail_transaksi': 'TD.00311', 'default_kode_dokumen': 'OSD.00704',
+                               'default_dokumen_transaksi': False, 'default_npwp_lawan': '0000000000000000'}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada dokumen lain</p>
             <p>Dokumen lain (dipersamakan faktur pajak) untuk ekspor, penyerahan, dan impor. Isi di sini atau impor dari
