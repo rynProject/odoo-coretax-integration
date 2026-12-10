@@ -31,24 +31,55 @@
                     <button name="action_load" type="object" string="Muat data awal" class="btn-primary"
                             invisible="stage != 'KONSEP_SIAP'"/>
                     <button name="action_download_template" type="object" string="Unduh templat Excel" icon="fa-download"
-                            invisible="stage != 'DRAF'"/>
+                            invisible="stage not in ('DRAF', 'TOLAK')"/>
                     <button name="action_open_import" type="object" string="Impor isian Excel" icon="fa-upload"
-                            class="btn-primary" invisible="stage != 'DRAF'"/>
+                            invisible="stage not in ('DRAF', 'TOLAK')"/>
+                    <button name="action_use_djp_data" type="object" string="Pakai data DJP terbaru" class="btn-primary"
+                            invisible="not perlu_keputusan_dasar" groups="coretax_integration.group_coretax_manager"
+                            confirm="Isian di PajakMu dibuang dan diganti data DJP terbaru. Isian sebelumnya tersimpan sebagai cadangan dan bisa dipakai lagi. Lanjutkan?"/>
+                    <button name="action_keep_my_data" type="object" string="Pertahankan isian saya"
+                            invisible="not perlu_keputusan_dasar" groups="coretax_integration.group_coretax_manager"
+                            confirm="Isian di PajakMu dipertahankan dan konsep DJP dibaca ulang. Isian yang bentrok dengan data DJP baru dilaporkan. Lanjutkan?"/>
+                    <button name="action_apply_backup" type="object" string="Pakai lagi isian cadangan"
+                            invisible="not cadangan_ada or stage not in ('DRAF', 'TOLAK') or perlu_keputusan_dasar"
+                            groups="coretax_integration.group_coretax_manager"
+                            confirm="Isian saat ini diganti isian cadangan (isian sebelum data DJP diperbarui). Lanjutkan?"/>
+                    <button name="action_open_send" type="object" string="Kirim ke DJP" icon="fa-paper-plane" class="btn-primary"
+                            invisible="not can_send" groups="coretax_integration.group_coretax_manager"/>
+                    <button name="action_check_result" type="object" string="Cek hasil DJP" icon="fa-search"
+                            invisible="stage not in ('TERKIRIM', 'BAYAR')"/>
+                    <button name="action_open_billing" type="object" string="Buat ID billing" icon="fa-money" class="btn-primary"
+                            invisible="stage != 'BAYAR' or billing_active" groups="coretax_integration.group_coretax_manager"/>
+                    <button name="action_download_billing" type="object" string="Unduh billing DJP" icon="fa-download"
+                            invisible="not billing_ids"/>
                     <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download"
                             invisible="not ada_spt"/>
                     <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download"
                             invisible="not ada_bpe"/>
                     <field name="stage" widget="statusbar"
-                           statusbar_visible="KONSEP_PROSES,KONSEP_SIAP,DRAF,TERKIRIM,LAPOR"/>
+                           statusbar_visible="KONSEP_PROSES,KONSEP_SIAP,DRAF,TERKIRIM,BAYAR,LAPOR"/>
                 </header>
                 <sheet>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
-                    <div class="alert alert-info" role="status">
-                        Isian diisi lewat templat Excel: unduh, isi, lalu impor. Pengiriman ke DJP, pembayaran, dan
-                        pilihan data DJP dilakukan di PajakMu. Setelah itu status dan BPE-nya muncul di sini.
+                    <div class="alert alert-info" role="status" invisible="stage in ('TERKIRIM', 'BAYAR', 'LAPOR')">
+                        Alur: muat data awal, isi lewat templat Excel (unduh, isi, impor), lalu <b>Kirim ke DJP</b>.
+                        Bila data DJP berubah, pilih sumber datanya dulu. Setelah dikirim, <b>Cek hasil DJP</b>;
+                        bila ada kurang bayar, buat ID billing dan bayar.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not perlu_keputusan_dasar">
+                        Data dari DJP berubah sejak SPT dimuat. Pilih <b>Pakai data DJP terbaru</b> (isianmu menjadi
+                        cadangan) atau <b>Pertahankan isian saya</b> sebelum mengisi atau mengirim lagi.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="not cadangan_ada or perlu_keputusan_dasar">
+                        Ada <field name="jumlah_isian_cadangan" nolabel="1" class="oe_inline"/> isian cadangan dari sebelum
+                        data DJP diperbarui. <b>Pakai lagi isian cadangan</b> mengembalikannya.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="stage != 'BAYAR'">
+                        DJP sudah menerima SPT ini dan menunggu pembayaran kurang bayar. Buat ID billing, bayar dengan
+                        kode billingnya, lalu pakai <b>Cek hasil DJP</b>.
                     </div>
                     <div class="alert alert-warning" role="alert"
-                         invisible="stage != 'DRAF' or boleh_edit">
+                         invisible="stage not in ('DRAF', 'TOLAK') or boleh_edit or perlu_keputusan_dasar">
                         Isian belum bisa diubah (<field name="alasan_baca_saja" nolabel="1" class="oe_inline"/>).
                     </div>
                     <group>
@@ -76,6 +107,30 @@
                         </group>
                     </group>
                     <field name="pesan" invisible="not pesan" readonly="1"/>
+                    <field name="perlu_keputusan_dasar" invisible="1"/>
+                    <field name="cadangan_ada" invisible="1"/>
+                    <field name="can_send" invisible="1"/>
+                    <field name="billing_active" invisible="1"/>
+                    <notebook>
+                        <page string="ID billing" invisible="not billing_ids">
+                            <field name="billing_ids" readonly="1">
+                                <tree>
+                                    <field name="kode_label"/>
+                                    <field name="jumlah"/>
+                                    <field name="status_label"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page string="Penandatangan" invisible="not signer_ids">
+                            <field name="signer_ids" readonly="1">
+                                <tree>
+                                    <field name="name"/>
+                                    <field name="bawaan"/>
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>
@@ -157,6 +212,70 @@
                 </group>
                 <footer>
                     <button name="action_import" type="object" string="Impor" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_send_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.send.wizard.form</field>
+        <field name="model">coretax.spt.tahunan.send.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Kirim SPT Tahunan ke DJP">
+                <div class="alert alert-warning" role="alert">
+                    SPT dikirim ke DJP lewat PajakMu dan <b>tidak bisa ditarik kembali</b>. Pengiriman bisa memakan waktu
+                    lebih dari satu menit; jangan tutup jendela ini sampai selesai.
+                </div>
+                <div class="alert alert-info" role="status" invisible="isian_tersedia">
+                    Isian form SPT belum bisa dikirim lewat PajakMu. Yang dikirim ke DJP adalah <b>konsep DJP apa
+                    adanya</b>.
+                </div>
+                <div class="alert alert-warning" role="alert" invisible="not expired_note">
+                    <field name="expired_note" nolabel="1"/>
+                </div>
+                <group>
+                    <group>
+                        <field name="spt_id" readonly="1"/>
+                        <field name="versi_spt" readonly="1" invisible="not isian_tersedia"
+                               options="{'enable_formatting': false}"/>
+                        <field name="kurang_bayar" readonly="1"/>
+                        <field name="currency_id" invisible="1"/>
+                        <field name="isian_tersedia" invisible="1"/>
+                    </group>
+                    <group>
+                        <field name="signer_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="pay_method" widget="radio" invisible="isian_tersedia or kurang_bayar &lt;= 0"/>
+                        <field name="confirm_as_is" invisible="isian_tersedia"/>
+                        <field name="renew_expired" invisible="not expired_note"/>
+                        <field name="agree"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary"/>
+                    <button string="Tutup" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_coretax_spt_tahunan_billing_wizard_form" model="ir.ui.view">
+        <field name="name">coretax.spt.tahunan.billing.wizard.form</field>
+        <field name="model">coretax.spt.tahunan.billing.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Buat ID billing PPh Pasal 29">
+                <div class="alert alert-info" role="status">
+                    ID billing PPh Pasal 29 Badan (KAP 411126, KJS 200); masa dan tahun pajak diambil dari SPT. Kurang
+                    bayar pada konsep DJP awal bisa berbeda dari SPT yang diterima DJP, jadi periksa jumlahnya.
+                </div>
+                <group>
+                    <field name="spt_id" readonly="1"/>
+                    <field name="kurang_bayar" readonly="1"/>
+                    <field name="jumlah"/>
+                    <field name="currency_id" invisible="1"/>
+                </group>
+                <footer>
+                    <button name="action_create" type="object" string="Buat ID billing" class="btn-primary"/>
                     <button string="Tutup" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
