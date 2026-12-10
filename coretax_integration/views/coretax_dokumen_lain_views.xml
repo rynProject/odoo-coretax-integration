@@ -78,35 +78,115 @@
                         <field name="last_error" readonly="1"/>
                     </div>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <!-- Urutan dan isian mengikuti dialog "Buat dokumen lain" di PajakMu. Kolom hidden ikut disimpan
+                         (diisi onchange); pilihan detail dan kode dokumen tampil bergantian menurut jenis transaksi. -->
+                    <field name="detail_transaksi" invisible="1"/>
+                    <field name="kode_dokumen" invisible="1"/>
+                    <field name="fg_pengganti" invisible="1"/>
+                    <field name="ppn_diubah" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
                     <group>
-                        <group string="Dokumen">
-                            <field name="sisi" readonly="state != 'draft'"/>
-                            <field name="detail_transaksi" readonly="state != 'draft'"/>
-                            <field name="kd_transaksi"/>
-                            <field name="kode_dokumen" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
-                            <field name="dokumen_transaksi" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
-                            <field name="keterangan_tambahan" readonly="state != 'draft'"
-                                   invisible="detail_transaksi not in ('TD.00307', 'TD.00308')"/>
-                            <field name="ref_doc" readonly="state != 'draft'" invisible="sisi != 'masukan'"/>
-                            <field name="nomor_dokumen" readonly="state != 'draft'"/>
-                            <field name="tanggal_dokumen" readonly="state != 'draft'"/>
-                            <field name="masa_pajak" readonly="state != 'draft'"/>
-                            <field name="tahun_pajak" readonly="state != 'draft'" options="{'enable_formatting': false}"/>
-                            <field name="referensi" readonly="state != 'draft'"/>
-                            <field name="fg_pengganti" readonly="state != 'draft'"/>
-                            <field name="nomor_dokumen_diganti" readonly="state != 'draft'" invisible="fg_pengganti != 'TD.00401'"/>
-                            <field name="tanggal_dokumen_diganti" readonly="state != 'draft'" invisible="fg_pengganti != 'TD.00401'"/>
+                        <group>
+                            <field name="sisi" string="Faktur" widget="radio" options="{'horizontal': true}"
+                                   readonly="state != 'draft'"/>
                         </group>
-                        <group string="Lawan transaksi">
-                            <field name="partner_id" readonly="state != 'draft'"/>
-                            <field name="npwp_lawan" readonly="state != 'draft'"/>
-                            <field name="nama_lawan" readonly="state != 'draft'"/>
-                            <field name="alamat_lawan" readonly="state != 'draft'" invisible="sisi != 'keluaran'"/>
-                            <field name="jumlah_dpp" readonly="state != 'draft' or bool(objek_ids)"/>
-                            <field name="jumlah_ppn" readonly="state != 'draft' or bool(objek_ids)"/>
-                            <field name="jumlah_ppnbm" readonly="state != 'draft' or bool(objek_ids)"/>
-                            <field name="currency_id" invisible="1"/>
-                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
+                        <group>
+                            <field name="company_id" string="Dicatat untuk" groups="base.group_multi_company"
+                                   readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="kd_keluaran" string="Jenis transaksi" widget="radio" options="{'horizontal': true}"
+                                   invisible="sisi != 'keluaran'" required="sisi == 'keluaran'"
+                                   readonly="state != 'draft'"/>
+                            <field name="kd_transaksi" invisible="sisi != 'masukan'" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="detail_ekspor" string="Detail transaksi" invisible="sisi != 'keluaran' or kd_transaksi != 'EXPORT'"
+                                   required="sisi == 'keluaran' and kd_transaksi == 'EXPORT'"
+                                   readonly="state != 'draft'"/>
+                            <field name="detail_penyerahan" string="Detail transaksi" invisible="sisi != 'keluaran' or kd_transaksi != 'DELIVERY'"
+                                   required="sisi == 'keluaran' and kd_transaksi == 'DELIVERY'"
+                                   readonly="state != 'draft'"/>
+                            <field name="detail_impor" string="Detail transaksi" invisible="sisi != 'masukan'" required="sisi == 'masukan'"
+                                   readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="kode_dokumen_ekspor" string="Kode dokumen" invisible="sisi != 'keluaran' or kd_transaksi != 'EXPORT'"
+                                   required="sisi == 'keluaran' and kd_transaksi == 'EXPORT'"
+                                   readonly="state != 'draft'"/>
+                            <field name="kode_dokumen_penyerahan" string="Kode dokumen"
+                                   invisible="sisi != 'keluaran' or kd_transaksi != 'DELIVERY'"
+                                   readonly="state != 'draft'" placeholder="Tidak ada"/>
+                        </group>
+                        <group>
+                            <field name="dokumen_transaksi" invisible="sisi != 'keluaran'" required="sisi == 'keluaran'"
+                                   readonly="state != 'draft'" placeholder="OSD.006xx"/>
+                            <field name="ref_doc" string="Dokumen referensi (opsional)" invisible="sisi != 'masukan'"
+                                   readonly="state != 'draft'"/>
+                            <field name="keterangan_tambahan" readonly="state != 'draft'"
+                                   invisible="detail_transaksi not in ('TD.00307', 'TD.00308')"
+                                   required="detail_transaksi in ('TD.00307', 'TD.00308')"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="nomor_dokumen" readonly="state != 'draft'"/>
+                        </group>
+                        <group>
+                            <field name="tanggal_dokumen" readonly="state != 'draft'"/>
+                            <field name="masa_label" string="Masa pajak"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="referensi" string="Referensi (opsional)" readonly="state != 'draft'"/>
+                        </group>
+                        <group>
+                            <field name="pengganti" widget="boolean_toggle" options="{'autosave': false}" readonly="state != 'draft'"/>
+                            <field name="nomor_dokumen_diganti" readonly="state != 'draft'" invisible="not pengganti"
+                                   required="pengganti"/>
+                            <field name="tanggal_dokumen_diganti" readonly="state != 'draft'" invisible="not pengganti"
+                                   required="pengganti"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <field name="partner_id" string="Kontak (opsional)" readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group>
+                            <label for="nama_lawan" string="Pembeli / penerima" invisible="sisi != 'keluaran'"/>
+                            <label for="nama_lawan" string="Penjual / pemasok" invisible="sisi != 'masukan'"/>
+                            <field name="nama_lawan" nolabel="1" required="1" readonly="state != 'draft'"
+                                   placeholder="Contoh: Contoh Holdings Pte. Ltd."/>
+                        </group>
+                        <group>
+                            <field name="npwp_lawan" string="NPWP" required="1"
+                                   readonly="state != 'draft' or luar_negeri"/>
+                            <field name="luar_negeri" widget="boolean_toggle" options="{'autosave': false}" readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <group invisible="sisi != 'keluaran'">
+                        <field name="alamat_lawan" string="Alamat" required="sisi == 'keluaran'"
+                               readonly="state != 'draft'"/>
+                    </group>
+                    <group col="3">
+                        <group>
+                            <field name="jumlah_dpp" string="DPP (Rp)" required="1"
+                                   readonly="state != 'draft' or bool(objek_ids)"/>
+                        </group>
+                        <group>
+                            <field name="jumlah_ppn" string="PPN (Rp)" required="1"
+                                   readonly="state != 'draft' or bool(objek_ids) or kd_transaksi == 'EXPORT'"/>
+                        </group>
+                        <group>
+                            <field name="jumlah_ppnbm" string="PPnBM (Rp)"
+                                   readonly="state != 'draft' or bool(objek_ids)"/>
                         </group>
                     </group>
                     <notebook>
@@ -157,6 +237,8 @@
         <field name="res_model">coretax.dokumen.lain</field>
         <field name="view_mode">tree,form</field>
         <field name="search_view_id" ref="view_coretax_dokumen_lain_search"/>
+        <field name="context">{'default_detail_transaksi': 'TD.00311', 'default_kode_dokumen': 'OSD.00704',
+                               'default_dokumen_transaksi': False, 'default_npwp_lawan': '0000000000000000'}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Belum ada dokumen lain</p>
             <p>Dokumen lain (dipersamakan faktur pajak) untuk ekspor, penyerahan, dan impor. Isi di sini atau impor dari
