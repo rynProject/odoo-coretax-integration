@@ -19,7 +19,7 @@ EVENT_TYPES = [
     "faktur.approval_rejected", "faktur.approval_withdrawn",
     "bupot.approved", "bupot.rejected", "bupot.cancelled", "bupot.amended",
     "retur.approved", "retur.rejected", "retur.cancelled",
-    "dokumen_lain.approved", "dokumen_lain.rejected", "dokumen_lain.cancelled",
+    "dokumen_lain.approved", "dokumen_lain.rejected", "dokumen_lain.cancelled", "dokumen_lain.pdf_ready",
     "faktur_masukan.prepopulated", "spt.reported", "spt.failed",
 ]
 # Prefiks API key PajakMu: ak_ (bawaan) dan alias sk_.
