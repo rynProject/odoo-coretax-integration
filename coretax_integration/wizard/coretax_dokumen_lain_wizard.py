@@ -8,7 +8,6 @@ from decimal import Decimal
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 
-from ..models import coretax_dokumen_lain as dokumen_lain_model
 from ..models.coretax_dokumen_lain import (
     DL_DETAIL,
     DL_FG_PENGGANTI,
@@ -16,6 +15,7 @@ from ..models.coretax_dokumen_lain import (
     DL_KODE_DOKUMEN,
     DL_SISI_BY_KD,
 )
+from .coretax_spt_tahunan_wizard import MAX_BYTES
 
 # Kolom impor: (kunci, kepala kolom, nama alternatif). Kepala kolom sama dengan templat impor PajakMu; uji kontrak di
 # PajakMu dan uji templat di modul ini mengunci kesamaannya.
@@ -69,6 +69,12 @@ HEADER_ONLY_KEYS = ("detail_transaksi", "tanggal_dokumen", "npwp_lawan", "nama_l
 # Sheet templat yang bukan data.
 SKIP_SHEETS = ("petunjuk", "referensi")
 MAX_ROWS = 2000
+# Kolom pengenal berformat Teks di templat: Excel tidak membuang nol di depan atau mengubah digit ke-16 NPWP/NIK.
+TEXT_KEYS = frozenset({"nomor_dokumen", "npwp_lawan", "nomor_dokumen_diganti", "referensi", "ref_doc", "kd_brg_jasa",
+                       "satuan", "kode_dokumen", "dokumen_transaksi", "detail_transaksi"})
+TARIF_KEYS = ("tarif_ppn", "tarif_ppnbm")
+# Pemisah ribuan menurut pemisah CSV: titik koma = gaya Indonesia (1.500,50), koma = gaya Inggris (1,500.50).
+CSV_NUMBER_STYLE = {";": "id", ",": "en"}
 
 SAMPLE_KELUARAN = [
     {"nomor_dokumen": "PEB-2026-001", "tanggal_dokumen": "05/10/2026", "masa_pajak": 10, "tahun_pajak": 2026,
@@ -94,16 +100,26 @@ INSTRUCTIONS = [
     "(atau kosongkan) untuk menambah barang/jasa; kolom dokumen cukup diisi di baris pertama.",
     "Jumlah DPP, PPN, dan PPnBM boleh dikosongkan bila ada barang/jasa: dihitung dari harga satuan x jumlah - diskon.",
     "Tanggal: DD/MM/YYYY. NPWP Lawan 16 digit (0000000000000000 untuk luar negeri); NPWP 15 digit otomatis ditambah "
-    "nol di depan.",
+    "nol di depan. Kolom nomor, NPWP, dan kode berformat Teks: jangan diubah ke Angka, supaya nol di depan dan digit "
+    "terakhir NPWP/NIK tidak hilang.",
     "Hapus baris contoh (PEB-2026-001 dan PIB-2026-001) sebelum mengisi; baris contoh yang tidak diubah ditolak saat "
     "impor.",
-    "Hasilnya draf. Periksa lalu kirim ke DJP, atau centang Langsung kirim ke DJP saat impor (paling banyak %s dokumen "
-    "sekali jalan; sisanya dikirim dari daftar). Nomor dokumen yang sudah ada dilewati." % dokumen_lain_model.SEND_BATCH,
+    "Hasilnya draf. Periksa lalu kirim ke DJP, atau centang Langsung kirim ke DJP saat impor: draf dikirim satu per satu "
+    "di latar belakang setelah impor selesai, dan hasilnya tampil di tiap dokumen. Nomor dokumen yang sudah ada dilewati.",
 ]
 
 
 class _RowRejected(Exception):
     """Baris ditolak pemeriksaan: membatalkan savepoint pembuatan draf."""
+
+
+class _NumberError(ValueError):
+    """Angka ditolak dengan pesan untuk pengguna (bukan sekadar "bukan angka")."""
+
+
+def _is_number_cell(value):
+    """Sel XLSX berisi angka (bukan teks)."""
+    return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
 
 
 def _norm(text):
@@ -153,8 +169,8 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
     sisi = fields.Selection([("keluaran", "Keluaran"), ("masukan", "Masukan")], string="Templat CSV untuk", default="keluaran",
                             help="Templat CSV berisi satu sisi saja. Templat XLSX berisi keduanya.")
     send_after = fields.Boolean(string="Langsung kirim ke DJP",
-                                help="Tiap draf yang berhasil dibuat langsung dikirim. Yang ditolak tetap menjadi draf "
-                                     "lengkap dengan alasannya.")
+                                help="Draf yang berhasil dibuat dijadwalkan dikirim ke DJP di latar belakang, satu per "
+                                     "satu. Yang ditolak tetap menjadi draf lengkap dengan alasannya.")
     line_ids = fields.One2many("coretax.dokumen.lain.import.line", "wizard_id", string="Hasil")
     summary = fields.Char(string="Ringkasan", readonly=True)
 
@@ -184,15 +200,20 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         for index, line in enumerate(INSTRUCTIONS):
             guide.write(index, 0, line, title_format if index == 0 else wrap)
 
+        text_format = book.add_format({"num_format": "@"})
         for name, keys, rows in (("Keluaran", KEYS_KELUARAN, SAMPLE_KELUARAN), ("Masukan", KEYS_MASUKAN, SAMPLE_MASUKAN)):
             sheet = book.add_worksheet(name)
             sheet.freeze_panes(1, 1)
             for col, key in enumerate(keys):
                 sheet.write(0, col, LABEL[key], head_format)
-                sheet.set_column(col, col, max(12, len(LABEL[key]) + 4))
+                sheet.set_column(col, col, max(12, len(LABEL[key]) + 4), text_format if key in TEXT_KEYS else None)
             for index, row in enumerate(rows, start=1):
                 for col, key in enumerate(keys):
-                    if row.get(key) is not None:
+                    if row.get(key) is None:
+                        continue
+                    if key in TEXT_KEYS:
+                        sheet.write_string(index, col, str(row[key]), text_format)
+                    else:
                         sheet.write(index, col, row[key])
 
         ref = book.add_worksheet("Referensi Kode")
@@ -226,8 +247,9 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
 
     # ── penguraian berkas ─────────────────────────────────────────────
     def _parse_csv(self, raw):
-        """CSV -> daftar baris `{"_row": n, "_sheet": "CSV", <kepala kolom>: teks}`. Pemisah (titik koma, koma, tab)
-        dikenali dari baris pertama; BOM UTF-8 dibuang; baris kosong dilewati."""
+        """CSV -> daftar baris `{"_row": n, "_sheet": "CSV", "_style": gaya angka, <kepala kolom>: teks}`. Pemisah (titik
+        koma, koma, tab) dikenali dari baris pertama; BOM UTF-8 dibuang; baris kosong dilewati. Berhenti begitu baris
+        melewati MAX_ROWS."""
         try:
             content = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
@@ -243,15 +265,18 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             if header is None:
                 header = [cell.replace("﻿", "").strip() for cell in cells]
                 continue
-            row = {"_row": number, "_sheet": "CSV"}
+            row = {"_row": number, "_sheet": "CSV", "_style": CSV_NUMBER_STYLE.get(delimiter)}
             for position, label in enumerate(header):
                 if label:
                     row[label] = cells[position].strip() if position < len(cells) else ""
             rows.append(row)
+            if len(rows) > MAX_ROWS:
+                break
         return rows
 
     def _parse_xlsx(self, raw):
-        """XLSX -> baris seperti `_parse_csv`, per sheet (Petunjuk dan Referensi Kode diabaikan). Memakai openpyxl."""
+        """XLSX -> baris seperti `_parse_csv`, per sheet (Petunjuk dan Referensi Kode diabaikan). Memakai openpyxl.
+        Berhenti begitu baris melewati MAX_ROWS."""
         try:
             import openpyxl
         except ImportError as exc:
@@ -277,33 +302,59 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                     if label:
                         row[label] = cells[position] if position < len(cells) else None
                 rows.append(row)
+                if len(rows) > MAX_ROWS:
+                    break
+            if len(rows) > MAX_ROWS:
+                break
         book.close()
         return rows
 
     @staticmethod
-    def _parse_number(value):
-        """Angka dari teks: `1.234,56` (Indonesia) dan `1234.56`. `None` bila kosong; `ValueError` bila bukan angka."""
-        if value is None or isinstance(value, bool):
-            if isinstance(value, bool):
-                raise ValueError(value)
-            return None
-        if isinstance(value, (int, float, Decimal)):
-            return float(value)
-        text = re.sub(r"(?i)^rp\.?|\s", "", str(value))
-        if not text:
-            return None
-        if "," in text and "." in text:
-            if text.rfind(",") > text.rfind("."):
-                text = text.replace(".", "").replace(",", ".")
-            else:
-                text = text.replace(",", "")
-        elif "," in text:
-            text = text.replace(",", ".") if text.count(",") == 1 else text.replace(",", "")
-        elif "." in text and (text.count(".") > 1 or re.fullmatch(r"-?[1-9]\d{0,2}\.\d{3}", text)):
-            text = text.replace(".", "")
-        if not re.fullmatch(r"-?\d+(\.\d+)?", text):
+    def _parse_number(value, tarif=False, style=None):
+        """Angka dari sel atau teks. `None` bila kosong; `ValueError` bila bukan angka (`_NumberError` berpesan).
+
+        Sel angka XLSX dipakai apa adanya. Teks: bila ada titik dan koma, yang terakhir desimal; pemisah yang berulang
+        adalah ribuan; satu pemisah diikuti tepat tiga digit (`1.500`, `1,500`) ambigu, jadi mengikuti gaya berkas:
+        `style` "id" (CSV titik koma: titik ribuan), "en" (CSV koma: koma ribuan), atau tanpa gaya: `1.500` = 1500 dan
+        `1,500` ditolak. Kolom tarif (`tarif`): "%" di belakang dibuang; pecahan 0 < tarif < 1 (sel persen Excel
+        terbaca 0.12) ditolak."""
+        if isinstance(value, bool):
             raise ValueError(value)
-        return float(text)
+        if value is None:
+            return None
+        if _is_number_cell(value):
+            number = float(value)
+        else:
+            text = re.sub(r"(?i)^rp\.?|\s", "", str(value))
+            if tarif:
+                text = text.removesuffix("%")
+            if not text:
+                return None
+            sign, body = ("-", text[1:]) if text.startswith("-") else ("", text)
+            if "," in body and "." in body:
+                decimal = "," if body.rfind(",") > body.rfind(".") else "."
+                body = body.replace("." if decimal == "," else ",", "").replace(decimal, ".")
+            elif body.count(",") > 1 or body.count(".") > 1:
+                body = body.replace(",", "").replace(".", "")
+            elif re.fullmatch(r"[1-9]\d{0,2}[.,]\d{3}", body):
+                separator = "," if "," in body else "."
+                if separator == {"en": ","}.get(style, "."):
+                    body = body.replace(separator, "")
+                elif style:
+                    body = body.replace(separator, ".")
+                else:
+                    raise _NumberError(_('"%(value)s" ambigu (pemisah ribuan atau desimal?). Tulis %(whole)s atau '
+                                         '%(decimal)s.', value=text, whole=sign + body.replace(",", ""),
+                                         decimal=sign + body.rstrip("0").rstrip(",")))
+            else:
+                body = body.replace(",", ".")
+            if not re.fullmatch(r"\d+(\.\d+)?", body):
+                raise ValueError(value)
+            number = float(sign + body)
+        if tarif and 0 < number < 1:
+            raise _NumberError(_("%s terbaca sebagai pecahan (sel berformat persen?); tulis tarif dalam persen, mis. 12 "
+                                 "atau 12%%.", f"{number:g}"))
+        return number
 
     @staticmethod
     def _parse_date(value):
@@ -361,7 +412,8 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                         last["objek"].append((row["_row"], values))
                         continue
                     candidates.append({"row": row["_row"], "sheet": sheet, "nomor": "", "side": sheet_side, "values": values,
-                                       "objek": [], "errors": [_("Nomor Dokumen wajib diisi.")], "warnings": []})
+                                       "objek": [], "errors": [_("Nomor Dokumen wajib diisi.")], "warnings": [],
+                                       "style": row.get("_style")})
                     last = None
                     continue
                 detail = self._normalize_detail(_text(values.get("detail_transaksi")))
@@ -384,7 +436,8 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                         continue
                     # Tanpa kolom barang/jasa, nomor yang berulang adalah dokumen kembar, bukan lanjutan.
                 candidate = {"row": row["_row"], "sheet": sheet, "nomor": number, "side": side, "values": values,
-                             "objek": [(row["_row"], values)] if has_object else [], "errors": [], "warnings": []}
+                             "objek": [(row["_row"], values)] if has_object else [], "errors": [], "warnings": [],
+                             "style": row.get("_style")}
                 if existing:
                     candidate["duplicate_of"] = existing
                     candidate["errors"].append(_("Nomor dokumen %(nomor)s kembar dengan baris %(row)s (sheet %(sheet)s).",
@@ -400,12 +453,14 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         code = re.sub(r"\s+", "", text or "").upper()
         return re.sub(r"^TD(\d)", r"TD.\1", code)
 
-    def _number(self, values, key, errors, label=None):
+    def _number(self, values, key, errors, label=None, style=None):
         try:
-            return self._parse_number(values.get(key))
+            return self._parse_number(values.get(key), tarif=key in TARIF_KEYS, style=style)
+        except _NumberError as exc:
+            errors.append(_("%(label)s: %(message)s", label=label or LABEL[key], message=exc.args[0]))
         except ValueError:
             errors.append(_('%(label)s bukan angka: "%(value)s".', label=label or LABEL[key], value=_text(values.get(key))))
-            return None
+        return None
 
     def _date(self, values, key, errors):
         text = _text(values.get(key))
@@ -417,7 +472,7 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             errors.append(_('%(label)s tidak sah: "%(value)s". Tulis DD/MM/YYYY.', label=LABEL[key], value=text))
             return None
 
-    def _object_vals(self, row, values, errors):
+    def _object_vals(self, row, values, errors, style=None):
         """Isian satu barang/jasa dari baris berkas; masalah masuk `errors` dengan nomor baris."""
         problems = []
         vals = {}
@@ -448,7 +503,7 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         for key, field in (("harga_satuan", "harga_satuan"), ("jumlah", "jumlah"), ("diskon", "diskon"),
                            ("tarif_ppn", "tarif_ppn"), ("ppn_objek", "ppn"), ("tarif_ppnbm", "tarif_ppnbm"),
                            ("ppnbm_objek", "ppnbm")):
-            number = self._number(values, key, problems)
+            number = self._number(values, key, problems, style=style)
             if number is not None:
                 vals[field] = number
         # PPN/PPnBM objek yang dikosongkan dihitung dari tarifnya (harga x jumlah - diskon).
@@ -477,9 +532,24 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         side = side or (DL_SISI_BY_KD.get(kd) if kd else None)
         vals = {"sisi": side or "keluaran", "detail_transaksi": detail if kd else False,
                 "nomor_dokumen": candidate["nomor"], "company_id": self.env.company.id}
+        # Sel angka XLSX: Excel sudah membuang nol di depan dan hanya menyimpan 15 digit angka.
+        if _is_number_cell(values.get("nomor_dokumen")):
+            errors.append(_("Nomor Dokumen %s terbaca sebagai angka, jadi nol di depan atau digit akhirnya bisa sudah "
+                            "hilang. Di Excel, format kolom sebagai Teks, ketik ulang nomornya, lalu impor lagi.",
+                            candidate["nomor"]))
+        npwp = values.get("npwp_lawan")
+        npwp_text = None
+        if _is_number_cell(npwp) and npwp >= 0 and float(npwp).is_integer():
+            npwp_text = str(int(npwp))
+            if len(npwp_text) >= 16:
+                errors.append(_("NPWP Lawan %s terbaca sebagai angka, padahal Excel hanya menyimpan 15 digit angka: digit "
+                                "terakhirnya bisa sudah berubah. Di Excel, format kolom sebagai Teks, ketik ulang "
+                                "NPWP/NIK-nya, lalu impor lagi.", npwp_text))
+            else:
+                npwp_text = npwp_text.zfill(16)  # nol di depan yang dibuang Excel (NPWP 15 digit, 16 nol luar negeri)
         for key in ("npwp_lawan", "nama_lawan", "alamat_lawan", "referensi", "nomor_dokumen_diganti", "keterangan_tambahan",
                     "ref_doc", "kode_dokumen", "dokumen_transaksi"):
-            text = _text(values.get(key))
+            text = npwp_text if key == "npwp_lawan" and npwp_text is not None else _text(values.get(key))
             if text:
                 vals[key] = text.upper() if key in ("kode_dokumen", "dokumen_transaksi", "keterangan_tambahan") else text
         kode = vals.get("kode_dokumen")
@@ -513,11 +583,12 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             vals["fg_pengganti"] = "TD.00401"
         elif pengganti and not re.fullmatch(r"tidak|t|normal|0|td\.?00400", pengganti):
             errors.append(_('Dokumen Pengganti "%s" harus Ya atau Tidak.', _text(values.get("fg_pengganti"))))
+        style = candidate.get("style")
         for key, field in (("jumlah_dpp", "jumlah_dpp"), ("jumlah_ppn", "jumlah_ppn"), ("jumlah_ppnbm", "jumlah_ppnbm")):
-            number = self._number(values, key, errors)
+            number = self._number(values, key, errors, style=style)
             if number is not None:
                 vals[field] = number
-        objects = [self._object_vals(row, obj, errors) for row, obj in candidate["objek"]]
+        objects = [self._object_vals(row, obj, errors, style) for row, obj in candidate["objek"]]
         if objects:
             # Jumlah header yang dikosongkan dihitung model dari objek (harga x jumlah - diskon, PPN, PPnBM).
             vals["objek_ids"] = [(0, 0, dict(obj, sequence=10 * (index + 1))) for index, obj in enumerate(objects)]
@@ -538,6 +609,8 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         if not self.file:
             raise UserError(_("Pilih berkas CSV atau XLSX dulu."))
         raw = base64.b64decode(self.file or b"")
+        if len(raw) > MAX_BYTES:
+            raise UserError(_("Berkas lebih dari 10 MB. Pecah menjadi beberapa berkas lalu unggah lagi."))
         if not raw.strip():
             raise UserError(_("Berkas kosong. Unduh templat, isi, lalu unggah lagi."))
         name = (self.filename or "").lower()
@@ -556,7 +629,9 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         self.ensure_one()
         candidates = self._candidates(self._read_file())
         Doc = self.env["coretax.dokumen.lain"]
-        lines, created, notes = [], Doc, {}
+        lines, created = [], Doc
+        done = _("Draf dibuat dan dijadwalkan dikirim ke DJP; hasilnya tampil di dokumen.") if self.send_after \
+            else _("Draf dibuat.")
         for candidate in candidates:
             line = {"wizard_id": self.id, "row": candidate["row"], "sheet": candidate["sheet"], "nomor_dokumen": candidate["nomor"]}
             lines.append(line)
@@ -581,14 +656,15 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
                 line.update(level="error", message=message)
                 continue
             created |= doc
-            notes[doc.id] = list(candidate["warnings"])
             line.update(level="warning" if candidate["warnings"] else "ok", dokumen_id=doc.id,
-                        message="\n".join(notes[doc.id] + [_("Draf dibuat.")]))
+                        message="\n".join(candidate["warnings"] + [done]))
         if self.send_after and created:
-            # Semua draf dibuat dulu, lalu dikirim berbatas: kegagalan atau batas waktu saat mengirim tidak boleh membuat
-            # draf hilang sementara dokumennya sudah ada di DJP.
-            self._record_sent(created._send_many(), {line["dokumen_id"]: line for line in lines if line.get("dokumen_id")},
-                              notes)
+            # Dikirim cron di luar transaksi impor, satu dokumen per commit: kegagalan atau batas waktu saat mengirim tidak
+            # boleh membuat draf hilang sementara dokumennya sudah ada di DJP.
+            created.write({"send_queued": True})
+            cron = self.env.ref("coretax_integration.ir_cron_coretax_dokumen_lain_send", raise_if_not_found=False)
+            if cron:
+                cron.sudo()._trigger()
         self.env["coretax.dokumen.lain.import.line"].create(lines)
         counts = {level: sum(1 for line in lines if line["level"] == level) for level in ("ok", "warning", "error", "skipped")}
         self.write({"step": "result", "summary": _(
@@ -611,16 +687,6 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             return None, exc.args[0] if exc.args else str(exc)
         except ValueError as exc:
             return None, _("Isian tidak sah: %s", exc)
-
-    @staticmethod
-    def _record_sent(results, line_by_doc, notes):
-        """Catat hasil kirim massal di baris laporan. Draf yang belum terkirim tetap ada di Odoo dan dikirim dari daftar."""
-        for doc, status, message in results:
-            line = line_by_doc[doc.id]
-            if status == "sent":
-                line["message"] = "\n".join(notes[doc.id] + [_("Dibuat dan dikirim ke DJP.")])
-            else:
-                line.update(level="warning", message="\n".join(notes[doc.id] + [_("Draf dibuat, belum terkirim: %s", message)]))
 
     def _reopen(self):
         return {"type": "ir.actions.act_window", "res_model": self._name, "res_id": self.id, "view_mode": "form",

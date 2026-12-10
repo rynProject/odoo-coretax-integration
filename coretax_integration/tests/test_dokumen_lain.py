@@ -431,16 +431,77 @@ class TestDokumenLainKirim(DokumenLainCommon):
             draft.action_refresh()
         self.assertEqual(self._paths(fake2), [("GET", f"/dokumen-lain/{DL_ID}")])
 
-    def test_refresh_not_found_returns_to_draft_without_remote_id(self):
+    def test_refresh_not_found_keeps_sent_document_and_flags_it(self):
+        # 404 untuk dokumen yang sudah dikirim = beda entitas/NPWP/lingkungan PajakMu; dokumennya masih ada di DJP
+        not_found = dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")
+        for state in ("submitted", "approved", "cancel_requested"):
+            doc = self._doc(nomor_dokumen=f"PEB-{state}")
+            doc.write({"state": state, "aksatax_id": DL_ID})
+            routes = self._routes({("POST", f"/dokumen-lain/{DL_ID}/segarkan"): not_found, ("GET", f"/dokumen-lain/{DL_ID}"): not_found})
+            _fake, patcher = self._patch(routes)
+            with patcher:
+                result = doc.action_refresh()
+            self.assertEqual((doc.state, doc.aksatax_id, doc.version, doc.error_code), (state, DL_ID, 1, "NOT_FOUND"), state)
+            self.assertIn("tidak ditemukan di PajakMu", doc.last_error)
+            self.assertIn("NPWP", doc.last_error)
+            self.assertIn("masih ada di DJP", doc.last_error)
+            self.assertEqual(result["params"]["type"], "danger")
+            self.assertTrue(any("tidak ditemukan di PajakMu" in (m.body or "") for m in doc.message_ids), state)
+        feature = self.env["coretax.faktur"]._dashboard_features()
+        self.assertEqual(next(f for f in feature if f["key"] == "dokumen_lain")["attention"], 3)
+
+    def test_refresh_not_found_returns_draft_to_draft_without_remote_id(self):
         doc = self._doc()
-        doc.write({"state": "submitted", "aksatax_id": DL_ID})
-        routes = self._routes({("POST", f"/dokumen-lain/{DL_ID}/segarkan"): dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")})
+        doc.write({"aksatax_id": DL_ID})
+        routes = self._routes({("GET", f"/dokumen-lain/{DL_ID}"): dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")})
         _fake, patcher = self._patch(routes)
         with patcher:
             doc.action_refresh()
-        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+        self.assertEqual((doc.state, doc.aksatax_id, doc.version, doc.error_code), ("draft", False, 2, False))
         self.assertIn("tidak ditemukan di PajakMu", doc.last_error)
-        self.assertEqual(doc.version, 2)
+
+    def test_found_again_clears_not_found_flag(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID, "error_code": "NOT_FOUND", "last_error": "x"})
+        _fake, patcher = self._patch(self._routes())
+        with patcher:
+            doc.action_refresh()
+        self.assertEqual((doc.state, doc.error_code, doc.last_error), ("approved", False, False))
+
+    def test_release_link_is_manager_only_and_returns_to_draft(self):
+        doc = self._doc()
+        doc.write({"state": "approved", "aksatax_id": DL_ID, "error_code": "NOT_FOUND", "last_error": "tidak ditemukan"})
+        user = self._user("dl_release_user", "coretax_integration.group_coretax_user", "base.group_user")
+        with self.assertRaises(AccessError):
+            doc.with_user(user).action_coretax_release_link()
+        self.assertEqual((doc.state, doc.aksatax_id), ("approved", DL_ID))
+        manager = self._user("dl_release_mgr", "coretax_integration.group_coretax_manager", "base.group_user")
+        fake, patcher = self._patch({})
+        with patcher:
+            doc.with_user(manager).action_coretax_release_link()
+        self.assertEqual(fake.calls, [])  # tidak menyentuh PajakMu
+        self.assertEqual((doc.state, doc.aksatax_id, doc.error_code, doc.last_error, doc.version, doc.send_attempt),
+                         ("draft", False, False, False, 2, 0))
+        self.assertTrue(any(DL_ID in (m.body or "") and "dilepas" in (m.body or "") for m in doc.message_ids))
+
+    def test_release_link_only_for_not_found_documents(self):
+        doc = self._doc()
+        doc.write({"state": "submitted", "aksatax_id": DL_ID})
+        with self.assertRaises(UserError):
+            doc.action_coretax_release_link()
+        self.assertEqual((doc.state, doc.aksatax_id), ("submitted", DL_ID))
+
+    def test_release_link_button_is_manager_only_with_confirm(self):
+        from lxml import etree
+        arch = self.env["coretax.dokumen.lain"].get_view(view_type="form")["arch"]
+        button = etree.fromstring(arch).find(".//button[@name='action_coretax_release_link']")
+        self.assertIsNotNone(button)
+        self.assertEqual(button.get("string"), "Lepas tautan PajakMu")
+        self.assertTrue(button.get("confirm"))
+        self.assertEqual(button.get("invisible"), "error_code != 'NOT_FOUND'")
+        user = self._user("dl_release_view", "coretax_integration.group_coretax_user", "base.group_user")
+        arch = self.env["coretax.dokumen.lain"].with_user(user).get_view(view_type="form")["arch"]
+        self.assertIsNone(etree.fromstring(arch).find(".//button[@name='action_coretax_release_link']"))
 
     def test_unlink_draft_deletes_remote_draft_and_ignores_missing(self):
         doc = self._doc()
