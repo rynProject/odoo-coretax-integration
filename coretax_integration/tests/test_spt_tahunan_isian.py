@@ -1,9 +1,11 @@
 import json
 
+import requests
+
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
-from .common import CoretaxTestCommon, spt_formulir, spt_isian
+from .common import CoretaxTestCommon, FakeResponse, spt_formulir, spt_isian
 
 SPT_ID = "0b6b3f4e-8d2a-4c1e-9f7a-2d5e6c7b8a90"
 BASE = f"/spt-tahunan/{SPT_ID}"
@@ -168,3 +170,101 @@ class TestSptTahunanIsian(IsianCommon):
         user = self._user("isian_mine", "coretax_integration.group_coretax_user")
         with self.assertRaises(AccessError):
             self._call(self._routes(), spt.with_user(user), "isian_buka")
+
+
+def galat(status, code, message="Ditolak", details=None):
+    return FakeResponse(status, {"error": {"code": code, "message": message, "details": details or []}})
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsianSimpan(IsianCommon):
+    """Simpan isian induk dan tabel: galat 409/422 kembali sebagai data supaya layar menyimpan perubahan lokal."""
+
+    def test_save_induk_forwards_and_applies_new_version(self):
+        spt = self._spt()
+        catatan = {"kunciDiabaikan": [{"kunci": "MainForm.NetIncome", "alasan": "TERHITUNG"}], "peringatan": []}
+        fake, result = self._call({("PUT", f"{BASE}/induk"): (200, {"isian": spt_isian(versi_spt=4), "catatanSimpan": catatan})},
+                                  spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+        self.assertEqual(fake.calls[-1]["json"], {"versiSpt": 3, "nilai": {"MainForm.TaxRate": "B"}})
+        self.assertEqual(spt.versi_spt, 4)
+        self.assertEqual(result["catatan"], catatan)
+        self.assertEqual(result["isian"]["versiSpt"], 4)
+        self.assertEqual(result["spt"]["versi_spt"], 4)
+
+    def test_version_conflict_is_returned_as_data(self):
+        spt = self._spt()
+        _fake, result = self._call({("PUT", f"{BASE}/induk"): galat(409, "VERSI_BERUBAH", "Isian sudah berubah", {"versiSpt": 5})},
+                                   spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+        self.assertEqual(result["galat"]["code"], "VERSI_BERUBAH")
+        self.assertEqual(result["galat"]["details"], {"versiSpt": 5})
+        self.assertNotIn("isian", result)
+
+    def test_retry_after_timeout_gets_version_conflict(self):
+        """Simpan pertama habis waktu (mungkin tersimpan di PajakMu); simpan ulang dengan versi lama dijawab VERSI_BERUBAH."""
+        spt = self._spt()
+
+        def timeout(_params, _body):
+            raise requests.Timeout("lambat")
+
+        with self.assertRaisesRegex(UserError, "tidak menjawab tepat waktu"):
+            self._call({("PUT", f"{BASE}/tabel"): timeout}, spt, "isian_simpan_tabel", 3, "L7FormData.List",
+                       [{"nilai": {"Name": "PT B"}}], [])
+        _fake, result = self._call({("PUT", f"{BASE}/tabel"): galat(409, "VERSI_BERUBAH", "Isian sudah berubah", {"versiSpt": 4})},
+                                   spt, "isian_simpan_tabel", 3, "L7FormData.List", [{"nilai": {"Name": "PT B"}}], [])
+        self.assertEqual(result["galat"]["code"], "VERSI_BERUBAH")
+
+    def test_locked_spt_is_returned_as_data(self):
+        spt = self._spt()
+        _fake, result = self._call({("PUT", f"{BASE}/induk"): galat(409, "SPT_TAHUNAN_TERKUNCI", "SPT sudah dikirim")},
+                                   spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+        self.assertEqual(result["galat"]["code"], "SPT_TAHUNAN_TERKUNCI")
+        self.assertIn("SPT sudah dikirim", result["galat"]["message"])
+
+    def test_validation_details_are_kept(self):
+        spt = self._spt()
+        details = [{"path": "nilai.MainForm.TaxRate", "message": "Tarif tidak dikenal"}]
+        _fake, result = self._call({("PUT", f"{BASE}/induk"): galat(422, "VALIDATION", "Isian tidak valid", details)},
+                                   spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "Z"})
+        self.assertEqual(result["galat"]["code"], "VALIDATION")
+        self.assertEqual(result["galat"]["details"], details)
+
+    def test_server_error_is_a_user_error(self):
+        spt = self._spt()
+        with self.assertRaises(UserError):
+            self._call({("PUT", f"{BASE}/induk"): galat(400, "BAD_REQUEST")}, spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+
+    def test_bad_values_are_refused_before_calling_pajakmu(self):
+        spt = self._spt()
+        cases = [
+            ("isian_simpan_induk", (3, {})),
+            ("isian_simpan_induk", (3, {"MainForm.TaxRate": {"a": 1}})),
+            ("isian_simpan_induk", (3, {"MainForm.Note": "x" * 2001})),
+            ("isian_simpan_induk", ("3", {"MainForm.TaxRate": "B"})),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [], [])),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Name": "x"}}] * 501, [])),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [{"id": 7, "versi": 1, "nilai": {}}], [])),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [], [{"id": "7"}])),
+            ("isian_simpan_tabel", (3, "", [{"nilai": {"Name": "x"}}], [])),
+        ]
+        for method, args in cases:
+            with self.subTest(method=method, args=str(args)[:60]):
+                fake, patcher = self._patch({})
+                with patcher, self.assertRaises(UserError):
+                    getattr(spt, method)(*args)
+                self.assertEqual(fake.calls, [])
+
+    def test_save_tabel_body(self):
+        spt = self._spt()
+        baris = [{"nilai": {"Name": "PT B", "Amount": 1500.5}}, {"id": "7", "versi": 1, "nilai": {"Amount": 600000}}]
+        fake, result = self._call({("PUT", f"{BASE}/tabel"): (200, {"isian": spt_isian(versi_spt=5), "catatanSimpan": {}})},
+                                  spt, "isian_simpan_tabel", 3, "L7FormData.List", baris, [{"id": "8", "versi": 2}])
+        self.assertEqual(fake.calls[-1]["json"], {"versiSpt": 3, "bagian": "L7FormData.List", "baris": baris,
+                                                  "hapus": [{"id": "8", "versi": 2}]})
+        self.assertEqual(spt.versi_spt, 5)
+        self.assertEqual(result["catatan"], {})
+
+    def test_save_requires_coretax_user(self):
+        spt = self._spt()
+        user = self._user("isian_simpan_plain")
+        with self.assertRaises(AccessError):
+            self._call({}, spt.with_user(user), "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
