@@ -26,3 +26,4 @@ from . import test_spt
 from . import test_spt_tahunan
 from . import test_spt_tahunan_kirim
 from . import test_spt_tahunan_isian
+from . import test_spt_tahunan_isian_tour
