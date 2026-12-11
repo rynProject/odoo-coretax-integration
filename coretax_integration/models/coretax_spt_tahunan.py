@@ -31,6 +31,11 @@ BILLING_STATUS = {"UNPAID": "Belum dibayar", "PAID": "Lunas", "EXPIRED": "Kedalu
 BILLING_ACTIVE = ("UNPAID", "PENDING")
 MANAGER_GROUP = "coretax_integration.group_coretax_manager"
 USER_GROUP = "coretax_integration.group_coretax_user"
+# Batas isian yang sama dengan PajakMu (indukSptTahunanSchema / tabelSptTahunanSchema).
+ISIAN_TEKS_MAX = 2000
+ISIAN_BARIS_MAX = 500
+# Galat simpan yang dikembalikan ke layar sebagai data (versi berubah, terkunci, validasi per kolom).
+ISIAN_GALAT_STATUS = (409, 422)
 # Kunci objek isian PajakMu yang memperbarui kepala SPT di Odoo.
 ISIAN_HEADER_KEYS = ("versiSpt", "bolehEdit", "alasanBacaSaja", "perluKeputusanDasar", "stage", "fgBut")
 SEND_TIMEOUT_MESSAGE = ("PajakMu belum menjawab. SPT mungkin sudah sampai ke DJP: segarkan statusnya dulu sebelum mengirim "
@@ -393,6 +398,65 @@ class CoretaxSptTahunan(models.Model):
         return {"id": self.id, "name": self.display_name, "stage": self.stage,
                 "stage_label": dict(TAHUNAN_STAGES).get(self.stage, self.stage), "versi_spt": self.versi_spt,
                 "baca_saja": self._read_only_reason() or False}
+
+    @staticmethod
+    def _isian_nilai_valid(nilai):
+        def scalar(value):
+            if isinstance(value, str):
+                return len(value) <= ISIAN_TEKS_MAX
+            return value is None or isinstance(value, (bool, int, float))
+        return isinstance(nilai, dict) and all(isinstance(k, str) and k for k in nilai) and all(map(scalar, nilai.values()))
+
+    @staticmethod
+    def _isian_versi(versi_spt):
+        if not isinstance(versi_spt, int) or isinstance(versi_spt, bool) or versi_spt < 0:
+            raise UserError(_("Versi isian tidak valid. Muat ulang layar Isi SPT."))
+
+    def _isian_simpan(self, method, *args):
+        """Simpan ke PajakMu. Galat 409/422 dikembalikan sebagai `galat` supaya layar menyimpan perubahan lokal dan menandai
+        kolomnya; galat lain menjadi pesan biasa."""
+        try:
+            result = getattr(self._client(), method)(*args)
+        except AksaTaxError as exc:
+            if exc.status in ISIAN_GALAT_STATUS:
+                return {"galat": {"code": exc.code, "message": exc.user_message, "details": exc.details or exc.data or []}}
+            raise UserError(self._friendly(exc)) from exc
+        isian = result.get("isian") or {}
+        self._apply_isian(isian)
+        return {"isian": isian, "catatan": result.get("catatanSimpan") or {}, "spt": self._isian_kepala()}
+
+    def isian_simpan_induk(self, versi_spt, nilai):
+        """Simpan isian induk dan isian lampiran di luar tabel (kunci yang berubah saja)."""
+        self._isian_check()
+        self._isian_versi(versi_spt)
+        if not nilai:
+            raise UserError(_("Tidak ada isian yang berubah."))
+        if not self._isian_nilai_valid(nilai):
+            raise UserError(_("Isian tidak valid: setiap nilai harus teks (paling panjang %s huruf), angka, ya/tidak, atau kosong.",
+                              ISIAN_TEKS_MAX))
+        return self._isian_simpan("save_spt_tahunan_induk", self.aksatax_id, versi_spt, nilai)
+
+    def isian_simpan_tabel(self, versi_spt, bagian, baris, hapus):
+        """Simpan satu tabel lampiran: baris baru tanpa id, baris berubah dengan id + versi, dan baris yang dihapus."""
+        self._isian_check()
+        self._isian_versi(versi_spt)
+        if not isinstance(bagian, str) or not bagian:
+            raise UserError(_("Tabel lampiran tidak dikenal."))
+        if not isinstance(baris, list) or not isinstance(hapus, list) or not (baris or hapus):
+            raise UserError(_("Tidak ada baris yang berubah."))
+        if len(baris) > ISIAN_BARIS_MAX or len(hapus) > ISIAN_BARIS_MAX:
+            raise UserError(_("Paling banyak %s baris per simpan. Simpan sebagian dulu.", ISIAN_BARIS_MAX))
+        for row in baris:
+            if not (isinstance(row, dict) and set(row) <= {"id", "versi", "nilai"} and self._isian_nilai_valid(row.get("nilai"))
+                    and isinstance(row.get("id", ""), str)
+                    and (("id" in row) == ("versi" in row))
+                    and (isinstance(row.get("versi", 0), int) and not isinstance(row.get("versi"), bool))):
+                raise UserError(_("Baris tabel tidak valid. Muat ulang layar Isi SPT."))
+        for row in hapus:
+            if not (isinstance(row, dict) and set(row) == {"id", "versi"} and isinstance(row["id"], str)
+                    and isinstance(row["versi"], int) and not isinstance(row["versi"], bool)):
+                raise UserError(_("Baris yang dihapus tidak valid. Muat ulang layar Isi SPT."))
+        return self._isian_simpan("save_spt_tahunan_tabel", self.aksatax_id, versi_spt, bagian, baris, hapus)
 
     def isian_buka(self):
         """Isian dan definisi form untuk layar Isi SPT. Isian tidak disimpan di Odoo; kepala SPT diperbarui."""
