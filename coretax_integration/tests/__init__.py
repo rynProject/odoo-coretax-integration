@@ -25,3 +25,4 @@ from . import test_dokumen_lain_kredit
 from . import test_spt
 from . import test_spt_tahunan
 from . import test_spt_tahunan_kirim
+from . import test_spt_tahunan_isian
