@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="coretax_integration.SptTahunanIsian">
+        <div class="o_coretax_isian h-100 overflow-auto">
+            <div class="o_isi_wrap">
+                <header class="o_isi_header">
+                    <div class="o_isi_heading">
+                        <h1 t-out="this.state.spt ? this.state.spt.name : 'Isi SPT'"/>
+                        <p t-if="this.state.spt" class="o_isi_meta">
+                            <span class="o_isi_tahap" t-out="this.state.spt.stage_label"/>
+                            <t t-if="this.state.isian and this.state.isian.versiSpt !== null">
+                                <span class="o_isi_sep" aria-hidden="true">/</span>
+                                <span>Versi isian <t t-out="this.state.isian.versiSpt"/></span>
+                            </t>
+                        </p>
+                    </div>
+                    <div class="o_isi_header_actions">
+                        <button type="button" class="btn btn-primary o_isi_simpan" t-att-disabled="!this.bisaSimpan"
+                                t-att-aria-busy="this.state.menyimpan ? 'true' : 'false'" t-on-click="() => this.simpan()">
+                            <t t-if="this.state.menyimpan">Menyimpan…</t>
+                            <t t-else="">Simpan</t>
+                        </button>
+                        <button type="button" class="btn btn-secondary o_isi_muat_ulang"
+                                t-att-disabled="this.state.memuat or this.state.menyimpan" t-on-click="() => this.muatUlang()">
+                            Muat ulang
+                        </button>
+                        <button type="button" class="btn btn-secondary o_isi_kembali" t-on-click="() => this.kembali()">
+                            Kembali
+                        </button>
+                    </div>
+                </header>
+
+                <p t-if="this.state.memuat" class="o_isi_memuat" role="status">Memuat isian dari PajakMu…</p>
+                <div t-if="this.state.galatMuat" class="alert alert-danger o_isi_galat_muat" role="alert"
+                     t-out="this.state.galatMuat"/>
+
+                <t t-if="this.state.isian and this.state.formulir">
+                    <div t-if="this.bacaSaja" class="alert alert-warning o_isi_baca_saja" role="status">
+                        Isian hanya bisa dibaca: <t t-out="this.alasanBacaSaja"/>.
+                    </div>
+                    <div t-if="this.state.galat.pesan or this.state.galat.umum.length" class="alert alert-danger o_isi_galat"
+                         role="alert">
+                        <p t-if="this.state.galat.pesan" class="mb-0" t-out="this.state.galat.pesan"/>
+                        <ul t-if="this.state.galat.umum.length" class="mb-0 mt-1">
+                            <li t-foreach="this.state.galat.umum" t-as="g" t-key="g_index" t-out="g"/>
+                        </ul>
+                        <button t-if="this.state.galat.kode === 'VERSI_BERUBAH'" type="button"
+                                class="btn btn-secondary btn-sm mt-2" t-on-click="() => this.muatUlang()">Muat ulang</button>
+                    </div>
+                    <div t-if="this.catatanTeks.length" class="alert alert-warning o_isi_catatan" role="status">
+                        <ul class="mb-0">
+                            <li t-foreach="this.catatanTeks" t-as="c" t-key="c_index" t-out="c"/>
+                        </ul>
+                    </div>
+
+                    <nav class="o_isi_tabs" role="tablist" aria-label="Bagian isian SPT">
+                        <button t-foreach="this.tabs" t-as="tb" t-key="tb.kode" type="button" role="tab"
+                                t-attf-class="o_isi_tab {{ this.state.tab === tb.kode ? 'is-active' : '' }}"
+                                t-att-aria-selected="this.state.tab === tb.kode ? 'true' : 'false'"
+                                t-att-data-tab="tb.kode" t-on-click="() => this.pindahTab(tb.kode)" t-out="tb.label"/>
+                    </nav>
+
+                    <section t-if="this.state.tab === 'induk'" class="o_isi_panel" role="tabpanel">
+                        <IsianInduk t-key="this.state.putaran" formulir="this.state.formulir" induk="this.state.isian.induk"
+                                    lokal="this.state.lokalInduk" galat="this.state.galat.kolom" disabled="this.bacaSaja"
+                                    fmt="this.fmt" onUbah="this.onUbahInduk" onGalat="this.onGalatLokal"/>
+                    </section>
+                </t>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="coretax_integration.IsianInduk">
+        <div class="o_isi_induk">
+            <section t-foreach="this.props.formulir.induk.bagian" t-as="b" t-key="b.kode" class="o_isi_bagian">
+                <h2 class="o_isi_bagian_judul"><span class="o_isi_kode" t-out="b.kode"/><t t-out="b.judul"/></h2>
+                <div t-foreach="b.butir" t-as="bt" t-key="bt_index" class="o_isi_butir">
+                    <div class="o_isi_no" t-out="bt.no"/>
+                    <div class="o_isi_uraian">
+                        <div t-out="bt.teks"/>
+                        <div t-if="bt.petunjuk" class="o_isi_petunjuk" t-out="bt.petunjuk"/>
+                        <div t-if="bt.rumus" class="o_isi_rumus">Rumus: <t t-out="bt.rumus"/></div>
+                    </div>
+                    <div class="o_isi_isian">
+                        <div t-foreach="bt.isian" t-as="d" t-key="d.kunci" class="o_isi_isian_baris">
+                            <label t-if="bt.isian.length > 1" class="o_isi_label" t-att-for="this.idKolom(d.kunci)"
+                                   t-out="d.label"/>
+                            <IsianField def="d" alamat="d.kunci" idKolom="this.idKolom(d.kunci)"
+                                        label="bt.isian.length > 1 ? d.label : bt.teks" nilai="this.nilai(d.kunci)"
+                                        tersimpan="this.props.induk[d.kunci]" pilihan="this.pilihan(d)"
+                                        galat="this.props.galat[d.kunci]" disabled="this.props.disabled" fmt="this.props.fmt"
+                                        onUbah="this.props.onUbah" onGalat="this.props.onGalat"/>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section t-if="this.props.formulir.induk.lainnya.length" class="o_isi_bagian">
+                <h2 class="o_isi_bagian_judul">Isian lain</h2>
+                <div t-foreach="this.props.formulir.induk.lainnya" t-as="d" t-key="d.kunci" class="o_isi_butir o_isi_butir_lain">
+                    <label class="o_isi_uraian" t-att-for="this.idKolom(d.kunci)" t-out="d.label"/>
+                    <div class="o_isi_isian">
+                        <IsianField def="d" alamat="d.kunci" idKolom="this.idKolom(d.kunci)" label="d.label"
+                                    nilai="this.nilai(d.kunci)" tersimpan="this.props.induk[d.kunci]" pilihan="this.pilihan(d)"
+                                    galat="this.props.galat[d.kunci]" disabled="this.props.disabled" fmt="this.props.fmt"
+                                    onUbah="this.props.onUbah" onGalat="this.props.onGalat"/>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </t>
+
+    <t t-name="coretax_integration.IsianField">
+        <div t-att-class="this.kelas" t-att-data-kunci="this.def.kunci">
+            <span t-if="this.kontrol === 'objek'" class="o_isi_objek">Isian rinci, hanya bisa diubah di PajakMu</span>
+            <select t-elif="this.kontrol === 'yaTidak'" class="o_input form-select" t-att-id="this.props.idKolom"
+                    t-att-aria-label="this.props.label" t-att-aria-invalid="this.galat ? 'true' : 'false'"
+                    t-att-disabled="this.terkunci" t-on-change="(ev) => this.ubah(ev)">
+                <option value="" t-att-selected="this.teks === ''"/>
+                <option value="ya" t-att-selected="this.teks === 'ya'">Ya</option>
+                <option value="tidak" t-att-selected="this.teks === 'tidak'">Tidak</option>
+            </select>
+            <select t-elif="this.kontrol === 'pilihan'" class="o_input form-select" t-att-id="this.props.idKolom"
+                    t-att-aria-label="this.props.label" t-att-aria-invalid="this.galat ? 'true' : 'false'"
+                    t-att-disabled="this.terkunci" t-on-change="(ev) => this.ubah(ev)">
+                <option value="" t-att-selected="this.teks === ''"/>
+                <option t-foreach="this.opsi" t-as="o" t-key="o.kode" t-att-value="o.kode"
+                        t-att-selected="this.dipilih(o.kode)" t-out="o.label or o.kode"/>
+            </select>
+            <input t-else="" class="o_input" t-att-type="this.tipeInput" t-att-inputmode="this.inputMode"
+                   t-att-maxlength="this.panjangMaks" t-att-id="this.props.idKolom" t-att-aria-label="this.props.label"
+                   t-att-aria-invalid="this.galat ? 'true' : 'false'" t-att-disabled="this.terkunci"
+                   t-att-value="this.teks" t-on-change="(ev) => this.ubah(ev)"/>
+            <div t-if="this.galat" class="o_isi_pesan" t-out="this.galat"/>
+        </div>
+    </t>
+</templates>

@@ -1,0 +1,190 @@
+// Layar Isi SPT Tahunan. Warna dari variabel SCSS Odoo (ikut tema dan mode gelap), sama seperti Ringkasan Coretax.
+// Isian disusun seperti formulir kertas SPT: nomor butir, uraian, lalu kolom isian; angka rata kanan dan tabular.
+$isi-surface: $o-view-background-color;
+$isi-page: $o-gray-100;
+$isi-line: $border-color;
+$isi-muted: $o-gray-600;
+
+.o_coretax_isian {
+    --isi-base: #{$o-font-size-base};
+    background: $isi-page;
+    color: $o-main-text-color;
+
+    .o_isi_wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 16px 24px 48px;
+    }
+
+    .o_isi_header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 12px;
+
+        h1 {
+            font-size: calc(var(--isi-base) * 1.6);
+            margin: 0;
+        }
+    }
+
+    .o_isi_meta {
+        margin: 4px 0 0;
+        color: $isi-muted;
+    }
+
+    .o_isi_sep {
+        margin: 0 6px;
+    }
+
+    .o_isi_header_actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .o_isi_memuat {
+        color: $isi-muted;
+    }
+
+    .o_isi_tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid $isi-line;
+        margin-bottom: 12px;
+    }
+
+    .o_isi_tab {
+        border: 1px solid transparent;
+        border-bottom: 0;
+        background: transparent;
+        padding: 8px 16px;
+        color: $isi-muted;
+        border-radius: 4px 4px 0 0;
+
+        &.is-active {
+            background: $isi-surface;
+            border-color: $isi-line;
+            color: $o-main-text-color;
+            font-weight: 600;
+            margin-bottom: -1px;
+        }
+
+        &:focus-visible {
+            outline: 2px solid $primary;
+            outline-offset: -2px;
+        }
+    }
+
+    .o_isi_bagian {
+        background: $isi-surface;
+        border: 1px solid $isi-line;
+        border-radius: 4px;
+        margin-bottom: 16px;
+    }
+
+    .o_isi_bagian_judul {
+        font-size: calc(var(--isi-base) * 1.15);
+        font-weight: 600;
+        margin: 0;
+        padding: 10px 16px;
+        border-bottom: 1px solid $isi-line;
+    }
+
+    .o_isi_kode {
+        display: inline-block;
+        min-width: 1.6em;
+        color: $isi-muted;
+    }
+
+    .o_isi_butir {
+        display: grid;
+        grid-template-columns: 3.5em minmax(0, 1fr) minmax(220px, 34%);
+        gap: 4px 12px;
+        padding: 8px 16px;
+        border-bottom: 1px solid $isi-line;
+
+        &:last-child {
+            border-bottom: 0;
+        }
+
+        &.o_isi_butir_lain {
+            grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+        }
+    }
+
+    .o_isi_no {
+        color: $isi-muted;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_isi_petunjuk,
+    .o_isi_rumus {
+        color: $isi-muted;
+        font-size: calc(var(--isi-base) * 0.9);
+    }
+
+    .o_isi_isian_baris + .o_isi_isian_baris {
+        margin-top: 6px;
+    }
+
+    .o_isi_label {
+        display: block;
+        color: $isi-muted;
+        font-size: calc(var(--isi-base) * 0.9);
+        margin-bottom: 2px;
+    }
+
+    .o_isi_field {
+        input,
+        select {
+            width: 100%;
+        }
+
+        &.o_isi_angka input {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
+        &.o_isi_terkunci input,
+        &.o_isi_terkunci select {
+            background: $isi-page;
+            color: $isi-muted;
+        }
+
+        &.o_isi_berubah input,
+        &.o_isi_berubah select {
+            border-color: $o-warning;
+            box-shadow: inset 3px 0 0 $o-warning;
+        }
+
+        &.o_isi_galat input,
+        &.o_isi_galat select {
+            border-color: $o-danger;
+            box-shadow: inset 3px 0 0 $o-danger;
+        }
+    }
+
+    .o_isi_objek {
+        color: $isi-muted;
+        font-style: italic;
+    }
+
+    .o_isi_pesan {
+        color: $o-danger;
+        font-size: calc(var(--isi-base) * 0.9);
+        margin-top: 2px;
+    }
+
+    @media (max-width: 767.98px) {
+        .o_isi_wrap {
+            padding: 12px;
+        }
+
+        .o_isi_butir,
+        .o_isi_butir.o_isi_butir_lain {
+            grid-template-columns: 1fr;
+        }
+    }
+}
