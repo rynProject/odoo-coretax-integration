@@ -45,6 +45,10 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 18.0.1.19.1: cron kirim e-Faktur, kirim Dokumen Lain, dan siapkan PDF
+berhenti sebelum batas waktu cron Odoo dan menyisakan antrean untuk putaran
+berikutnya. Tidak butuh PajakMu yang lebih baru dan tidak ada migrasi data.
+
 Versi 18.0.1.19.0: Ringkasan menjadi dashboard masa pajak. Pita masa memuat PPN
 keluaran disetujui, PPN masukan dikreditkan, perkiraan kurang atau lebih bayar,
 dan tahap SPT Masa PPN; grafik PPN 12 masa dan kotak pelaporan SPT Masa (PPN,
@@ -108,7 +112,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "18.0.1.19.0",
+    "version": "18.0.1.19.1",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
