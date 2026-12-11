@@ -1,6 +1,6 @@
 {
     "name": "Coretax Integration (PajakMu)",
-    "summary": "Kirim, batalkan, ganti e-Faktur dan nota retur ke DJP (Coretax) lewat PajakMu, PPh di tagihan vendor jadi bukti potong, status kembali ke Odoo.",
+    "summary": "e-Faktur, nota retur, Dokumen Lain, bukti potong PPh, pengkreditan faktur masukan, dan SPT Tahunan PPh Badan ke DJP (Coretax) lewat PajakMu, langsung dari Odoo.",
     "description": """
 Coretax Integration (PajakMu)
 =============================
@@ -10,7 +10,8 @@ Menghubungkan Odoo dengan PajakMu (https://aksatax.id) melalui Public API-nya:
   DJP; Nomor Faktur Pajak, kode persetujuan, dan status DJP kembali ke Odoo
   otomatis (polling setiap menit atau webhook bertanda tangan HMAC).
 * Batalkan e-Faktur (dengan alasan), ganti e-Faktur (faktur pengganti dengan
-  NSFP asli), dan unduh PDF faktur pajak resmi sebagai lampiran faktur.
+  NSFP asli), dan PDF faktur pajak resmi yang tersimpan otomatis di faktur
+  setelah disetujui.
 * Kode transaksi 07, 08, dan 10.
 * Nota retur dari nota kredit vendor atas faktur masukan yang sudah ada di
   PajakMu, per barang/jasa; status kembali otomatis. Retur atas faktur
@@ -24,13 +25,22 @@ Menghubungkan Odoo dengan PajakMu (https://aksatax.id) melalui Public API-nya:
   tagihan diposting, tetap sinkron saat tagihan dibatalkan atau dibuatkan nota kredit.
 * Dokumen Lain (ekspor, penyerahan, impor): isi atau impor dari CSV/XLSX, kirim
   ke DJP, status otomatis, batalkan dengan alasan, dan PDF resmi.
+* Faktur Masukan hasil tarikan DJP dibaca dari PajakMu, lalu dikreditkan, tidak
+  dikreditkan, atau tidak valid dari Odoo.
+* SPT Masa PPN, PPh 21/26, dan Unifikasi: baca status, buat konsep, unduh SPT
+  dan BPE.
+* SPT Tahunan PPh Badan: buat, muat data awal DJP, isi Induk, Lampiran, dan
+  dokumen pendukung di layar Isi SPT atau lewat templat Excel, kirim ke DJP,
+  cek hasil, dan ID billing PPh Pasal 29.
 * Pencocokan pelanggan/vendor dengan Lawan Transaksi PajakMu (per perusahaan),
   termasuk memperbarui lawan transaksi yang sudah cocok.
 * API key per entitas atau tingkat grup (NPWP entitas dipilih per koneksi).
-* Ringkasan, daftar "Perlu tindakan", dan Riwayat Sinkronisasi.
+* Ringkasan per masa pajak (PPN keluaran dan masukan, perkiraan kurang atau
+  lebih bayar, grafik 12 masa, pelaporan SPT Masa, dan yang perlu dikerjakan),
+  daftar "Perlu tindakan", dan Riwayat Sinkronisasi.
 
 Modul ini mengikuti Public API PajakMu terbaru (retur faktur masukan per
-barang/jasa, API key grup, webhook X-PajakMu-*). Perbarui PajakMu lebih dulu,
+barang/jasa, API key grup, webhook ``X-PajakMu-*``). Perbarui PajakMu lebih dulu,
 baru upgrade modul ini.
 
 Versi 19.0.1.8.0: PDF Faktur Pajak disiapkan otomatis setelah disetujui
@@ -44,6 +54,11 @@ sama dengan impor PajakMu), periksa, lalu kirim ke DJP lewat PajakMu. Status
 kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
+
+Versi 19.0.1.19.2: kepala kolom nomor baris di tabel lampiran layar Isi SPT
+tampil "No." (sebelumnya "Tidak" untuk pengguna berbahasa Indonesia). Halaman
+Odoo Apps diperbarui. Tidak butuh PajakMu yang lebih baru dan tidak ada migrasi
+data.
 
 Versi 19.0.1.19.1: TKU kontak 000000 (kantor pusat dari Odoo 18) tidak lagi
 dikirim sebagai NITKU saat kontak didaftarkan ke PajakMu. Tidak butuh PajakMu
@@ -112,7 +127,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "19.0.1.19.1",
+    "version": "19.0.1.19.2",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
