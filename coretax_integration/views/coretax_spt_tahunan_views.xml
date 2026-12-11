@@ -29,6 +29,8 @@
                 <header>
                     <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
                     <button name="action_load" type="object" string="Muat data awal" class="btn-primary" attrs="{'invisible': [('stage', '!=', 'KONSEP_SIAP')]}"/>
+                    <button name="action_open_isian" type="object" string="Isi SPT" icon="fa-pencil-square-o" class="btn-primary"
+                            attrs="{'invisible': ['|', ('isian_tersedia', '=', False), ('stage', 'in', ['KONSEP_PROSES', 'KONSEP_GAGAL', 'KONSEP_SIAP'])]}"/>
                     <button name="action_download_template" type="object" string="Unduh templat Excel" icon="fa-download" attrs="{'invisible': [('stage', 'not in', ['DRAF', 'TOLAK'])]}"/>
                     <button name="action_open_import" type="object" string="Impor isian Excel" icon="fa-upload" attrs="{'invisible': [('stage', 'not in', ['DRAF', 'TOLAK'])]}"/>
                     <button name="action_use_djp_data" type="object" string="Pakai data DJP terbaru" class="btn-primary" groups="coretax_integration.group_coretax_manager"

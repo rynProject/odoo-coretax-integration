@@ -2,6 +2,7 @@ import base64
 import json
 
 import requests
+from lxml import etree
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
@@ -348,3 +349,23 @@ class TestSptTahunanIsianDokumen(IsianCommon):
         user = self._user("isian_dok_plain")
         with self.assertRaises(AccessError):
             self._call({}, self._spt().with_user(user), "isian_hapus_dokumen", "IA1")
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsianAksi(IsianCommon):
+    """Tombol Isi SPT di form SPT Tahunan."""
+
+    def test_open_isian_action(self):
+        spt = self._spt()
+        action = spt.action_open_isian()
+        self.assertEqual(action["type"], "ir.actions.client")
+        self.assertEqual(action["tag"], "coretax_spt_tahunan_isian")
+        self.assertEqual(action["params"], {"spt_id": spt.id})
+
+    def test_isi_spt_button_hidden_before_load(self):
+        arch = etree.fromstring(self.Spt.get_view(view_type="form")["arch"])
+        button = arch.xpath("//header/button[@name='action_open_isian']")
+        self.assertEqual(len(button), 1)
+        self.assertEqual(button[0].get("invisible"),
+                         "not isian_tersedia or stage in ('KONSEP_PROSES', 'KONSEP_GAGAL', 'KONSEP_SIAP')")
+        self.assertEqual(button[0].get("string"), "Isi SPT")
