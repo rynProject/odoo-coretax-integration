@@ -240,8 +240,8 @@ membuka dokumennya.
   Tahunan, pembayaran ID billing dari deposit (pemindahbukuan), Bukti Potong PPh 21, dan pembetulan bukti potong juga
   tetap di PajakMu. SPT Tahunan dikirim dari Odoo karena penandatangannya dipilih dari daftar PajakMu (NIK dan passphrase
   tidak lewat Odoo).
-- Isian SPT Tahunan di Odoo lewat templat Excel (unduh, isi, impor); tidak ada editor per kolom induk dan lampiran di
-  Odoo, gunakan PajakMu untuk itu.
+- Isian SPT Tahunan yang berupa rincian bertingkat (ditandai *Isian rinci* di layar **Isi SPT**) dan centang
+  pernyataan bukti penerimaan elektronik di dokumen pendukung tetap diubah di PajakMu.
 - Dokumen Lain: retur dokumen lain dan pembuatan dokumen lain dari faktur Odoo belum ada di Odoo
 
 Saat ini PajakMu terhubung ke DJP melalui PJAP PajakExpress dengan kontrak pra-Coretax (NSFP 13 digit). Format nomor
@@ -272,7 +272,26 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
   ditampilkan. Bila SPT tahun itu sudah ada di PajakMu, yang ada ditautkan, bukan dibuat ulang.
 - DJP menyiapkan konsepnya beberapa saat: **Segarkan** (cek konsep) sampai tahapnya *Konsep siap dimuat*, lalu **Muat
   data awal** (konsep DJP disalin ke form isian, sering sudah berisi data DJP).
-- **Unduh templat Excel**, isi, lalu **Impor isian Excel** (xlsx, maksimal 10 MB). Tiap lembar berisi data dikirim
+- **Isi SPT** (tahap Draf ke atas) membuka layar isian langsung di Odoo, seperti form isian PajakMu. Isian dibaca dan
+  disimpan langsung di PajakMu (tidak disimpan di Odoo); definisi form diambil dari PajakMu dan disimpan per koneksi
+  sampai versinya berubah.
+  - Tab **Induk**: bagian B sampai H per butir (nomor, uraian, petunjuk, rumus) dan **Isian lain**. Angka ditulis
+    menurut format bahasa pengguna (pemisah ribuan per 3 digit, paling banyak 2 desimal); isian hitungan PajakMu dan
+    isian baca-saja terkunci. Kolom yang berubah ditandai; **Simpan** mengirim kolom yang berubah saja.
+  - Tab **Lampiran**: daftar lampiran dengan tanda **Dikirim**/**Tidak dikirim** ke DJP dan pertanyaan pemicunya
+    (dijawab di tab Induk). Lampiran I hanya menampilkan tabel sektor usaha yang tersimpan. Tabel bisa diisi langsung
+    di gridnya; **Rinci** membuka semua kolom satu baris; **Tambah baris**, **Hapus baris**, dan **Simpan tabel** per
+    tabel (pohon akun Lampiran I: hanya kolom nilai yang bisa diubah, tanpa tambah/hapus).
+  - Tab **Dokumen pendukung**: **Unggah**/**Ganti** per slot (laporan keuangan dan dokumen lain PDF; dokumen lainnya
+    juga xlsx, csv, docx, jpg, png, bisa lebih dari satu berkas), maksimal 10 MB per berkas, dan **Hapus** dengan
+    konfirmasi.
+  - Bila isian diubah di tempat lain (PajakMu, impor Excel, pengguna lain) sejak layar dibuka, simpan ditolak dengan
+    pesan "Isian diubah di tempat lain"; perubahan Anda tetap di layar sampai **Muat ulang**. Galat isian dari PajakMu
+    ditandai merah di kolomnya. Pindah tab, pindah lampiran, atau keluar dengan perubahan yang belum disimpan meminta
+    konfirmasi (Simpan atau Buang perubahan). Setelah SPT dikirim layar tetap bisa dibuka, hanya baca.
+  - Riwayat Sinkronisasi hanya mencatat nama kunci yang disimpan dan jumlah baris, tidak pernah nilainya. Simpan dan
+    unggah menunggu PajakMu sampai 180 detik.
+- Selain layar **Isi SPT**: **Unduh templat Excel**, isi, lalu **Impor isian Excel** (xlsx, maksimal 10 MB). Tiap lembar berisi data dikirim
   berurutan ke PajakMu; bila satu lembar gagal, lembar sesudahnya tidak dikirim dan yang sebelumnya tetap tersimpan;
   pesan lembar yang gagal dan jumlah sel yang dilewati ditampilkan. Isian tidak bisa diubah saat konsep belum dimuat,
   setelah SPT dikirim, atau saat data DJP berubah dan sumber datanya belum dipilih di PajakMu.
@@ -334,6 +353,14 @@ Versi 16.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 16.0.1.18.0: isian SPT Tahunan PPh Badan langsung di Odoo. Tombol **Isi SPT** di form SPT Tahunan membuka layar
+isian dengan tab **Induk**, **Lampiran** (termasuk tabel), dan **Dokumen pendukung** (lihat **SPT Tahunan PPh Badan**).
+Butuh PajakMu yang memuat `GET /spt-tahunan/formulir`, `GET /spt-tahunan/{id}/isian`, `PUT /spt-tahunan/{id}/induk`,
+`PUT /spt-tahunan/{id}/tabel`, dan `/spt-tahunan/{id}/dokumen-pendukung`: perbarui PajakMu lebih dulu, baru upgrade
+modul ini. Dengan PajakMu lama, layar menampilkan pesan bahwa fitur ini butuh PajakMu versi terbaru. Kunci API perlu
+izin `spt:baca` untuk membuka dan `spt:kirim` untuk menyimpan dan mengunggah. Tidak ada migrasi data (dua kolom cache
+definisi form di koneksi).
 
 Versi 16.0.1.17.0: Odoo mengikuti event `dokumen_lain.pdf_ready`. Begitu PDF Coretax dokumen lain terbit (bisa beberapa
 jam sesudah disetujui DJP), PajakMu mengirim event ini dan Odoo langsung menyimpan PDF-nya sebagai lampiran dokumen,
@@ -454,6 +481,13 @@ Versi 16.0.1.10.0: Ringkasan memuat bagian **Fitur lain** (Dokumen Lain, Nota Re
 ```bash
 odoo-bin -d <db_uji> --addons-path=<odoo>/addons,<folder ini> -i coretax_integration \
   --test-tags /coretax_integration --stop-after-init
+```
+
+Tes layar **Isi SPT** di browser (tour) butuh Chromium di `PATH`; tanpa Chromium tes itu dilewati. Konversi nilai isian
+layar itu diuji dengan Node.js:
+
+```bash
+node --test coretax_integration/tests/js/*.test.mjs
 ```
 
 Tes memakai server PajakMu tiruan dan tidak menghubungi internet. Yang diuji:
