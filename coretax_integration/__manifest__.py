@@ -45,6 +45,11 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 17.0.1.18.0: isian SPT Tahunan PPh Badan langsung di Odoo. Tombol Isi SPT
+membuka layar isian (Induk, Lampiran dengan tabelnya, Dokumen pendukung) yang
+membaca dan menyimpan ke PajakMu. Butuh PajakMu yang memuat
+/spt-tahunan/formulir; perbarui PajakMu lebih dulu.
+
 Versi 17.0.1.17.0: event PajakMu dokumen_lain.pdf_ready. PDF Coretax dokumen lain
 yang terbit belakangan langsung disimpan sebagai lampiran dokumen, dicatat di
 chatter, dan pembuat dokumen diberi tahu.
@@ -97,7 +102,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "17.0.1.17.0",
+    "version": "17.0.1.18.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
