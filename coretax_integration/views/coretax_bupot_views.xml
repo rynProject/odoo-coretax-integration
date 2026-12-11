@@ -59,15 +59,15 @@
             <form string="Bukti Potong">
                 <header>
                     <button name="action_send_draft" type="object" string="Kirim draft ke PajakMu" class="btn-primary"
-                            icon="fa-paper-plane" invisible="state not in ('new', 'error')"/>
-                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" invisible="not aksatax_id"/>
-                    <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link"
+                            icon="send" icon_class="oi-filled" invisible="state not in ('new', 'error')"/>
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="refresh" invisible="not aksatax_id"/>
+                    <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="open_in_new"
                             invisible="not aksatax_id"/>
-                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="link_off"
                             groups="coretax_integration.group_coretax_manager"
                             invisible="not aksatax_id or (error_code != 'NOT_FOUND' and state != 'replaced')"
                             confirm="Lepas tautan bukti potong ini dari PajakMu? Bukti potong menjadi Gagal tanpa ID PajakMu, tagihannya tidak terkunci lagi, dan bukti potong bisa dikirim ulang. Pastikan dulu bukti potong ini memang tidak ada di PajakMu dan DJP, supaya tidak terkirim dua kali."/>
-                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="link_off"
                             groups="coretax_integration.group_coretax_manager"
                             invisible="error_code != 'IDEMPOTENCY_CONFLICT'"
                             confirm="Periksa dulu di PajakMu › Bukti Potong Unifikasi: kiriman sebelumnya mungkin sudah membuat bukti potong ini di sana. Lanjutkan hanya bila bukti potong ini belum ada di PajakMu. Odoo lalu memakai kunci kirim baru, sehingga kirim ulang membuat bukti potong baru di PajakMu."/>
@@ -78,33 +78,33 @@
                     <field name="error_code" invisible="1"/>
                     <field name="is_foreign_currency" invisible="1"/>
                     <div class="alert alert-info" role="status" invisible="state != 'new'">
-                        <i title="Info" class="fa fa-info-circle"/> Bukti potong dikirim ke PajakMu sebagai <b>draft</b>.
+                        <i title="Info" class="oi oi-filled" data-icon="info"/> Bukti potong dikirim ke PajakMu sebagai <b>draft</b>.
                         Penandatanganan dan pengiriman ke DJP dilakukan di PajakMu (menu Bukti Potong Unifikasi).
                     </div>
                     <div class="alert alert-warning" role="status" invisible="state not in ('draft', 'pending_approval', 'validated')">
-                        <i title="Draft" class="fa fa-pencil-square-o"/> Draft sudah ada di PajakMu. Lanjutkan penandatanganan &amp; kirim ke DJP dari
+                        <i title="Draft" class="oi" data-icon="edit_square"/> Draft sudah ada di PajakMu. Lanjutkan penandatanganan &amp; kirim ke DJP dari
                         PajakMu - statusnya akan muncul di sini otomatis.
                     </div>
                     <div class="alert alert-success" role="status" invisible="state != 'approved'">
-                        <i title="Berhasil" class="fa fa-check-circle"/> Disetujui DJP · Nomor bukti potong
+                        <i title="Berhasil" class="oi oi-filled" data-icon="check_circle"/> Disetujui DJP · Nomor bukti potong
                         <field name="nomor_bupot" class="d-inline fw-bold" readonly="1"/>
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="state not in ('error', 'rejected') and error_code != 'NOT_FOUND'">
-                        <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <b>Perlu tindakan:</b>
+                        <i title="Perlu tindakan" class="oi" data-icon="warning"/> <b>Perlu tindakan:</b>
                         <field name="last_error" class="d-block" readonly="1"/>
                     </div>
                     <div class="alert alert-warning" role="status" invisible="state != 'replaced'">
-                        <i title="Diganti" class="fa fa-exclamation-triangle"/> Bukti potong ini diganti pembetulan di PajakMu
+                        <i title="Diganti" class="oi" data-icon="warning"/> Bukti potong ini diganti pembetulan di PajakMu
                         yang tidak dikenal Odoo. Tagihannya tetap terkunci; Administrator Coretax dapat melepas tautan PajakMu
                         setelah memeriksa pembetulannya di PajakMu.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="not is_foreign_currency or kurs_pajak_checked">
-                        <i title="Kurs pajak" class="fa fa-exclamation-triangle"/> Tagihan dalam mata uang asing: DPP dihitung
+                        <i title="Kurs pajak" class="oi" data-icon="warning"/> Tagihan dalam mata uang asing: DPP dihitung
                         dengan kurs pajak. Isi <b>Kurs pajak (KMK)</b> yang berlaku pada tanggal pemotongan, atau centang
                         <b>Kurs pajak sudah dicek</b> bila kurs tagihan sudah sama, sebelum mengirim.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="origin != 'bill' or pph_selisih == 0">
-                        <i title="Selisih" class="fa fa-exclamation-triangle"/> PPh di jurnal berbeda dengan perkiraan PPh DJP
+                        <i title="Selisih" class="oi" data-icon="warning"/> PPh di jurnal berbeda dengan perkiraan PPh DJP
                         (dibulatkan ke bawah). Periksa sebelum mengirim.
                     </div>
                     <div class="oe_title">

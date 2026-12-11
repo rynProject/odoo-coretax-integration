@@ -61,17 +61,17 @@
         <field name="arch" type="xml">
             <form string="Dokumen Lain">
                 <header>
-                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"
+                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="send" icon_class="oi-filled"
                             invisible="state != 'draft'"/>
-                    <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download"
+                    <button name="action_download_pdf" type="object" string="Unduh PDF" icon="download"
                             invisible="state != 'approved'"/>
-                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o"
+                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="check_box"
                             invisible="state != 'approved' or sisi != 'masukan'"/>
-                    <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban"
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="block"
                             invisible="state != 'approved'"/>
-                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="refresh"
                             invisible="not aksatax_id"/>
-                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="link_off"
                             groups="coretax_integration.group_coretax_manager" invisible="error_code != 'NOT_FOUND'"
                             confirm="Lepas tautan dokumen ini dari PajakMu? Dokumen kembali ke draft tanpa ID PajakMu dan bisa dikirim ulang. Pastikan dulu dokumen ini memang tidak ada di DJP, supaya tidak terkirim dua kali."/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved"/>

@@ -10,15 +10,15 @@
                       invisible="not is_company and parent_id">
                     <field name="coretax_match_state" invisible="1"/>
                     <div class="alert alert-success" role="status" invisible="coretax_match_state != 'matched'">
-                        <i title="Berhasil" class="fa fa-check-circle"/> Sudah tertaut ke lawan transaksi PajakMu
+                        <i title="Berhasil" class="oi oi-filled" data-icon="check_circle"/> Sudah tertaut ke lawan transaksi PajakMu
                         <b><field name="coretax_counterparty_name" class="d-inline" readonly="1"/></b>.
                     </div>
                     <div class="alert alert-warning" role="status" invisible="coretax_match_state != 'unmatched'">
-                        <i title="Belum dicocokkan" class="fa fa-link"/> Belum ada di PajakMu. Klik <b>Cocokkan dengan PajakMu</b>
+                        <i title="Belum dicocokkan" class="oi" data-icon="link"/> Belum ada di PajakMu. Klik <b>Cocokkan dengan PajakMu</b>
                         bila sudah terdaftar, atau <b>Daftarkan ke PajakMu</b> untuk membuatnya sebagai lawan transaksi baru.
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="coretax_match_state != 'no_id'">
-                        <i title="Identitas" class="fa fa-id-card-o"/> Isi <b>NPWP</b> (kolom Tax ID) atau NIK kontak ini dulu agar bisa dibuatkan e-Faktur/bukti potong.
+                        <i title="Identitas" class="oi" data-icon="badge"/> Isi <b>NPWP</b> (kolom Tax ID) atau NIK kontak ini dulu agar bisa dibuatkan e-Faktur/bukti potong.
                     </div>
                     <group>
                         <group string="PajakMu">
@@ -29,11 +29,11 @@
                         <group>
                             <div class="d-flex flex-column gap-2" colspan="2">
                                 <button name="action_coretax_register" type="object" string="Daftarkan ke PajakMu"
-                                        class="btn-primary" icon="fa-user-plus" invisible="coretax_match_state != 'unmatched'"/>
+                                        class="btn-primary" icon="person_add" icon_class="oi-filled" invisible="coretax_match_state != 'unmatched'"/>
                                 <button name="action_coretax_update_counterparty" type="object" string="Perbarui di PajakMu"
-                                        icon="fa-refresh" invisible="coretax_match_state != 'matched'"/>
+                                        icon="refresh" invisible="coretax_match_state != 'matched'"/>
                                 <button name="action_coretax_match" type="object" string="Cocokkan dengan PajakMu"
-                                        icon="fa-search" invisible="coretax_match_state == 'no_id'"/>
+                                        icon="search" invisible="coretax_match_state == 'no_id'"/>
                                 <button name="action_coretax_unlink" type="object" string="Lepas tautan" class="btn-link"
                                         invisible="coretax_match_state != 'matched'"
                                         confirm="Lepas tautan kontak ini dari PajakMu?"/>
@@ -53,10 +53,10 @@
             <list string="Lawan Transaksi" create="0">
                 <header>
                     <button name="action_coretax_register" type="object" string="Daftarkan ke PajakMu" class="btn-primary"
-                            icon="fa-user-plus"/>
-                    <button name="action_coretax_match_all" type="object" string="Cocokkan yang dipilih" icon="fa-link"/>
+                            icon="person_add" icon_class="oi-filled"/>
+                    <button name="action_coretax_match_all" type="object" string="Cocokkan yang dipilih" icon="link"/>
                     <button name="action_coretax_update_counterparty" type="object" string="Perbarui di PajakMu"
-                            icon="fa-refresh"/>
+                            icon="refresh"/>
                 </header>
                 <field name="name" string="Nama"/>
                 <field name="vat" string="NPWP"/>
@@ -67,9 +67,9 @@
                 <field name="coretax_counterparty_name" string="Nama di PajakMu" optional="show"/>
                 <field name="coretax_vswp_status" optional="show"/>
                 <field name="email" optional="hide"/>
-                <button name="action_coretax_register" type="object" string="Daftarkan" icon="fa-user-plus"
+                <button name="action_coretax_register" type="object" string="Daftarkan" icon="person_add" icon_class="oi-filled"
                         invisible="coretax_match_state != 'unmatched'"/>
-                <button name="action_coretax_match" type="object" string="Cocokkan" icon="fa-search"
+                <button name="action_coretax_match" type="object" string="Cocokkan" icon="search"
                         invisible="coretax_match_state == 'no_id'"/>
             </list>
         </field>

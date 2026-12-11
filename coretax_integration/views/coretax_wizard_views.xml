@@ -12,22 +12,22 @@
                 <div invisible="step != 'check'">
                     <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert"
                          invisible="connection_ready">
-                        <span><i title="Koneksi" class="fa fa-plug"/> <field name="connection_message" class="d-inline" readonly="1"/></span>
+                        <span><i title="Koneksi" class="oi" data-icon="power"/> <field name="connection_message" class="d-inline" readonly="1"/></span>
                         <button name="action_open_connection" type="object" string="Atur koneksi" class="btn-secondary btn-sm"
                                 groups="coretax_integration.group_coretax_manager"/>
                     </div>
                     <div class="alert alert-warning" role="status" invisible="not connection_ready or not connection_message">
-                        <i title="Perhatian" class="fa fa-exclamation-circle"/> <field name="connection_message" class="d-inline" readonly="1"/>
+                        <i title="Perhatian" class="oi oi-filled" data-icon="error"/> <field name="connection_message" class="d-inline" readonly="1"/>
                     </div>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <span class="badge rounded-pill text-bg-success fs-6" invisible="not ready_count">
-                            <i title="Siap" class="fa fa-check"/> <field name="ready_count" class="d-inline"/> siap
+                            <i title="Siap" class="oi" data-icon="check"/> <field name="ready_count" class="d-inline"/> siap
                         </span>
                         <span class="badge rounded-pill text-bg-warning fs-6" invisible="not warning_count">
-                            <i title="Catatan" class="fa fa-exclamation"/> <field name="warning_count" class="d-inline"/> siap, ada catatan
+                            <i title="Catatan" class="oi" data-icon="priority_high"/> <field name="warning_count" class="d-inline"/> siap, ada catatan
                         </span>
                         <span class="badge rounded-pill text-bg-danger fs-6" invisible="not blocked_count">
-                            <i title="Belum bisa dikirim" class="fa fa-ban"/> <field name="blocked_count" class="d-inline"/> belum bisa dikirim
+                            <i title="Belum bisa dikirim" class="oi" data-icon="block"/> <field name="blocked_count" class="d-inline"/> belum bisa dikirim
                         </span>
                     </div>
                     <group>
@@ -38,16 +38,16 @@
                 <!-- langkah 2: hasil -->
                 <div invisible="step != 'done'">
                     <div class="alert alert-success" role="status" invisible="not sent_count">
-                        <i title="Berhasil" class="fa fa-check-circle"/> <field name="sent_count" class="d-inline fw-bold"/> e-Faktur berhasil dikirim.
+                        <i title="Berhasil" class="oi oi-filled" data-icon="check_circle"/> <field name="sent_count" class="d-inline fw-bold"/> e-Faktur berhasil dikirim.
                         Hasil dari DJP akan diperbarui otomatis.
                     </div>
                     <div class="alert alert-warning" role="status" invisible="not pending_count">
-                        <i title="Menunggu persetujuan" class="fa fa-hourglass-start"/> <field name="pending_count" class="d-inline fw-bold"/> e-Faktur
+                        <i title="Menunggu persetujuan" class="oi" data-icon="hourglass_top"/> <field name="pending_count" class="d-inline fw-bold"/> e-Faktur
                         menunggu persetujuan di PajakMu dan belum terkirim ke DJP. Setelah disetujui, PajakMu mengirimnya ke DJP otomatis;
                         statusnya di Odoo diperbarui otomatis.
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="not failed_count">
-                        <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <field name="failed_count" class="d-inline fw-bold"/> e-Faktur gagal -
+                        <i title="Perlu tindakan" class="oi" data-icon="warning"/> <field name="failed_count" class="d-inline fw-bold"/> e-Faktur gagal -
                         lihat keterangannya di bawah. Setelah diperbaiki, kirim ulang dari faktur atau menu <b>Perlu tindakan</b>.
                     </div>
                 </div>
@@ -69,16 +69,16 @@
                                decoration-danger="result == 'failed'"/>
                         <field name="result_message" column_invisible="parent.step != 'done'"/>
                         <field name="needs_match" column_invisible="1"/>
-                        <button name="action_match_partner" type="object" string="Cocokkan pelanggan" icon="fa-link"
+                        <button name="action_match_partner" type="object" string="Cocokkan pelanggan" icon="link"
                                 class="btn-link" invisible="not needs_match" column_invisible="parent.step != 'done'"/>
-                        <button name="action_open_items" type="object" icon="fa-list-alt" title="Atur barang/jasa e-Faktur"
+                        <button name="action_open_items" type="object" icon="list_alt" title="Atur barang/jasa e-Faktur"
                                 column_invisible="parent.step == 'done'"/>
-                        <button name="action_open_move" type="object" icon="fa-external-link" title="Buka faktur"/>
+                        <button name="action_open_move" type="object" icon="open_in_new" title="Buka faktur"/>
                     </list>
                 </field>
 
                 <footer>
-                    <button name="action_send" type="object" string="Kirim sekarang" class="btn-primary" icon="fa-paper-plane"
+                    <button name="action_send" type="object" string="Kirim sekarang" class="btn-primary" icon="send" icon_class="oi-filled"
                             invisible="step != 'check'"/>
                     <button special="cancel" string="Batal" invisible="step != 'check'"/>
                     <button name="action_view_results" type="object" string="Lihat e-Faktur" class="btn-primary"
@@ -96,7 +96,7 @@
             <form string="Atur barang/jasa e-Faktur">
                 <field name="from_send" invisible="1"/>
                 <div class="alert alert-info" role="status">
-                    <i title="Info" class="fa fa-info-circle"/> Pilih jenis (Barang atau Jasa) dan kode barang/jasa Coretax tiap baris.
+                    <i title="Info" class="oi oi-filled" data-icon="info"/> Pilih jenis (Barang atau Jasa) dan kode barang/jasa Coretax tiap baris.
                     Angka faktur tidak berubah. Kosongkan keduanya agar ikut produk.
                 </div>
                 <field name="move_id" readonly="1"/>
@@ -134,7 +134,7 @@
                 </group>
                 <div class="d-flex gap-2 align-items-center mb-3">
                     <field name="search_term" placeholder="NPWP atau nama di PajakMu" class="flex-grow-1"/>
-                    <button name="action_search" type="object" string="Cari" class="btn-primary" icon="fa-search"/>
+                    <button name="action_search" type="object" string="Cari" class="btn-primary" icon="search"/>
                 </div>
                 <div class="alert alert-warning" role="status" invisible="not message">
                     <field name="message" readonly="1"/>
@@ -146,14 +146,14 @@
                         <field name="jenis_id" optional="hide"/>
                         <field name="vswp_status"/>
                         <field name="same_id" widget="boolean" string="NPWP sama"/>
-                        <button name="action_choose" type="object" string="Pilih ini" class="btn-primary btn-sm" icon="fa-link"/>
+                        <button name="action_choose" type="object" string="Pilih ini" class="btn-primary btn-sm" icon="link"/>
                     </list>
                 </field>
                 <footer>
                     <field name="searched" invisible="1"/>
-                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus"
+                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="person_add" icon_class="oi-filled"
                             class="btn-primary" invisible="not searched or line_ids"/>
-                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="fa-user-plus"
+                    <button name="action_register" type="object" string="Daftarkan dari Odoo" icon="person_add" icon_class="oi-filled"
                             invisible="not searched or not line_ids"/>
                     <button special="cancel" string="Tutup"/>
                 </footer>
@@ -174,13 +174,13 @@
                         NPWP yang ternyata sudah terdaftar langsung ditautkan ke data yang ada.</p>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <span class="badge rounded-pill text-bg-success fs-6" invisible="not ready_count">
-                            <i title="Siap" class="fa fa-check"/> <field name="ready_count" class="d-inline"/> siap
+                            <i title="Siap" class="oi" data-icon="check"/> <field name="ready_count" class="d-inline"/> siap
                         </span>
                         <span class="badge rounded-pill text-bg-secondary fs-6" invisible="not matched_count">
-                            <i title="Sudah tertaut" class="fa fa-link"/> <field name="matched_count" class="d-inline"/> sudah tertaut
+                            <i title="Sudah tertaut" class="oi" data-icon="link"/> <field name="matched_count" class="d-inline"/> sudah tertaut
                         </span>
                         <span class="badge rounded-pill text-bg-danger fs-6" invisible="not blocked_count">
-                            <i title="Belum lengkap" class="fa fa-ban"/> <field name="blocked_count" class="d-inline"/> data belum lengkap
+                            <i title="Belum lengkap" class="oi" data-icon="block"/> <field name="blocked_count" class="d-inline"/> data belum lengkap
                         </span>
                     </div>
                 </div>
@@ -188,11 +188,11 @@
                 <!-- langkah 2: hasil -->
                 <div invisible="step != 'done'">
                     <div class="alert alert-success" role="status" invisible="not registered_count">
-                        <i title="Berhasil" class="fa fa-check-circle"/> <field name="registered_count" class="d-inline fw-bold"/>
+                        <i title="Berhasil" class="oi oi-filled" data-icon="check_circle"/> <field name="registered_count" class="d-inline fw-bold"/>
                         kontak kini tertaut ke Lawan Transaksi PajakMu.
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="not failed_count">
-                        <i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> <field name="failed_count" class="d-inline fw-bold"/>
+                        <i title="Perlu tindakan" class="oi" data-icon="warning"/> <field name="failed_count" class="d-inline fw-bold"/>
                         kontak gagal didaftarkan - lihat keterangannya di bawah.
                     </div>
                 </div>
@@ -208,13 +208,13 @@
                         <field name="result" widget="badge" column_invisible="parent.step != 'done'"
                                decoration-success="result in ('created', 'linked')" decoration-danger="result == 'failed'"/>
                         <field name="result_message" column_invisible="parent.step != 'done'"/>
-                        <button name="action_open_partner" type="object" icon="fa-external-link" title="Buka kontak"/>
+                        <button name="action_open_partner" type="object" icon="open_in_new" title="Buka kontak"/>
                     </list>
                 </field>
 
                 <footer>
                     <button name="action_register" type="object" string="Daftarkan sekarang" class="btn-primary"
-                            icon="fa-user-plus" invisible="step != 'check'"/>
+                            icon="person_add" icon_class="oi-filled" invisible="step != 'check'"/>
                     <button special="cancel" string="Batal" invisible="step != 'check'"/>
                     <button special="cancel" string="Tutup" invisible="step != 'done'"/>
                 </footer>
@@ -258,7 +258,7 @@
                         <label for="nomor_faktur"/>
                         <div class="o_row">
                             <field name="nomor_faktur"/>
-                            <button name="action_lookup" type="object" string="Cari ulang" icon="fa-search"
+                            <button name="action_lookup" type="object" string="Cari ulang" icon="search"
                                     class="btn-link"/>
                         </div>
                         <field name="faktur_masukan_info" invisible="not faktur_masukan_id"/>
@@ -326,9 +326,9 @@
                     <group string="Templat">
                         <field name="sisi" string="Sisi templat CSV"/>
                         <div colspan="2">
-                            <button name="action_download_template" type="object" string="Unduh templat XLSX" icon="fa-download"
+                            <button name="action_download_template" type="object" string="Unduh templat XLSX" icon="download"
                                     class="btn-secondary me-2"/>
-                            <button name="action_download_template_csv" type="object" string="Unduh templat CSV" icon="fa-download"
+                            <button name="action_download_template_csv" type="object" string="Unduh templat CSV" icon="download"
                                     class="btn-secondary"/>
                         </div>
                     </group>

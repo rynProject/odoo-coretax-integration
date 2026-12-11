@@ -1044,7 +1044,7 @@ class CoretaxFaktur(models.Model):
                     "links": [{"label": label, "icon": link_icon, "xmlid": xmlid} for label, link_icon, xmlid in links]}
 
         dokumen_lain = section(
-            "dokumen_lain", _("Dokumen Lain"), "fa-file-text-o", "coretax.dokumen.lain", "tanggal_dokumen",
+            "dokumen_lain", _("Dokumen Lain"), "article", "coretax.dokumen.lain", "tanggal_dokumen",
             "coretax_integration.action_coretax_dokumen_lain", [
                 ("draft", _("Draft"), "warning", [("state", "=", "draft")], "draft"),
                 ("in_progress", _("Diproses DJP"), "info", [("state", "in", ["submitted", "cancel_requested"])], "submitted"),
@@ -1053,9 +1053,9 @@ class CoretaxFaktur(models.Model):
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
             ], ["|", "|", ("state", "=", "rejected"), ("error_code", "=", "NOT_FOUND"),
                 "&", ("state", "=", "draft"), ("last_error", "!=", False)],
-            links=[(_("Impor"), "fa-upload", "coretax_integration.action_coretax_dokumen_lain_import")])
+            links=[(_("Impor"), "upload", "coretax_integration.action_coretax_dokumen_lain_import")])
         retur = section(
-            "retur", _("Nota Retur"), "fa-undo", "coretax.retur", "tanggal_retur", "coretax_integration.action_coretax_retur", [
+            "retur", _("Nota Retur"), "undo", "coretax.retur", "tanggal_retur", "coretax_integration.action_coretax_retur", [
                 ("todo", _("Belum dikirim"), "warning", [("state", "=", "new")], "todo"),
                 ("in_progress", _("Diproses"), "info",
                  [("state", "in", ["draft", "pending_approval", "submitted", "cancel_requested"])], "in_progress"),
@@ -1064,7 +1064,7 @@ class CoretaxFaktur(models.Model):
                 ("attention", _("Perlu tindakan"), "danger", [("state", "in", ["error", "rejected"])], "attention"),
             ], [("state", "in", ["error", "rejected"])])
         bupot = section(
-            "bupot", _("Bukti Potong"), "fa-scissors", "coretax.bupot", "tanggal_pemotongan",
+            "bupot", _("Bukti Potong"), "content_cut", "coretax.bupot", "tanggal_pemotongan",
             "coretax_integration.action_coretax_bupot", [
                 ("todo", _("Belum dikirim / gagal"), "warning", [("state", "in", ["new", "error"])], "todo"),
                 ("in_progress", _("Diproses"), "info", [("state", "in", [
@@ -1074,16 +1074,16 @@ class CoretaxFaktur(models.Model):
                 ("rejected", _("Ditolak DJP"), "danger", [("state", "=", "rejected")], "rejected"),
             ], ["|", ("state", "in", ["error", "rejected"]), ("error_code", "=", "NOT_FOUND")])
         faktur_masukan = section(
-            "faktur_masukan", _("Faktur Masukan"), "fa-inbox", "coretax.faktur.masukan", "tanggal_faktur",
+            "faktur_masukan", _("Faktur Masukan"), "inbox", "coretax.faktur.masukan", "tanggal_faktur",
             "coretax_integration.action_coretax_faktur_masukan", [
                 ("todo", _("Belum diputuskan"), "warning", [("state", "=", "prepopulated")], "todo"),
                 ("credited", _("Dikreditkan"), "success", [("state", "=", "dikreditkan")], "credited"),
                 ("uncredited", _("Tidak dikreditkan"), "muted", [("state", "=", "tidak_dikreditkan")], "uncredited"),
                 ("failed", _("Gagal dikonfirmasi"), "danger", [("last_error", "!=", False)], "attention"),
             ], ["|", ("state", "=", "prepopulated"), ("last_error", "!=", False)],
-            links=[(_("Segarkan"), "fa-refresh", "coretax_integration.action_coretax_faktur_masukan_sync")])
+            links=[(_("Segarkan"), "refresh", "coretax_integration.action_coretax_faktur_masukan_sync")])
         spt = section(
-            "spt", _("SPT Masa"), "fa-calendar-check-o", "coretax.spt", "masa",
+            "spt", _("SPT Masa"), "event_available", "coretax.spt", "masa",
             "coretax_integration.action_coretax_spt", [
                 ("todo", _("Belum dibuat"), "warning", [("stage", "=", "BELUM")], "todo"),
                 ("in_progress", _("Konsep / diproses"), "info",
@@ -1091,21 +1091,21 @@ class CoretaxFaktur(models.Model):
                 ("reported", _("Dilaporkan"), "success", [("stage", "=", "REPORTED")], "reported"),
                 ("failed", _("Gagal"), "danger", [("stage", "=", "FAILED")], "failed"),
             ], [("stage", "=", "FAILED")],
-            links=[(_("Baca"), "fa-refresh", "coretax_integration.action_coretax_spt_sync")])
+            links=[(_("Baca"), "refresh", "coretax_integration.action_coretax_spt_sync")])
         spt_tahunan = section(
-            "spt_tahunan", _("SPT Tahunan Badan"), "fa-building-o", "coretax.spt.tahunan", "batas_lapor",
+            "spt_tahunan", _("SPT Tahunan Badan"), "business", "coretax.spt.tahunan", "batas_lapor",
             "coretax_integration.action_coretax_spt_tahunan", [
                 ("todo", _("Perlu diisi"), "warning", [("stage", "in", ["KONSEP_SIAP", "DRAF"])], "todo"),
                 ("in_progress", _("Konsep diproses"), "info", [("stage", "=", "KONSEP_PROSES")], "in_progress"),
                 ("reported", _("Dilaporkan"), "success", [("stage", "=", "LAPOR")], "reported"),
                 ("failed", _("Gagal / ditolak"), "danger", [("stage", "in", ["KONSEP_GAGAL", "TOLAK"])], "failed"),
             ], [("stage", "in", ["KONSEP_SIAP", "DRAF", "KONSEP_GAGAL", "TOLAK"])],
-            links=[(_("Buat"), "fa-plus", "coretax_integration.action_coretax_spt_tahunan_create"),
-                   (_("Baca"), "fa-refresh", "coretax_integration.action_coretax_spt_tahunan_sync")])
+            links=[(_("Buat"), "add", "coretax_integration.action_coretax_spt_tahunan_create"),
+                   (_("Baca"), "refresh", "coretax_integration.action_coretax_spt_tahunan_sync")])
         Partner = self.env["res.partner"]
         unmatched = Partner.search_count(Partner._coretax_unmatched_domain())
         partners = {
-            "key": "partners", "title": _("Lawan Transaksi"), "icon": "fa-handshake-o",
+            "key": "partners", "title": _("Lawan Transaksi"), "icon": "handshake",
             "total": Partner.search_count([("coretax_counterparty_id", "!=", False)]), "attention": unmatched,
             "stats": [{"key": "unmatched", "label": _("Belum ada di PajakMu"), "count": unmatched,
                        "tone": "warning" if unmatched else "muted", "xmlid": "coretax_integration.action_coretax_partner",

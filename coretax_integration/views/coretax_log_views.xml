@@ -42,7 +42,7 @@
         <field name="arch" type="xml">
             <form string="Riwayat" create="0" edit="0">
                 <header>
-                    <button name="action_open_document" type="object" string="Buka dokumen" icon="fa-file-o"
+                    <button name="action_open_document" type="object" string="Buka dokumen" icon="description"
                             invisible="not res_id"/>
                 </header>
                 <sheet>

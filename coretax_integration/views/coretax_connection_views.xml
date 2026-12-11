@@ -6,31 +6,31 @@
         <field name="arch" type="xml">
             <form string="Koneksi PajakMu">
                 <header>
-                    <button name="action_test_connection" type="object" string="Uji koneksi" class="btn-primary" icon="fa-plug"/>
-                    <button name="action_sync_now" type="object" string="Ambil status terbaru" icon="fa-refresh"
+                    <button name="action_test_connection" type="object" string="Uji koneksi" class="btn-primary" icon="power"/>
+                    <button name="action_sync_now" type="object" string="Ambil status terbaru" icon="refresh"
                             invisible="not has_api_key"/>
-                    <button name="action_match_all_partners" type="object" string="Cocokkan semua lawan transaksi" icon="fa-link"
+                    <button name="action_match_all_partners" type="object" string="Cocokkan semua lawan transaksi" icon="link"
                             invisible="state != 'ok'" help="Cari semua pelanggan dan vendor (NPWP atau NIK) yang belum cocok di PajakMu."/>
-                    <button name="action_open_aksatax" type="object" string="Buka PajakMu" icon="fa-external-link"/>
+                    <button name="action_open_aksatax" type="object" string="Buka PajakMu" icon="open_in_new"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_logs" type="object" class="oe_stat_button" icon="fa-history">
+                        <button name="action_view_logs" type="object" class="oe_stat_button" icon="history">
                             <field name="log_count" widget="statinfo" string="Riwayat"/>
                         </button>
                     </div>
                     <field name="has_api_key" invisible="1"/>
                     <div class="alert alert-success d-flex align-items-center gap-2" role="status" invisible="state != 'ok'">
-                        <i title="Berhasil" class="fa fa-check-circle fa-lg"/>
+                        <i title="Berhasil" class="oi oi-lg oi-filled" data-icon="check_circle"/>
                         <span>Terhubung ke PajakMu (<field name="environment" class="d-inline fw-bold" readonly="1"/>). Odoo siap mengirim e-Faktur.</span>
                     </div>
                     <div class="alert alert-danger" role="alert" invisible="state != 'error'">
-                        <strong><i title="Perlu tindakan" class="fa fa-exclamation-triangle"/> Koneksi gagal.</strong>
+                        <strong><i title="Perlu tindakan" class="oi" data-icon="warning"/> Koneksi gagal.</strong>
                         <field name="last_error" class="d-block mt-1" readonly="1"/>
                     </div>
                     <div class="alert alert-info" role="status" invisible="state != 'draft'">
-                        <i title="Info" class="fa fa-info-circle"/> Isi <b>Alamat PajakMu</b> dan <b>API Key</b> di bawah, simpan, lalu klik <b>Uji koneksi</b>.
+                        <i title="Info" class="oi oi-filled" data-icon="info"/> Isi <b>Alamat PajakMu</b> dan <b>API Key</b> di bawah, simpan, lalu klik <b>Uji koneksi</b>.
                     </div>
                     <div class="oe_title">
                         <h1><field name="name" readonly="1"/></h1>
@@ -85,13 +85,13 @@
                             <field name="map_email_field_id" options="{'no_create': True, 'no_open': True}"/>
                             <div colspan="2">
                                 <button name="action_reset_partner_mapping" type="object" string="Pulihkan bawaan"
-                                        icon="fa-undo" class="btn-link p-0"
+                                        icon="undo" class="btn-link p-0"
                                         confirm="Kembalikan semua pemetaan field ke field standar Odoo?"/>
                             </div>
                         </group>
                     </group>
                     <div class="alert alert-light border mt-2" role="status">
-                        <h5 class="mb-2"><i title="Tips" class="fa fa-lightbulb-o"/> Cara mendapatkan API key</h5>
+                        <h5 class="mb-2"><i title="Tips" class="oi" data-icon="lightbulb"/> Cara mendapatkan API key</h5>
                         <ol class="mb-2">
                             <li>Masuk ke PajakMu sebagai <b>Owner</b> atau <b>Admin Pajak</b> (paket Business ke atas).</li>
                             <li>Buka <b>Integrasi › API Key</b> (<a href="#" type="object" name="action_open_aksatax_integrasi">buka halamannya</a>), klik <b>Buat API key</b>.</li>

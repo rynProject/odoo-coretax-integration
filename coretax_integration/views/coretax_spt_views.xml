@@ -29,10 +29,10 @@
                 <header>
                     <button name="action_create" type="object" string="Buat konsep" class="btn-primary"
                             invisible="aksatax_id"/>
-                    <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
-                    <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download"
+                    <button name="action_refresh" type="object" string="Segarkan" icon="refresh"/>
+                    <button name="action_download_spt" type="object" string="Unduh SPT" icon="download"
                             invisible="stage not in ('POSTED', 'SIGNED', 'SUBMITTED', 'REPORTED')"/>
-                    <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download"
+                    <button name="action_download_bpe" type="object" string="Unduh BPE" icon="download"
                             invisible="stage != 'REPORTED'"/>
                     <field name="stage" widget="statusbar" statusbar_visible="BELUM,DRAFT,POSTED,SUBMITTED,REPORTED"/>
                 </header>

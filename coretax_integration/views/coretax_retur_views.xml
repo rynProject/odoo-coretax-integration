@@ -56,11 +56,11 @@
         <field name="arch" type="xml">
             <form string="Nota Retur" create="0">
                 <header>
-                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"
+                    <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="send" icon_class="oi-filled"
                             invisible="state not in ('new', 'draft', 'error')"/>
-                    <button name="action_open_cancel_wizard" type="object" string="Batalkan nota retur" icon="fa-ban"
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan nota retur" icon="block"
                             invisible="state != 'approved'"/>
-                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="refresh"
                             invisible="not aksatax_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="new,draft,submitted,approved"/>
                 </header>

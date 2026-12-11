@@ -81,7 +81,7 @@
                             <field name="nomor_faktur" class="small"/>
                         </div>
                         <div t-if="record.attention.raw_value" class="text-danger small mt-1 text-truncate">
-                            <i title="Perhatian" class="fa fa-exclamation-circle"/> <field name="last_error"/>
+                            <i title="Perhatian" class="oi oi-filled" data-icon="error"/> <field name="last_error"/>
                         </div>
                     </t>
                 </templates>
@@ -95,34 +95,34 @@
         <field name="arch" type="xml">
             <form string="e-Faktur" create="0">
                 <header>
-                    <button name="action_send_to_djp" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane"
+                    <button name="action_send_to_djp" type="object" string="Kirim ke DJP" class="btn-primary" icon="send" icon_class="oi-filled"
                             invisible="state not in ('draft', 'validated') or not aksatax_id"
                             confirm="Kirim e-Faktur ini ke DJP sekarang?"/>
-                    <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
+                    <button name="action_refresh" type="object" string="Perbarui status" icon="refresh"
                             invisible="not aksatax_id"/>
-                    <button name="action_recreate" type="object" string="Buat ulang e-Faktur" class="btn-primary" icon="fa-repeat"
+                    <button name="action_recreate" type="object" string="Buat ulang e-Faktur" class="btn-primary" icon="redo"
                             invisible="state not in ('rejected', 'cancelled', 'error') or not active"/>
-                    <button name="action_open_cancel_wizard" type="object" string="Batalkan e-Faktur" icon="fa-ban"
+                    <button name="action_open_cancel_wizard" type="object" string="Batalkan e-Faktur" icon="block"
                             invisible="state != 'approved' or not active"
                             groups="coretax_integration.group_coretax_user"/>
-                    <button name="action_replace" type="object" string="Ganti e-Faktur" icon="fa-exchange"
+                    <button name="action_replace" type="object" string="Ganti e-Faktur" icon="swap_horiz"
                             invisible="state != 'approved' or replace_requested or replaces_id or not active"
                             groups="coretax_integration.group_coretax_user"
                             confirm="Ganti e-Faktur ini? Penggantian dibuka dan faktur Odoo langsung dikembalikan ke draft supaya bisa diperbaiki. Setelah diposting ulang, e-Faktur pengganti dikirim sesuai pengaturan Koneksi PajakMu."/>
-                    <button name="action_cancel_replacement" type="object" string="Batalkan penggantian" icon="fa-undo"
+                    <button name="action_cancel_replacement" type="object" string="Batalkan penggantian" icon="undo"
                             invisible="not replace_requested or not active"
                             groups="coretax_integration.group_coretax_user"/>
-                    <button name="action_download_pdf" type="object" string="Unduh PDF Faktur Pajak" icon="fa-download"
+                    <button name="action_download_pdf" type="object" string="Unduh PDF Faktur Pajak" icon="download"
                             invisible="state not in ('approved', 'cancel_requested', 'cancelled', 'replaced') or not aksatax_id"
                             groups="coretax_integration.group_coretax_user"/>
-                    <button name="action_retry_pdf" type="object" string="Siapkan ulang PDF" icon="fa-repeat"
+                    <button name="action_retry_pdf" type="object" string="Siapkan ulang PDF" icon="redo"
                             invisible="pdf_state != 'failed'" groups="coretax_integration.group_coretax_user"/>
-                    <button name="action_refresh_pdf" type="object" string="Perbarui PDF" icon="fa-refresh"
+                    <button name="action_refresh_pdf" type="object" string="Perbarui PDF" icon="refresh"
                             invisible="pdf_state != 'ready'" groups="coretax_integration.group_coretax_user"
                             help="Ambil ulang PDF dari PajakMu dan timpa lampiran di faktur."/>
-                    <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="fa-external-link"
+                    <button name="action_open_aksatax" type="object" string="Buka di PajakMu" icon="open_in_new"
                             invisible="not aksatax_id"/>
-                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
+                    <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="link_off"
                             invisible="error_code != 'NOT_FOUND' or state in ('rejected', 'cancelled', 'error')"
                             groups="coretax_integration.group_coretax_manager"
                             confirm="Lepas tautan e-Faktur ini dari PajakMu? e-Faktur menjadi Gagal tanpa ID PajakMu, faktur Odoo tidak terkunci lagi, dan e-Faktur bisa dibuat ulang. Pastikan dulu e-Faktur ini tidak berlaku di DJP, supaya tidak terbit dua kali."/>
@@ -130,10 +130,10 @@
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_view_invoice" type="object" class="oe_stat_button" icon="fa-file-text-o">
+                        <button name="action_view_invoice" type="object" class="oe_stat_button" icon="article">
                             <div class="o_stat_info"><span class="o_stat_text">Faktur Odoo</span></div>
                         </button>
-                        <button name="action_view_logs" type="object" class="oe_stat_button" icon="fa-history">
+                        <button name="action_view_logs" type="object" class="oe_stat_button" icon="history">
                             <field name="log_count" widget="statinfo" string="Riwayat"/>
                         </button>
                     </div>
@@ -147,52 +147,52 @@
                     <field name="replacement_state" invisible="1"/>
 
                     <div class="alert alert-warning d-flex gap-2" role="status" invisible="replacement_state != 'open'">
-                        <i title="Penggantian" class="fa fa-exchange fa-lg mt-1"/>
+                        <i title="Penggantian" class="oi oi-lg mt-1" data-icon="swap_horiz"/>
                         <div><strong>Penggantian dibuka.</strong> Reset faktur Odoo ke draft, perbaiki, posting, lalu klik Kirim e-Faktur.</div>
                     </div>
                     <div class="alert alert-info d-flex gap-2" role="status" invisible="replacement_state != 'processing'">
-                        <i title="Penggantian diproses" class="fa fa-exchange fa-lg mt-1"/>
+                        <i title="Penggantian diproses" class="oi oi-lg mt-1" data-icon="swap_horiz"/>
                         <div><strong>Penggantian sedang diproses DJP.</strong> Odoo memperbarui status otomatis.</div>
                     </div>
                     <div class="alert alert-success d-flex gap-2" role="status" invisible="not replaces_id or replacement_state != 'done'">
-                        <i title="Penggantian selesai" class="fa fa-check-circle fa-lg mt-1"/>
+                        <i title="Penggantian selesai" class="oi oi-lg oi-filled mt-1" data-icon="check_circle"/>
                         <div><strong>Penggantian selesai.</strong> Menggantikan <field name="replaces_id" class="d-inline fw-bold" readonly="1"/>.</div>
                     </div>
                     <div class="alert alert-danger d-flex gap-2" role="alert" invisible="replacement_state != 'failed'">
-                        <i title="Penggantian ditolak" class="fa fa-exclamation-triangle fa-lg mt-1"/>
+                        <i title="Penggantian ditolak" class="oi oi-lg mt-1" data-icon="warning"/>
                         <div><strong>Penggantian ditolak:</strong> <field name="last_error" class="d-inline" readonly="1"/></div>
                     </div>
                     <div class="alert alert-secondary d-flex gap-2" role="status" invisible="state != 'replaced'">
-                        <i title="Diganti" class="fa fa-exchange fa-lg mt-1"/>
+                        <i title="Diganti" class="oi oi-lg mt-1" data-icon="swap_horiz"/>
                         <div>e-Faktur ini sudah diganti oleh <field name="replaced_by_id" class="d-inline fw-bold" readonly="1"/>.</div>
                     </div>
 
                     <div class="alert alert-success d-flex gap-2" role="status" invisible="state != 'approved'">
-                        <i title="Berhasil" class="fa fa-check-circle fa-lg mt-1"/>
+                        <i title="Berhasil" class="oi oi-lg oi-filled mt-1" data-icon="check_circle"/>
                         <div>
                             <strong>Disetujui DJP.</strong> Nomor Faktur Pajak <field name="nomor_faktur" class="d-inline fw-bold" readonly="1"/>.
                             <div class="small">Untuk membatalkan faktur pajak, pakai tombol Batalkan e-Faktur di atas.</div>
                         </div>
                     </div>
                     <div class="alert alert-success d-flex gap-2" role="status" invisible="pdf_state != 'ready'">
-                        <i title="PDF siap" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <i title="PDF siap" class="oi oi-lg mt-1" data-icon="picture_as_pdf"/>
                         <div><strong>PDF Faktur Pajak siap diunduh.</strong> Sudah tersimpan di faktur Odoo; klik Unduh PDF Faktur Pajak.</div>
                     </div>
                     <div class="alert alert-info d-flex gap-2" role="status" invisible="pdf_state != 'pending'">
-                        <i title="PDF disiapkan" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <i title="PDF disiapkan" class="oi oi-lg mt-1" data-icon="picture_as_pdf"/>
                         <div><strong>PDF Faktur Pajak sedang disiapkan.</strong> Odoo mengambilnya otomatis begitu terbit di Coretax.</div>
                     </div>
                     <div class="alert alert-warning d-flex gap-2" role="status" invisible="pdf_state != 'failed'">
-                        <i title="PDF gagal" class="fa fa-file-pdf-o fa-lg mt-1"/>
+                        <i title="PDF gagal" class="oi oi-lg mt-1" data-icon="picture_as_pdf"/>
                         <div><strong>PDF Faktur Pajak belum berhasil disiapkan.</strong> <field name="pdf_error" class="d-inline" readonly="1"/>
                             Klik <b>Siapkan ulang PDF</b> untuk mencoba lagi.</div>
                     </div>
                     <div class="alert alert-info d-flex gap-2" role="status" invisible="state not in ('submitted', 'processing', 'cancel_requested') or error_code == 'NOT_FOUND'">
-                        <i title="Sedang diproses" class="fa fa-hourglass-half fa-lg mt-1"/>
+                        <i title="Sedang diproses" class="oi oi-lg mt-1" data-icon="hourglass_bottom"/>
                         <div><strong>Sedang diproses DJP.</strong> Odoo memperbarui status otomatis setiap menit - tidak perlu melakukan apa pun.</div>
                     </div>
                     <div class="alert alert-warning d-flex gap-2" role="status" invisible="state != 'pending_approval'">
-                        <i title="Menunggu persetujuan" class="fa fa-hourglass-start fa-lg mt-1"/>
+                        <i title="Menunggu persetujuan" class="oi oi-lg mt-1" data-icon="hourglass_top"/>
                         <div>
                             <strong>Menunggu persetujuan di PajakMu.</strong>
                             <span invisible="not approval_step"><field name="approval_step" class="d-inline" readonly="1"/>.</span>
@@ -202,14 +202,14 @@
                         </div>
                     </div>
                     <div class="alert alert-warning d-flex gap-2" role="status" invisible="state not in ('draft', 'validated') or attention">
-                        <i title="Draft" class="fa fa-pencil-square-o fa-lg mt-1"/>
+                        <i title="Draft" class="oi oi-lg mt-1" data-icon="edit_square"/>
                         <div>
                             <strong>Masih draft di PajakMu.</strong> Klik <b>Kirim ke DJP</b>, atau setujui &amp; kirim dari PajakMu
                             (bila perusahaan Anda memakai alur persetujuan internal).
                         </div>
                     </div>
                     <div class="alert alert-danger d-flex gap-2" role="alert" invisible="not attention">
-                        <i title="Perlu tindakan" class="fa fa-exclamation-triangle fa-lg mt-1"/>
+                        <i title="Perlu tindakan" class="oi oi-lg mt-1" data-icon="warning"/>
                         <div>
                             <strong>Perlu tindakan.</strong>
                             <field name="last_error" class="d-block" readonly="1"/>

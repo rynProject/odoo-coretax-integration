@@ -12,7 +12,7 @@
                     <block title="Coretax (PajakMu)" name="coretax_block">
                         <setting string="Koneksi PajakMu" help="Kirim e-Faktur dan bukti potong ke DJP lewat PajakMu; status DJP kembali ke Odoo otomatis.">
                             <button name="%(coretax_integration.action_coretax_connection_open)d" type="action"
-                                    string="Atur koneksi PajakMu" class="btn-link" icon="oi-arrow-right"/>
+                                    string="Atur koneksi PajakMu" class="btn-link" icon="east"/>
                         </setting>
                     </block>
                 </app>
