@@ -1,3 +1,5 @@
+import base64
+import binascii
 import logging
 import re
 import uuid
@@ -36,6 +38,11 @@ ISIAN_TEKS_MAX = 2000
 ISIAN_BARIS_MAX = 500
 # Galat simpan yang dikembalikan ke layar sebagai data (versi berubah, terkunci, validasi per kolom).
 ISIAN_GALAT_STATUS = (409, 422)
+# Dokumen pendukung: batas PajakMu per berkas, dan jenis berkas per ekstensi.
+DOKUMEN_MAX_BYTES = 10 * 1024 * 1024
+DOKUMEN_MIME = {"pdf": "application/pdf", "xlsx": XLSX_MIME, "csv": "text/csv",
+                "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
 # Kunci objek isian PajakMu yang memperbarui kepala SPT di Odoo.
 ISIAN_HEADER_KEYS = ("versiSpt", "bolehEdit", "alasanBacaSaja", "perluKeputusanDasar", "stage", "fgBut")
 SEND_TIMEOUT_MESSAGE = ("PajakMu belum menjawab. SPT mungkin sudah sampai ke DJP: segarkan statusnya dulu sebelum mengirim "
@@ -457,6 +464,56 @@ class CoretaxSptTahunan(models.Model):
                     and isinstance(row["versi"], int) and not isinstance(row["versi"], bool)):
                 raise UserError(_("Baris yang dihapus tidak valid. Muat ulang layar Isi SPT."))
         return self._isian_simpan("save_spt_tahunan_tabel", self.aksatax_id, versi_spt, bagian, baris, hapus)
+
+    def _isian_formulir(self):
+        """Definisi form yang tersimpan di koneksi (diambil dari PajakMu bila belum ada)."""
+        connection = self.env["coretax.connection"]._for_company(self.company_id)
+        return connection._spt_formulir(connection.sudo().spt_formulir_versi, lambda: self._call("spt_tahunan_formulir"))
+
+    def _isian_dokumen_galat(self, method, *args):
+        """Unggah/kosongkan dokumen lalu baca ulang daftarnya; galat 409/422 dikembalikan sebagai data."""
+        try:
+            getattr(self._client(), method)(*args)
+        except AksaTaxError as exc:
+            if exc.status in ISIAN_GALAT_STATUS:
+                return {"galat": {"code": exc.code, "message": exc.user_message, "details": exc.details or exc.data or []}}
+            raise UserError(self._friendly(exc)) from exc
+        return self.isian_dokumen()
+
+    def isian_dokumen(self):
+        """Nama berkas dokumen pendukung per slot (dibaca langsung dari PajakMu)."""
+        self._isian_check()
+        return {"berkas": self._call("spt_tahunan_dokumen_pendukung", self.aksatax_id)}
+
+    def isian_unggah_dokumen(self, jns, nama, isi_base64):
+        """Unggah satu berkas ke slot `jns`. Slot dan ekstensinya dari definisi form; berkas kosong atau > 10 MB ditolak."""
+        self._isian_check()
+        slot = next((d for d in self._isian_formulir().get("dokumen") or [] if d.get("jns") == jns), None)
+        if not slot:
+            raise UserError(_("Slot dokumen %s tidak dikenal. Muat ulang layar Isi SPT.", jns))
+        allowed = [ext.lower() for ext in slot.get("ekstensi") or []]
+        nama = (nama or "").strip()
+        ext = nama.rsplit(".", 1)[1].lower() if "." in nama else ""
+        if ext not in allowed:
+            raise UserError(_("Berkas %s tidak bisa diunggah ke slot ini. Jenis berkas yang diterima: %s.",
+                              nama or "-", ", ".join(allowed)))
+        try:
+            content = base64.b64decode(isi_base64 or "", validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise UserError(_("Isi berkas tidak terbaca. Pilih berkasnya lagi.")) from exc
+        if not content:
+            raise UserError(_("Berkas %s kosong.", nama))
+        if len(content) > DOKUMEN_MAX_BYTES:
+            raise UserError(_("Berkas %s lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.", nama))
+        return self._isian_dokumen_galat("upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
+                                         DOKUMEN_MIME.get(ext, "application/octet-stream"), str(uuid.uuid4()))
+
+    def isian_hapus_dokumen(self, jns):
+        """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""
+        self._isian_check()
+        if not isinstance(jns, str) or not jns:
+            raise UserError(_("Slot dokumen tidak dikenal."))
+        return self._isian_dokumen_galat("delete_spt_tahunan_dokumen", self.aksatax_id, jns)
 
     def isian_buka(self):
         """Isian dan definisi form untuk layar Isi SPT. Isian tidak disimpan di Odoo; kepala SPT diperbarui."""
