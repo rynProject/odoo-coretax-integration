@@ -131,7 +131,7 @@ export function bacaTeks(def, teks, fmt) {
             if (ya === undefined) {
                 return { galat: "Pilih ya atau tidak." };
             }
-            return { nilai: def.kerangka === "boolean" ? ya : ya ? 1 : 0 };
+            return { nilai: def.kerangka === "number" ? (ya ? 1 : 0) : ya };
         }
         case "pilihan":
             return { nilai: def.kerangka === "number" && /^-?\d+$/.test(String(s)) ? Number(s) : String(s) };
