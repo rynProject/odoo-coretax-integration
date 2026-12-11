@@ -3,7 +3,7 @@ import re
 import uuid
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import XLSX_MIME, AksaTaxError
 from .coretax_faktur import _parse_dt
@@ -30,6 +30,9 @@ BILLING_STATUS = {"UNPAID": "Belum dibayar", "PAID": "Lunas", "EXPIRED": "Kedalu
                   "PENDING": "Menunggu PJAP"}
 BILLING_ACTIVE = ("UNPAID", "PENDING")
 MANAGER_GROUP = "coretax_integration.group_coretax_manager"
+USER_GROUP = "coretax_integration.group_coretax_user"
+# Kunci objek isian PajakMu yang memperbarui kepala SPT di Odoo.
+ISIAN_HEADER_KEYS = ("versiSpt", "bolehEdit", "alasanBacaSaja", "perluKeputusanDasar", "stage", "fgBut")
 SEND_TIMEOUT_MESSAGE = ("PajakMu belum menjawab. SPT mungkin sudah sampai ke DJP: segarkan statusnya dulu sebelum mengirim "
                         "lagi (PajakMu membaca status DJP lebih dulu, jadi mengirim ulang tidak melapor dua kali).")
 
@@ -373,6 +376,32 @@ class CoretaxSptTahunan(models.Model):
         if not self.boleh_edit:
             return _(READ_ONLY_REASONS.get(self.alasan_baca_saja or "", "") or "tidak bisa diubah saat ini")
         return False
+
+    # ── layar Isi SPT (dipanggil lewat RPC dari client action coretax_spt_tahunan_isian) ──
+    def _isian_check(self):
+        """Method isian bisa dipanggil lewat RPC: hanya Pengguna Coretax, dan hanya SPT perusahaan yang boleh dibacanya."""
+        self.ensure_one()
+        if not self.env.user.has_group(USER_GROUP):
+            raise AccessError(_("Hanya Pengguna Coretax yang boleh membuka atau mengubah isian SPT Tahunan."))
+        self.check_access("read")
+
+    def _apply_isian(self, isian):
+        self._apply_spt({key: isian[key] for key in ISIAN_HEADER_KEYS if key in isian})
+
+    def _isian_kepala(self):
+        self.ensure_one()
+        return {"id": self.id, "name": self.display_name, "stage": self.stage,
+                "stage_label": dict(TAHUNAN_STAGES).get(self.stage, self.stage), "versi_spt": self.versi_spt,
+                "baca_saja": self._read_only_reason() or False}
+
+    def isian_buka(self):
+        """Isian dan definisi form untuk layar Isi SPT. Isian tidak disimpan di Odoo; kepala SPT diperbarui."""
+        self._isian_check()
+        isian = self._call("spt_tahunan_isian", self.aksatax_id)
+        self._apply_isian(isian)
+        connection = self.env["coretax.connection"]._for_company(self.company_id)
+        formulir = connection._spt_formulir(isian.get("versiFormulir"), lambda: self._call("spt_tahunan_formulir"))
+        return {"spt": self._isian_kepala(), "formulir": formulir, "isian": isian}
 
     def action_open_import(self):
         self.ensure_one()
