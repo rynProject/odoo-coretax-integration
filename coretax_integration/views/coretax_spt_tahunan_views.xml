@@ -30,6 +30,8 @@
                     <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
                     <button name="action_load" type="object" string="Muat data awal" class="btn-primary"
                             invisible="stage != 'KONSEP_SIAP'"/>
+                    <button name="action_open_isian" type="object" string="Isi SPT" icon="fa-pencil-square-o" class="btn-primary"
+                            invisible="not isian_tersedia or stage in ('KONSEP_PROSES', 'KONSEP_GAGAL', 'KONSEP_SIAP')"/>
                     <button name="action_download_template" type="object" string="Unduh templat Excel" icon="fa-download"
                             invisible="stage not in ('DRAF', 'TOLAK')"/>
                     <button name="action_open_import" type="object" string="Impor isian Excel" icon="fa-upload"
