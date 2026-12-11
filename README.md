@@ -288,9 +288,12 @@ Coretax 17 digit menunggu spesifikasi dari PJAP. Modul ini hanya menampilkan nom
   - Bila isian diubah di tempat lain (PajakMu, impor Excel, pengguna lain) sejak layar dibuka, simpan ditolak dengan
     pesan "Isian diubah di tempat lain"; perubahan Anda tetap di layar sampai **Muat ulang**. Galat isian dari PajakMu
     ditandai merah di kolomnya. Pindah tab, pindah lampiran, atau keluar dengan perubahan yang belum disimpan meminta
-    konfirmasi (Simpan atau Buang perubahan). Setelah SPT dikirim layar tetap bisa dibuka, hanya baca.
+    konfirmasi (Simpan atau Buang perubahan); menutup atau memuat ulang tab browser meminta konfirmasi browser. Selama
+    menyimpan, isian terkunci. Setelah SPT dikirim layar tetap bisa dibuka, hanya baca.
   - Riwayat Sinkronisasi hanya mencatat nama kunci yang disimpan dan jumlah baris, tidak pernah nilainya. Simpan dan
-    unggah menunggu PajakMu sampai 180 detik.
+    unggah menunggu PajakMu sampai 180 detik. Bila waktu tunggu habis atau PajakMu sibuk, isian mungkin sudah tersimpan:
+    layar meminta **Muat ulang** dulu sebelum menyimpan lagi (simpan tabel tidak diulang otomatis agar baris baru tidak
+    ganda).
 - Selain layar **Isi SPT**: **Unduh templat Excel**, isi, lalu **Impor isian Excel** (xlsx, maksimal 10 MB). Tiap lembar berisi data dikirim
   berurutan ke PajakMu; bila satu lembar gagal, lembar sesudahnya tidak dikirim dan yang sebelumnya tetap tersimpan;
   pesan lembar yang gagal dan jumlah sel yang dilewati ditampilkan. Isian tidak bisa diubah saat konsep belum dimuat,

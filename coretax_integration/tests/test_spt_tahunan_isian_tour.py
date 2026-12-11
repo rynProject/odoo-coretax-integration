@@ -1,3 +1,4 @@
+import time
 from unittest.mock import patch
 
 import requests
@@ -33,9 +34,13 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
             uploaded.append(True)
             return 200, {"kolom": "IA1", "nama": "lk.pdf"}
 
+        def induk(_params, _body):
+            time.sleep(2)  # simpan lambat: tour memeriksa isian terkunci selama menyimpan
+            return simpan(4)
+
         routes = self._routes()
         routes.update({
-            ("PUT", f"{BASE}/induk"): simpan(4),
+            ("PUT", f"{BASE}/induk"): induk,
             ("PUT", f"{BASE}/tabel"): simpan(5),
             ("GET", f"{BASE}/dokumen-pendukung"): dokumen,
             ("POST", f"{BASE}/dokumen-pendukung/IA1"): unggah,

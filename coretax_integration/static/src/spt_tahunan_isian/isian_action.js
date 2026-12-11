@@ -85,7 +85,10 @@ export class CoretaxSptTahunanIsian extends Component {
         this.onHapusBaris = (bagian, baris) => this.hapusBaris(bagian, baris);
         this.onBukaBaris = (bagian, baris) => this.bukaBaris(bagian, baris);
         this.onSimpanTabel = (bagian) => this.simpanTabel(bagian);
-        useSetupAction({ beforeLeave: (params) => this.bolehPergi(params) });
+        useSetupAction({
+            beforeLeave: (params) => this.bolehPergi(params),
+            beforeUnload: (ev) => this.cegahTutup(ev),
+        });
         // Tidak ditunggu: layar tampil dengan keadaan memuat, lalu terisi atau menampilkan galat.
         onWillStart(() => {
             this.muat();
@@ -162,6 +165,11 @@ export class CoretaxSptTahunanIsian extends Component {
             return Object.keys(this.ubahanLampiranIsian).length > 0 || this.tabelBerubahLampiran.length > 0;
         }
         return false;
+    }
+
+    /** Isian tidak bisa diubah: baca-saja, atau sedang menyimpan (ubahan di tengah simpan akan terhapus hasilnya). */
+    get terkunci() {
+        return this.bacaSaja || this.state.menyimpan;
     }
 
     get bisaSimpan() {
@@ -498,6 +506,14 @@ export class CoretaxSptTahunanIsian extends Component {
             this.state.tab = tab;
             this.state.galat = galatKosong();
             this.state.catatan = null;
+        }
+    }
+
+    /** Tab browser ditutup atau dimuat ulang saat ada perubahan: browser meminta konfirmasi. */
+    cegahTutup(ev) {
+        if (this.adaUbahanTab) {
+            ev.preventDefault();
+            ev.returnValue = "";
         }
     }
 
