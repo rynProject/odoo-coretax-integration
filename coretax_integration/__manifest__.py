@@ -45,6 +45,12 @@ kembali otomatis (event, webhook, dan putaran sinkron), dokumen yang disetujui
 bisa dibatalkan dengan alasan dan PDF resminya diunduh. Butuh PajakMu yang
 memuat /dokumen-lain; perbarui PajakMu lebih dulu.
 
+Versi 16.0.1.19.0: Ringkasan menjadi dashboard masa pajak. Pita masa memuat PPN
+keluaran disetujui, PPN masukan dikreditkan, perkiraan kurang atau lebih bayar,
+dan tahap SPT Masa PPN; grafik PPN 12 masa dan kotak pelaporan SPT Masa (PPN,
+PPh 21/26, Unifikasi) membuka masa dan SPT-nya. Tidak butuh PajakMu yang lebih
+baru dan tidak ada migrasi data.
+
 Versi 16.0.1.18.0: isian SPT Tahunan PPh Badan langsung di Odoo. Tombol Isi SPT
 membuka layar isian (Induk, Lampiran dengan tabelnya, Dokumen pendukung) yang
 membaca dan menyimpan ke PajakMu. Butuh PajakMu yang memuat
@@ -102,7 +108,7 @@ daftar yang sudah disaring.
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "16.0.1.18.0",
+    "version": "16.0.1.19.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
