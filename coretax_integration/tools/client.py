@@ -17,6 +17,7 @@ import logging
 import re
 import time
 import uuid
+from urllib.parse import quote
 
 import requests
 
@@ -32,6 +33,8 @@ SEND_TIMEOUT = 200
 # Dicoba ulang sekali bila PajakMu sibuk/batas laju (aman: POST ber-Idempotency-Key).
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
+# Simpan tabel SPT Tahunan tidak idempoten (baris baru): hanya batas laju (belum diproses) yang dicoba ulang.
+TABEL_RETRY_STATUSES = {429}
 # Pesan NotFoundException NestJS untuk rute yang tidak ada ("Cannot POST /api/v1/public/…").
 # Simpan isian dan unggah dokumen SPT Tahunan: PajakMu memanggil PJAP 2–3 kali.
 SPT_ISIAN_TIMEOUT = 180
@@ -153,10 +156,11 @@ class AksaTaxClient:
 
     # ── inti ──────────────────────────────────────────────────────────
     def request(self, method, path, params=None, payload=None, idempotency_key=None, operation="", raw=False,
-                files=None, form=None, timeout=None, log_payload=None, log_response=True):
+                files=None, form=None, timeout=None, log_payload=None, log_response=True, retry=RETRY_STATUSES):
         """`files` {bidang: (nama, isi, tipe)} + `form` {bidang: teks} = unggahan multipart; riwayat hanya mencatat nama dan
         ukuran berkasnya, tidak pernah isinya. `log_payload` menggantikan payload di riwayat; `log_response=False` mencatat
-        jawaban sukses hanya sebagai ukurannya (isian SPT Tahunan: besar dan berisi angka keuangan)."""
+        jawaban sukses hanya sebagai ukurannya (isian SPT Tahunan: besar dan berisi angka keuangan). `retry`: status jawaban
+        yang dicoba ulang sekali."""
         if not self.base_url or not self.api_key:
             raise AksaTaxError("Koneksi PajakMu belum diatur. Isi alamat dan API key di Coretax › Pengaturan › Koneksi PajakMu.",
                                code="NOT_CONFIGURED")
@@ -178,7 +182,7 @@ class AksaTaxClient:
         started = time.monotonic()
         response = None
         try:
-            response = self._send(method, url, params, payload, headers, files, form, timeout)
+            response = self._send(method, url, params, payload, headers, files, form, timeout, retry)
         except requests.Timeout as exc:
             error = AksaTaxError("PajakMu tidak menjawab tepat waktu. Periksa koneksi internet server lalu coba lagi.",
                                  code="TIMEOUT", technical=str(exc))
@@ -210,11 +214,11 @@ class AksaTaxClient:
                   body=body if log_response else {"bytes": len(response.content or b"")})
         return body if body is not None else {}
 
-    def _send(self, method, url, params, payload, headers, files=None, form=None, timeout=None):
+    def _send(self, method, url, params, payload, headers, files=None, form=None, timeout=None, retry=RETRY_STATUSES):
         data = form if files is not None else (json.dumps(payload) if payload is not None else None)
         extra = {"files": files} if files is not None else {}
         response = self.session.request(method, url, params=params, data=data, headers=headers, timeout=timeout or self.timeout, **extra)
-        if response.status_code in RETRY_STATUSES:
+        if response.status_code in retry:
             try:
                 wait = min(float(response.headers.get("Retry-After") or 1), RETRY_MAX_WAIT)
             except ValueError:
@@ -414,19 +418,19 @@ class AksaTaxClient:
                             payload={"versiSpt": versi_spt, "bagian": bagian, "baris": baris, "hapus": hapus},
                             operation="Simpan tabel SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT,
                             log_payload={"versiSpt": versi_spt, "bagian": bagian, "baris": len(baris), "hapus": len(hapus)},
-                            log_response=False)
+                            log_response=False, retry=TABEL_RETRY_STATUSES)
 
     def spt_tahunan_dokumen_pendukung(self, spt_id):
         return self.request("GET", f"/spt-tahunan/{spt_id}/dokumen-pendukung",
                             operation="Daftar dokumen pendukung SPT Tahunan")["berkas"]
 
     def upload_spt_tahunan_dokumen(self, spt_id, jns, filename, content, mimetype, idempotency_key):
-        return self.request("POST", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{jns}", idempotency_key=idempotency_key,
+        return self.request("POST", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}", idempotency_key=idempotency_key,
                             files={"file": (filename, content, mimetype)}, operation="Unggah dokumen pendukung SPT Tahunan",
                             timeout=SPT_ISIAN_TIMEOUT)
 
     def delete_spt_tahunan_dokumen(self, spt_id, jns):
-        return self.request("DELETE", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{jns}",
+        return self.request("DELETE", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}",
                             operation="Kosongkan dokumen pendukung SPT Tahunan")
 
     def import_spt_tahunan(self, spt_id, filename, content, versi_spt, idempotency_key):
