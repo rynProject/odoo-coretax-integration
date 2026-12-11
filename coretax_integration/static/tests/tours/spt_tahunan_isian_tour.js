@@ -12,6 +12,20 @@ function isi(nilai) {
 registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
     steps: () => [
         {
+            content: "Catat pendengar beforeunload yang dipasang layar Isi SPT",
+            trigger: ".o_form_view button[name='action_open_isian']",
+            run() {
+                const asli = window.addEventListener;
+                window.__isiBeforeUnload = [];
+                window.addEventListener = function (type, fn, ...rest) {
+                    if (type === "beforeunload") {
+                        window.__isiBeforeUnload.push(fn);
+                    }
+                    return asli.call(this, type, fn, ...rest);
+                };
+            },
+        },
+        {
             content: "Buka layar Isi SPT dari form SPT Tahunan",
             trigger: ".o_form_view button[name='action_open_isian']",
             run: "click",
@@ -26,9 +40,27 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'].o_isi_berubah",
         },
         {
+            content: "Menutup tab browser saat ada perubahan meminta konfirmasi",
+            trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'].o_isi_berubah",
+            run() {
+                // Tidak di-dispatch ke window: runner tour menganggap setiap beforeunload sebagai galat.
+                const ev = new Event("beforeunload", { cancelable: true });
+                for (const fn of window.__isiBeforeUnload || []) {
+                    fn.call(window, ev);
+                }
+                if (!ev.defaultPrevented) {
+                    throw new Error("beforeunload tidak dicegah padahal ada perubahan");
+                }
+            },
+        },
+        {
             content: "Simpan isian induk",
             trigger: ".o_isi_simpan:enabled",
             run: "click",
+        },
+        {
+            content: "Isian terkunci selama menyimpan",
+            trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'] select:disabled",
         },
         {
             content: "Versi isian baru dari PajakMu",

@@ -209,7 +209,6 @@ class CoretaxConnection(models.Model):
         return True
 
     # ── akses ─────────────────────────────────────────────────────────
-    @api.model
     def _spt_formulir(self, versi, fetch):
         """Definisi form isian SPT Tahunan untuk `versi`; `fetch()` mengambilnya dari PajakMu bila cache kosong atau beda versi."""
         self.ensure_one()
@@ -221,6 +220,7 @@ class CoretaxConnection(models.Model):
                           "spt_formulir_versi": formulir.get("versiFormulir") or False})
         return formulir
 
+    @api.model
     def _for_company(self, company=None, raise_if_missing=True):
         company = company or self.env.company
         connection = self.sudo().search([("company_id", "=", company.id)], limit=1)

@@ -2,11 +2,13 @@ import base64
 import json
 
 import requests
+from unittest.mock import patch
 from lxml import etree
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
+from ..tools.client import AksaTaxError
 from .common import CoretaxTestCommon, FakeResponse, spt_formulir, spt_isian
 
 SPT_ID = "0b6b3f4e-8d2a-4c1e-9f7a-2d5e6c7b8a90"
@@ -52,6 +54,19 @@ class TestSptTahunanIsianClient(CoretaxTestCommon):
         log = self._last_log()
         self.assertEqual(json.loads(log.payload), {"versiSpt": 3, "bagian": "L7FormData.List", "baris": 2, "hapus": 1})
         self.assertNotIn("RAHASIA", log.payload + log.response)
+
+    def test_save_tabel_is_not_retried_on_503(self):
+        """Simpan tabel tidak idempoten (baris baru): jawaban 503 tidak diulang otomatis."""
+        answer = FakeResponse(503, {"error": {"code": "PJAP_TIMEOUT", "message": "Mitra PJAP tidak merespons"}})
+        fake, patcher = self._patch({("PUT", f"{BASE}/tabel"): answer})
+        with patcher, self.assertRaises(AksaTaxError):
+            self.connection._client().save_spt_tahunan_tabel(SPT_ID, 3, "L7FormData.List", [{"nilai": {"Name": "A"}}], [])
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_dokumen_slot_is_quoted_in_path(self):
+        fake, _result = self._run({("DELETE", f"{BASE}/dokumen-pendukung/..%2Fx"): (200, {"kolom": "x", "nama": None})},
+                                  "delete_spt_tahunan_dokumen", SPT_ID, "../x")
+        self.assertEqual(fake.calls[-1]["path"], f"{BASE}/dokumen-pendukung/..%2Fx")
 
     def test_isian_and_formulir_responses_are_not_logged(self):
         isian = spt_isian()
@@ -208,12 +223,22 @@ class TestSptTahunanIsianSimpan(IsianCommon):
         def timeout(_params, _body):
             raise requests.Timeout("lambat")
 
-        with self.assertRaisesRegex(UserError, "tidak menjawab tepat waktu"):
+        with self.assertRaisesRegex(UserError, "mungkin sudah tersimpan.*Muat ulang"):
             self._call({("PUT", f"{BASE}/tabel"): timeout}, spt, "isian_simpan_tabel", 3, "L7FormData.List",
                        [{"nilai": {"Name": "PT B"}}], [])
         _fake, result = self._call({("PUT", f"{BASE}/tabel"): galat(409, "VERSI_BERUBAH", "Isian sudah berubah", {"versiSpt": 4})},
                                    spt, "isian_simpan_tabel", 3, "L7FormData.List", [{"nilai": {"Name": "PT B"}}], [])
         self.assertEqual(result["galat"]["code"], "VERSI_BERUBAH")
+
+    def test_pjap_timeout_asks_to_reload_before_saving_again(self):
+        spt = self._spt()
+        answer = FakeResponse(503, {"error": {"code": "PJAP_TIMEOUT", "message": "Mitra PJAP tidak merespons"}})
+        for method, args in (("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Name": "PT B"}}], [])),
+                             ("isian_simpan_induk", (3, {"MainForm.TaxRate": "B"}))):
+            with self.subTest(method=method):
+                path = f"{BASE}/tabel" if method == "isian_simpan_tabel" else f"{BASE}/induk"
+                with patch("time.sleep"), self.assertRaisesRegex(UserError, "mungkin sudah tersimpan.*Muat ulang"):
+                    self._call({("PUT", path): answer}, spt, method, *args)
 
     def test_locked_spt_is_returned_as_data(self):
         spt = self._spt()
@@ -339,11 +364,27 @@ class TestSptTahunanIsianDokumen(IsianCommon):
 
     def test_delete_clears_slot_and_lists_again(self):
         spt = self._spt()
-        routes = {("DELETE", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": None}),
-                  ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {"IA1": []}})}
+        routes = self._routes()
+        routes.update({("DELETE", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": None}),
+                       ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {"IA1": []}})})
         fake, result = self._call(routes, spt, "isian_hapus_dokumen", "IA1")
-        self.assertEqual([c["method"] for c in fake.calls], ["DELETE", "GET"])
+        self.assertEqual([c["method"] for c in fake.calls if "/dokumen-pendukung" in c["path"]], ["DELETE", "GET"])
         self.assertEqual(result, {"berkas": {"IA1": []}})
+
+    def test_delete_unknown_slot_is_refused(self):
+        spt = self._spt()
+        for jns in ("../../dokumen-lain/0b6b3f4e", "IX", "II"):
+            with self.subTest(jns=jns):
+                fake, patcher = self._patch(self._routes())
+                with patcher, self.assertRaisesRegex(UserError, "tidak dikenal"):
+                    spt.isian_hapus_dokumen(jns)
+                self.assertFalse([c for c in fake.calls if c["method"] == "DELETE"])
+
+    def test_upload_rejection_shows_reason(self):
+        spt = self._spt()
+        details = [{"path": "file", "message": "Isi berkas bukan PDF yang sah."}]
+        _fake, result = self._upload(spt, "IA1", "lk.pdf", PDF, answer=galat(422, "VALIDATION", "Data tidak valid", details))
+        self.assertIn("bukan PDF yang sah", result["galat"]["message"])
 
     def test_dokumen_requires_coretax_user(self):
         user = self._user("isian_dok_plain")
@@ -369,3 +410,16 @@ class TestSptTahunanIsianAksi(IsianCommon):
         self.assertEqual(button[0].get("invisible"),
                          "not isian_tersedia or stage in ('KONSEP_PROSES', 'KONSEP_GAGAL', 'KONSEP_SIAP')")
         self.assertEqual(button[0].get("string"), "Isi SPT")
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsianKoneksi(IsianCommon):
+    def test_for_company_stays_model_method(self):
+        """_spt_formulir disisipkan di atas _for_company: dekoratornya tidak boleh berpindah."""
+        Connection = type(self.env["coretax.connection"])
+
+        def is_model(method):  # Odoo 20: _api_model; 16–19: _api == "model"
+            return bool(getattr(method, "_api_model", False) or getattr(method, "_api", None) == "model")
+
+        self.assertTrue(is_model(Connection._for_company))
+        self.assertFalse(is_model(Connection._spt_formulir))

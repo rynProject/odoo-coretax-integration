@@ -38,6 +38,8 @@ ISIAN_TEKS_MAX = 2000
 ISIAN_BARIS_MAX = 500
 # Galat simpan yang dikembalikan ke layar sebagai data (versi berubah, terkunci, validasi per kolom).
 ISIAN_GALAT_STATUS = (409, 422)
+# Jawaban simpan isian yang hasilnya tidak pasti: PajakMu/PJAP mungkin sudah menyimpannya.
+ISIAN_TAK_PASTI_STATUS = (502, 503, 504)
 # Dokumen pendukung: batas PajakMu per berkas, dan jenis berkas per ekstensi.
 DOKUMEN_MAX_BYTES = 10 * 1024 * 1024
 DOKUMEN_MIME = {"pdf": "application/pdf", "xlsx": XLSX_MIME, "csv": "text/csv",
@@ -427,6 +429,9 @@ class CoretaxSptTahunan(models.Model):
         except AksaTaxError as exc:
             if exc.status in ISIAN_GALAT_STATUS:
                 return {"galat": {"code": exc.code, "message": exc.user_message, "details": exc.details or exc.data or []}}
+            if exc.code == "TIMEOUT" or exc.status in ISIAN_TAK_PASTI_STATUS:
+                raise UserError(_("PajakMu belum memastikan simpanan ini (waktu tunggu habis atau layanan sedang sibuk); "
+                                  "isian mungkin sudah tersimpan. Muat ulang layar Isi SPT dulu sebelum menyimpan lagi.")) from exc
             raise UserError(self._friendly(exc)) from exc
         isian = result.get("isian") or {}
         self._apply_isian(isian)
@@ -476,7 +481,8 @@ class CoretaxSptTahunan(models.Model):
             getattr(self._client(), method)(*args)
         except AksaTaxError as exc:
             if exc.status in ISIAN_GALAT_STATUS:
-                return {"galat": {"code": exc.code, "message": exc.user_message, "details": exc.details or exc.data or []}}
+                # Dokumen tidak punya kolom untuk ditandai: alasan penolakan (details) ikut di pesannya.
+                return {"galat": {"code": exc.code, "message": exc.full_message(), "details": exc.details or exc.data or []}}
             raise UserError(self._friendly(exc)) from exc
         return self.isian_dokumen()
 
@@ -511,8 +517,9 @@ class CoretaxSptTahunan(models.Model):
     def isian_hapus_dokumen(self, jns):
         """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""
         self._isian_check()
-        if not isinstance(jns, str) or not jns:
-            raise UserError(_("Slot dokumen tidak dikenal."))
+        slot = isinstance(jns, str) and any(d.get("jns") == jns for d in self._isian_formulir().get("dokumen") or [])
+        if not slot:
+            raise UserError(_("Slot dokumen %s tidak dikenal. Muat ulang layar Isi SPT.", jns))
         return self._isian_dokumen_galat("delete_spt_tahunan_dokumen", self.aksatax_id, jns)
 
     def isian_buka(self):
