@@ -194,7 +194,7 @@
                 <table class="table table-sm o_isi_grid">
                     <thead>
                         <tr>
-                            <th class="o_isi_grid_no" scope="col">No</th>
+                            <th class="o_isi_grid_no" scope="col">No.</th>
                             <th t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci" scope="col" t-out="k.label"/>
                             <th scope="col"><span class="visually-hidden">Aksi</span></th>
                         </tr>

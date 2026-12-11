@@ -12,16 +12,18 @@
     <section id="atas" style="margin:0 0 80px">
         <div class="p-4 p-lg-5 h-100" style="background-color:#F6F8FC; border:1px solid #E5EAF2; border-radius:16px">
             <p style="margin:0 0 18px; color:#4F5C6D; font-size:14px; font-weight:500">Modul Odoo 20 <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">coretax_integration</span></p>
-            <h1 class="fs-1" style="margin:0 0 32px; max-width:880px; font-weight:800; line-height:1.08; letter-spacing:-1px; color:#0D2550">e-Faktur dan Bukti Potong PPh ke Coretax, <span style="color:#1F5FD6">langsung dari Odoo</span></h1>
+            <h1 class="fs-1" style="margin:0 0 32px; max-width:880px; font-weight:800; line-height:1.08; letter-spacing:-1px; color:#0D2550">e-Faktur, Bukti Potong, dan SPT ke Coretax, <span style="color:#1F5FD6">langsung dari Odoo</span></h1>
             <div class="row g-5 align-items-center">
                 <div class="col-lg-6">
-                    <p style="margin:0 0 26px; color:#4F5C6D; font-size:18px; line-height:1.65">Faktur pelanggan Odoo dikirim ke DJP melalui PajakMu. Status DJP, Nomor Faktur Pajak, dan kode persetujuan kembali ke Odoo secara otomatis, tanpa ekspor-impor file XML. PPh di tagihan vendor langsung menjadi bukti potong per kode objek.</p><a href="https://wa.me/628990899899?text=Halo%20PajakMu%2C%20saya%20ingin%20berlangganan%20PajakMu%20untuk%20integrasi%20Odoo." target="_blank" rel="noopener" style="display:inline-block; background-color:#256EF7; color:#FFFFFF; font-size:16px; font-weight:600; line-height:1.2; padding:15px 22px; border-radius:10px; text-decoration:none">Berlangganan via WhatsApp &rarr;</a><p style="margin:14px 0 0; color:#4F5C6D; font-size:14px">WhatsApp PajakMu <b style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:16px; font-weight:600; color:#202C3C; white-space:nowrap">0899 0899 899</b></p>
+                    <p style="margin:0 0 26px; color:#4F5C6D; font-size:18px; line-height:1.65">Faktur pelanggan Odoo dikirim ke DJP melalui PajakMu. Status DJP, Nomor Faktur Pajak, dan PDF resminya kembali ke faktur yang sama, tanpa ekspor-impor file XML. PPh di tagihan vendor menjadi bukti potong per kode objek, faktur masukan dikreditkan dari daftarnya, dan SPT Tahunan PPh Badan diisi lalu dikirim dari Odoo.</p><a href="https://wa.me/628990899899?text=Halo%20PajakMu%2C%20saya%20ingin%20berlangganan%20PajakMu%20untuk%20integrasi%20Odoo." target="_blank" rel="noopener" style="display:inline-block; background-color:#256EF7; color:#FFFFFF; font-size:16px; font-weight:600; line-height:1.2; padding:15px 22px; border-radius:10px; text-decoration:none">Berlangganan via WhatsApp &rarr;</a><p style="margin:14px 0 0; color:#4F5C6D; font-size:14px">WhatsApp PajakMu <b style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:16px; font-weight:600; color:#202C3C; white-space:nowrap">0899 0899 899</b></p>
                     <div style="margin-top:26px; padding-top:20px; border-top:1px solid #E5EAF2">
                         <div class="row g-2">
                             <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">Status DJP otomatis</span></div>
                             <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">Diperiksa sebelum dikirim</span></div>
                             <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">Bukti potong PPh otomatis</span></div>
                             <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">Angka sama dengan XML Coretax</span></div>
+                            <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">Faktur masukan dikreditkan</span></div>
+                            <div class="col-sm-6"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><span style="margin-left:8px; color:#202C3C; font-size:15px; font-weight:600">SPT Tahunan dari Odoo</span></div>
                         </div>
                     </div>
                 </div>
@@ -56,6 +58,7 @@
                                 <div style="line-height:1.7"><span style="display:inline-block; width:46px; font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:12px; color:#4F5C6D">09.12</span><span style="color:#202C3C">Faktur diposting</span></div>
                                 <div style="line-height:1.7"><span style="display:inline-block; width:46px; font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:12px; color:#4F5C6D">09.18</span><span style="color:#202C3C">e-Faktur dibuat di PajakMu (Dikirim ke DJP)</span></div>
                                 <div style="line-height:1.7"><span style="display:inline-block; width:46px; font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:12px; color:#4F5C6D">09.32</span><span style="color:#202C3C">e-Faktur disetujui DJP</span></div>
+                                <div style="line-height:1.7"><span style="display:inline-block; width:46px; font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:12px; color:#4F5C6D">09.40</span><span style="color:#202C3C">PDF Faktur Pajak tersimpan di faktur</span></div>
                             </div>
                         </div>
                     </div>
@@ -67,12 +70,26 @@
     <section style="margin:0 0 80px">
         <div class="row g-3 align-items-end" style="margin-bottom:36px">
             <div class="col-lg-7">
-                <h2 id="ringkasan-h" class="fs-2" style="margin:0; font-weight:800; line-height:1.12; letter-spacing:-0.5px; color:#0D2550">Ringkasan satu layar</h2>
+                <h2 id="ringkasan-h" class="fs-2" style="margin:0; font-weight:800; line-height:1.12; letter-spacing:-0.5px; color:#0D2550">Ringkasan per masa pajak</h2>
             </div>
             <div class="col-lg-5">
-                <p style="margin:0; color:#4F5C6D; font-size:18px; line-height:1.55">Jumlah faktur siap dikirim, sedang diproses, disetujui bulan ini, dan perlu tindakan, serta DPP dan PPN masa pajak berjalan.</p>
+                <p style="margin:0; color:#4F5C6D; font-size:18px; line-height:1.55">PPN keluaran yang disetujui, PPN masukan yang dikreditkan, perkiraan kurang atau lebih bayar, dan tahap SPT Masa PPN untuk masa yang dipilih.</p>
             </div>
-        </div><img src="dashboard_screenshot.png" width="1440" height="1070" alt="Ringkasan Coretax di Odoo: kartu Siap dikirim, Draft di PajakMu, Diproses DJP, dan Disetujui bulan ini, aktivitas terbaru, masa pajak, dan daftar Perlu dirapikan" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/><p style="margin:10px 0 0; color:#4F5C6D; font-size:14px; line-height:1.5"><span style="font-weight:600; color:#202C3C; white-space:nowrap">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Ringkasan</span> Data contoh fiktif.</p>
+        </div><img src="dashboard_screenshot.png" width="1440" height="1240" alt="Ringkasan Coretax di Odoo untuk masa November 2026: PPN keluaran dan masukan, perkiraan kurang bayar, grafik PPN 12 masa, alur e-Faktur, pelaporan SPT Masa, dan daftar Yang perlu dikerjakan" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/><p style="margin:10px 0 0; color:#4F5C6D; font-size:14px; line-height:1.5"><span style="font-weight:600; color:#202C3C; white-space:nowrap">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Ringkasan</span> Data contoh fiktif. Perkiraan kurang atau lebih bayar dihitung dari data di Odoo; angka resmi tetap di SPT Masa PPN.</p>
+        <div class="row g-4" style="margin-top:20px">
+            <div class="col-md-4">
+                <h3 style="margin:0 0 6px; color:#202C3C; font-size:17px; font-weight:700; line-height:1.35">Grafik 12 masa</h3>
+                <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">PPN keluaran dan masukan setiap masa. Klik kolomnya untuk pindah masa.</p>
+            </div>
+            <div class="col-md-4">
+                <h3 style="margin:0 0 6px; color:#202C3C; font-size:17px; font-weight:700; line-height:1.35">Pelaporan SPT Masa</h3>
+                <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">Tahap SPT Masa PPN, PPh 21/26, dan Unifikasi per masa, sesuai yang dibaca dari PajakMu.</p>
+            </div>
+            <div class="col-md-4">
+                <h3 style="margin:0 0 6px; color:#202C3C; font-size:17px; font-weight:700; line-height:1.35">Yang perlu dikerjakan</h3>
+                <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">e-Faktur ditolak, faktur siap dikirim, faktur masukan yang belum diputuskan, sampai SPT Tahunan yang perlu diisi, masing-masing dengan tombolnya.</p>
+            </div>
+        </div>
     </section>
     <section style="margin:0 0 80px">
         <div class="row g-4">
@@ -100,7 +117,7 @@
                         <div style="height:100%; padding-top:20px; border-top:1px solid #CFD8E6">
                             <div style="width:28px; height:3px; border-radius:2px; background-color:#256EF7; margin-bottom:16px"></div>
                             <h3 class="fs-5" style="margin:0 0 8px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">Hasil DJP kembali sendiri</h3>
-                            <p style="margin:0 0 0px; color:#4F5C6D; font-size:16px; line-height:1.65">Odoo mengambil status terbaru setiap 5 menit, atau langsung lewat webhook bertanda tangan HMAC. Nomor Faktur Pajak tampil di faktur.</p>
+                            <p style="margin:0 0 0px; color:#4F5C6D; font-size:16px; line-height:1.65">Odoo menanyakan status terbaru ke PajakMu setiap menit, atau menerimanya langsung lewat webhook bertanda tangan HMAC. Nomor Faktur Pajak dan PDF resmi tampil di faktur.</p>
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -139,7 +156,7 @@
                     <p style="margin:0 auto; max-width:230px; color:#C7D4EC; font-size:15px; line-height:1.55">e-Faktur diproses lalu disetujui atau ditolak</p>
                 </div>
                 <div class="col-md-3" style="padding:0 10px 26px; text-align:center"><span style="display:inline-block; width:48px; height:48px; line-height:46px; text-align:center; border-radius:12px; background-color:#256EF7; border:1px solid #256EF7; color:#FFFFFF; font-size:18px; font-weight:700">4</span><h3 style="margin:14px 0 6px; color:#FFFFFF; font-size:18px; font-weight:700; line-height:1.3">Kembali ke Odoo</h3>
-                    <p style="margin:0 auto; max-width:230px; color:#C7D4EC; font-size:15px; line-height:1.55">Status, nomor faktur pajak, dan alasan penolakan tercatat di faktur</p>
+                    <p style="margin:0 auto; max-width:230px; color:#C7D4EC; font-size:15px; line-height:1.55">Status, Nomor Faktur Pajak, PDF resmi, dan alasan penolakan tercatat di faktur</p>
                 </div>
             </div>
         </div>
@@ -195,9 +212,9 @@
                     <div style="padding:16px 0 16px; border-top:1px solid #E5EAF2"><span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Batalkan e-Faktur</span><p style="margin:8px 0 0; color:#4F5C6D; font-size:15px; line-height:1.6">Meminta alasan (minimal 5 karakter). Pembatalan ditahan selama e-Faktur masih punya nota retur aktif.</p>
                         <p style="margin:8px 0 0; color:#4F5C6D; font-size:13px"><span style="display:inline-block; padding:1px 10px; border-radius:999px; background-color:#FFF3D6; color:#8F5300; font-size:13px; font-weight:600; line-height:1.6; white-space:nowrap">Proses batal</span><span style="padding:0 8px">&rarr;</span><span style="display:inline-block; padding:1px 10px; border-radius:999px; background-color:#EEF1F6; color:#4B5568; font-size:13px; font-weight:600; line-height:1.6; white-space:nowrap">Dibatalkan</span></p>
                     </div>
-                    <div style="padding:16px 0 16px; border-top:1px solid #E5EAF2"><span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Ganti e-Faktur</span><p style="margin:8px 0 0; color:#4F5C6D; font-size:15px; line-height:1.6">Membuka faktur untuk diedit. Saat dikirim lagi, Odoo mengirim faktur pengganti dengan NSFP asli, dan e-Faktur lama menjadi <b style="font-weight:600; color:#202C3C">Diganti</b> setelah yang baru disetujui. Dari Odoo, e-Faktur bisa diganti satu kali; penggantian kedua dilakukan di PajakMu/DJP.</p>
+                    <div style="padding:16px 0 16px; border-top:1px solid #E5EAF2"><span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Ganti e-Faktur</span><p style="margin:8px 0 0; color:#4F5C6D; font-size:15px; line-height:1.6">Satu klik membuka penggantian dan mengembalikan faktur Odoo ke draft. Setelah diperbaiki dan diposting ulang, Odoo mengirim faktur pengganti dengan NSFP asli, dan e-Faktur lama menjadi <b style="font-weight:600; color:#202C3C">Diganti</b> setelah yang baru disetujui. Tahap penggantiannya tampil di faktur. Dari Odoo, e-Faktur bisa diganti satu kali; penggantian kedua dilakukan di PajakMu/DJP.</p>
                     </div>
-                    <div style="padding:16px 0 0px; border-top:1px solid #E5EAF2"><span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Unduh PDF Faktur Pajak</span><p style="margin:8px 0 0; color:#4F5C6D; font-size:15px; line-height:1.6">Menyimpan PDF resmi sebagai satu lampiran di faktur, diperbarui setiap kali diunduh.</p>
+                    <div style="padding:16px 0 0px; border-top:1px solid #E5EAF2"><span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Unduh PDF Faktur Pajak</span><p style="margin:8px 0 0; color:#4F5C6D; font-size:15px; line-height:1.6">Begitu e-Faktur disetujui, Odoo mengambil PDF resminya sendiri dan menyimpannya sebagai satu lampiran di faktur. Tanda <b style="font-weight:600; color:#202C3C">PDF siap</b> tampil, pengguna mendapat notifikasi, dan tombol ini langsung mengunduh tanpa menunggu.</p>
                     </div>
                 </div>
             </div>
@@ -227,6 +244,92 @@
                         <div class="d-flex gap-2" style="margin-top:10px"><span style="color:#1F5FD6; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:15px; line-height:1.6">Daftarnya ada di tombol pintar <b style="font-weight:600; color:#202C3C">Nota Retur</b> dan menu <span style="font-weight:600; color:#202C3C; white-space:nowrap">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>e-Faktur<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Nota Retur</span>.</p>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section id="dokumen-lain" style="margin:0 0 80px">
+        <div class="row g-4 align-items-center">
+            <div class="col-lg-5">
+                <h2 id="dokumen-lain-h" class="fs-2" style="margin:0 0 16px; font-weight:800; line-height:1.12; letter-spacing:-0.5px; color:#0D2550">Dokumen Lain: ekspor, penyerahan, dan impor</h2>
+                <p style="margin:0 0 18px; color:#4F5C6D; font-size:16px; line-height:1.65">Dokumen yang dipersamakan dengan faktur pajak dibuat di Odoo dengan pilihan yang sama seperti di PajakMu, lalu dikirim ke DJP. Status kembali otomatis, dan PDF resmi Coretax tersimpan di dokumen begitu terbit.</p>
+                <div style="border-top:1px solid #E5EAF2">
+                    <div class="d-flex gap-3" style="padding:12px 0; border-bottom:1px solid #E5EAF2"><span class="flex-shrink-0" style="width:96px; color:#202C3C; font-size:15px; font-weight:700; line-height:1.6">Ekspor</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:15px; line-height:1.6"><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00311</span> sampai <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00313</span>, dengan kode dokumen seperti PEB</p>
+                    </div>
+                    <div class="d-flex gap-3" style="padding:12px 0; border-bottom:1px solid #E5EAF2"><span class="flex-shrink-0" style="width:96px; color:#202C3C; font-size:15px; font-weight:700; line-height:1.6">Penyerahan</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:15px; line-height:1.6"><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00301</span> sampai <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00310</span>, lawan transaksi bisa diisi dari kontak</p>
+                    </div>
+                    <div class="d-flex gap-3" style="padding:12px 0; border-bottom:1px solid #E5EAF2"><span class="flex-shrink-0" style="width:96px; color:#202C3C; font-size:15px; font-weight:700; line-height:1.6">Impor</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:15px; line-height:1.6"><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00314</span> sampai <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">TD.00316</span> di sisi masukan, beserta status pengkreditannya</p>
+                    </div>
+                </div>
+                <p style="margin:18px 0 0; padding:12px 14px; border-radius:10px; background-color:#F6F8FC; border:1px solid #E5EAF2; color:#4F5C6D; font-size:15px; line-height:1.6">Banyak dokumen sekaligus: unduh templat CSV atau XLSX di <span style="font-weight:600; color:#202C3C; white-space:nowrap">Dokumen Lain<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Impor</span>, isi, lalu unggah. Setiap nomor dokumen menjadi satu draf, dan baris yang salah tidak menghentikan yang lain.</p>
+            </div>
+            <div class="col-lg-7"><img src="dokumen_lain.png" width="1440" height="866" alt="Dokumen Lain ekspor dengan kode dokumen PEB yang sudah disetujui DJP, dengan tombol Unduh PDF dan Batalkan dokumen" loading="lazy" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/><p style="margin:10px 0 0; color:#4F5C6D; font-size:14px; line-height:1.5"><span style="font-weight:600; color:#202C3C; white-space:nowrap">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Dokumen Lain</span></p>
+            </div>
+        </div>
+    </section>
+    <section id="masukan" style="margin:0 0 80px">
+        <div class="row g-3 align-items-end" style="margin-bottom:28px">
+            <div class="col-lg-7">
+                <h2 id="masukan-h" class="fs-2" style="margin:0; font-weight:800; line-height:1.12; letter-spacing:-0.5px; color:#0D2550">PPN masukan dan SPT Masa</h2>
+            </div>
+            <div class="col-lg-5">
+                <p style="margin:0; color:#4F5C6D; font-size:18px; line-height:1.55">Faktur masukan hasil tarikan DJP yang tersimpan di PajakMu dibaca ke Odoo dan diputuskan dari sana.</p>
+            </div>
+        </div><img src="faktur_masukan.png" width="1440" height="338" alt="Daftar Faktur Masukan dengan empat faktur belum diputuskan terpilih, serta tombol Kreditkan, Tidak dikreditkan, dan Tidak valid" loading="lazy" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/>
+        <div class="row g-4" style="margin-top:12px">
+            <div class="col-md-6">
+                <div style="height:100%; padding-top:20px; border-top:1px solid #CFD8E6">
+                    <div style="width:28px; height:3px; border-radius:2px; background-color:#256EF7; margin-bottom:16px"></div>
+                    <h3 class="fs-5" style="margin:0 0 8px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">Kreditkan dari daftar</h3>
+                    <p style="margin:0; color:#4F5C6D; font-size:16px; line-height:1.65">Pilih faktur, lalu klik <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Kreditkan</span> dengan masa kreditnya, <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Tidak dikreditkan</span>, atau <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Tidak valid</span> beserta alasannya. Masa kredit diperiksa lebih dulu, PajakMu mengonfirmasi keputusannya ke DJP, dan keputusan yang menyentuh SPT Masa PPN yang sudah dilaporkan diberi tahu.</p>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div style="height:100%; padding-top:20px; border-top:1px solid #CFD8E6">
+                    <div style="width:28px; height:3px; border-radius:2px; background-color:#256EF7; margin-bottom:16px"></div>
+                    <h3 class="fs-5" style="margin:0 0 8px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">SPT Masa terpantau per masa</h3>
+                    <p style="margin:0; color:#4F5C6D; font-size:16px; line-height:1.65"><span style="font-weight:600; color:#202C3C; white-space:nowrap">SPT Masa<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Baca dari PajakMu</span> menampilkan SPT PPN, PPh 21/26, dan Unifikasi satu masa. Dari tiap SPT: buat konsep, segarkan, unduh SPT, dan unduh BPE setelah dilaporkan. SPT Masa ditandatangani dan dikirim di PajakMu, lalu statusnya kembali ke Odoo.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+    <section id="spt-tahunan" style="margin:0 0 80px">
+        <div class="p-4 p-lg-5 h-100" style="background-color:#F6F8FC; border:1px solid #E5EAF2; border-radius:16px">
+            <div class="row g-3 align-items-end" style="margin-bottom:24px">
+                <div class="col-lg-7">
+                    <h2 id="spt-tahunan-h" class="fs-2" style="margin:0; font-weight:800; line-height:1.12; letter-spacing:-0.5px; color:#0D2550">SPT Tahunan PPh Badan, dari konsep sampai BPE</h2>
+                </div>
+                <div class="col-lg-5">
+                    <p style="margin:0; color:#4F5C6D; font-size:18px; line-height:1.55">Isian dibaca dan disimpan langsung di PajakMu, jadi Odoo dan PajakMu selalu menampilkan isian yang sama.</p>
+                </div>
+            </div>
+            <p style="margin:0 0 24px; color:#202C3C; font-size:15px; font-weight:600; line-height:2.1"><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#FFFFFF; border:1px solid #CFD8E6">Buat SPT</span><span style="white-space:nowrap"><span style="color:#4F5C6D; font-weight:400; padding:0 8px">&rsaquo;</span><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#FFFFFF; border:1px solid #CFD8E6">Muat data awal DJP</span></span><span style="white-space:nowrap"><span style="color:#4F5C6D; font-weight:400; padding:0 8px">&rsaquo;</span><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#256EF7; border:1px solid #256EF7; color:#FFFFFF">Isi SPT</span></span><span style="white-space:nowrap"><span style="color:#4F5C6D; font-weight:400; padding:0 8px">&rsaquo;</span><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#FFFFFF; border:1px solid #CFD8E6">Kirim ke DJP</span></span><span style="white-space:nowrap"><span style="color:#4F5C6D; font-weight:400; padding:0 8px">&rsaquo;</span><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#FFFFFF; border:1px solid #CFD8E6">Cek hasil DJP</span></span><span style="white-space:nowrap"><span style="color:#4F5C6D; font-weight:400; padding:0 8px">&rsaquo;</span><span style="display:inline-block; padding:3px 12px; border-radius:8px; background-color:#FFFFFF; border:1px solid #CFD8E6">ID billing bila kurang bayar</span></span></p><img src="spt_tahunan_isian.png" width="1440" height="996" alt="Layar Isi SPT di Odoo, tab Lampiran: Lampiran III Kredit pajak dengan tabel PPh yang dipotong pihak lain" loading="lazy" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/><p style="margin:10px 0 0; color:#4F5C6D; font-size:14px; line-height:1.5"><span style="font-weight:600; color:#202C3C; white-space:nowrap">SPT Tahunan Badan<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Isi SPT</span> Data contoh fiktif.</p>
+            <div class="row g-4" style="margin-top:12px">
+                <div class="col-md-4">
+                    <div style="height:100%; padding-top:18px; border-top:1px solid #CFD8E6">
+                        <h3 style="margin:0 0 6px; color:#202C3C; font-size:18px; font-weight:700; line-height:1.35">Induk</h3>
+                        <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">Bagian B sampai H per butir, dengan petunjuk dan rumusnya. Isian hasil hitungan terkunci, dan <b style="font-weight:600; color:#202C3C">Simpan</b> hanya mengirim kolom yang berubah.</p>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div style="height:100%; padding-top:18px; border-top:1px solid #CFD8E6">
+                        <h3 style="margin:0 0 6px; color:#202C3C; font-size:18px; font-weight:700; line-height:1.35">Lampiran</h3>
+                        <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">Tanda Dikirim atau Tidak dikirim per lampiran mengikuti jawaban di Induk. Tabel diisi langsung di gridnya, lalu disimpan per tabel.</p>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div style="height:100%; padding-top:18px; border-top:1px solid #CFD8E6">
+                        <h3 style="margin:0 0 6px; color:#202C3C; font-size:18px; font-weight:700; line-height:1.35">Dokumen pendukung</h3>
+                        <p style="margin:0; color:#4F5C6D; font-size:15px; line-height:1.6">Laporan keuangan dan dokumen lain diunggah per slot, paling besar 10 MB per berkas.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="row g-4" style="margin-top:8px">
+                <div class="col-lg-6">
+                    <p style="margin:0; padding:14px 16px; border-radius:10px; background-color:#FFFFFF; border:1px solid #E5EAF2; color:#4F5C6D; font-size:15px; line-height:1.6"><b style="font-weight:600; color:#202C3C">Kirim ke DJP</b> meminta penandatangan yang dipilih dari daftar PajakMu, jadi NIK dan passphrase tidak lewat Odoo. Bila ada kurang bayar, <b style="font-weight:600; color:#202C3C">Buat ID billing</b> menerbitkan kode billing PPh Pasal 29.</p>
+                </div>
+                <div class="col-lg-6">
+                    <p style="margin:0; padding:14px 16px; border-radius:10px; background-color:#FFFFFF; border:1px solid #E5EAF2; color:#4F5C6D; font-size:15px; line-height:1.6">Lebih suka Excel? <b style="font-weight:600; color:#202C3C">Unduh templat Excel</b>, isi, lalu <b style="font-weight:600; color:#202C3C">Impor isian Excel</b>. Lembar yang gagal dan sel yang dilewati ditampilkan.</p>
                 </div>
             </div>
         </div>
@@ -335,7 +438,7 @@
             </div>
             <div class="col-lg-5 mt-lg-5"><img src="riwayat.png" width="1440" height="820" alt="Riwayat Sinkronisasi dengan PajakMu, termasuk satu percobaan ulang saat PajakMu sibuk" loading="lazy" style="display:block; width:100%; max-width:100%; height:auto; border:1px solid #CFD8E6; border-radius:14px; background-color:#FFFFFF"/><div style="margin-top:20px">
                     <h3 class="fs-5" style="margin:0 0 8px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">Setiap panggilan tercatat</h3>
-                    <p style="margin:0 0 14px; color:#4F5C6D; font-size:16px; line-height:1.65">Semua komunikasi dengan PajakMu disimpan selama 90 hari, lengkap dengan ID Permintaan untuk tim dukungan PajakMu. API key tidak pernah ikut dicatat.</p>
+                    <p style="margin:0 0 14px; color:#4F5C6D; font-size:16px; line-height:1.65">Semua komunikasi dengan PajakMu disimpan selama 90 hari, lengkap dengan ID Permintaan untuk tim dukungan PajakMu. API key tidak pernah ikut dicatat, dan NIK, alamat, email, serta telepon disamarkan.</p>
                     <div><span style="display:inline-block; margin:0 8px 8px 0; padding:5px 12px; border-radius:999px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#202C3C; font-size:14px; font-weight:600">Coba ulang sekali saat PajakMu sibuk</span><span style="display:inline-block; margin:0 8px 8px 0; padding:5px 12px; border-radius:999px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#202C3C; font-size:14px; font-weight:600">Idempotency-Key di setiap pengiriman</span><span style="display:inline-block; margin:0 8px 8px 0; padding:5px 12px; border-radius:999px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#202C3C; font-size:14px; font-weight:600">Tidak ada dokumen ganda</span></div>
                 </div>
             </div>
@@ -353,6 +456,16 @@
                     </div>
                     <div class="col-md-8">
                         <p style="margin:0 0 0px; color:#4F5C6D; font-size:16px; line-height:1.65">Produk berkode umum 000000, satuan tanpa kode Coretax, dan pelanggan tanpa NPWP/NIK, yang bisa langsung diperbaiki dari daftarnya.</p>
+                    </div>
+                </div>
+            </div>
+            <div style="padding:20px 0; border-bottom:1px solid #CFD8E6">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <h3 style="margin:0; color:#202C3C; font-size:18px; font-weight:700; line-height:1.35">Persetujuan berjenjang di PajakMu</h3>
+                    </div>
+                    <div class="col-md-8">
+                        <p style="margin:0 0 0px; color:#4F5C6D; font-size:16px; line-height:1.65">Bila PajakMu memakai persetujuan berjenjang, kiriman dari Odoo berstatus <b style="font-weight:600; color:#202C3C">Menunggu persetujuan di PajakMu</b> beserta langkah yang ditunggu. Setelah disetujui, PajakMu mengirimnya ke DJP dan Odoo mencatatnya di faktur.</p>
                     </div>
                 </div>
             </div>
@@ -406,6 +519,8 @@
                 </div>
                 <div class="d-flex gap-2" style="margin-bottom:14px"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">API key dari Owner/Admin Pajak dengan izin:<br/><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">faktur:baca</span><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">faktur:tulis</span><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">faktur:kirim</span><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">bupot:tulis</span><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">master:baca</span><span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap; display:inline-block; margin:6px 6px 0 0">status:baca</span></p>
                 </div>
+                <div class="d-flex gap-2" style="margin-bottom:14px"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Untuk faktur masukan dan SPT, tambahkan izin <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">faktur:kredit</span> (pengkreditan), <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">spt:baca</span>, <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">spt:kirim</span>, dan <span style="font-family:SFMono-Regular,Consolas,Menlo,monospace; font-size:0.86em; font-weight:500; padding:1px 6px; border-radius:5px; background-color:#EAF2FF; color:#202C3C; white-space:nowrap">billing:tulis</span> (ID billing).</p>
+                </div>
                 <div class="d-flex gap-2" style="margin-bottom:14px"><span style="color:#20A879; font-weight:700; font-size:16px; line-height:1.6">&#10003;</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">API key per entitas mewakili satu NPWP. API key tingkat grup juga bisa dipakai: isi <b style="font-weight:600; color:#202C3C">NPWP entitas</b> di Koneksi PajakMu untuk setiap perusahaan.</p>
                 </div>
                 <p style="margin:6px 0 0; padding:14px 16px; border-radius:10px; background-color:#EAF2FF; border:1px solid #C9DCFD; color:#202C3C; font-size:15px; line-height:1.6">Modul ini mengikuti Public API PajakMu terbaru. Perbarui PajakMu lebih dulu, baru upgrade modul Odoo.</p>
@@ -414,7 +529,7 @@
                 <h3 class="fs-5" style="margin:0 0 16px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">Langkah</h3>
                 <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">1</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Pasang modul <b style="font-weight:600; color:#202C3C">Coretax Integration (PajakMu)</b>.</p>
                 </div>
-                <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">2</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Buka <span style="font-weight:600; color:#202C3C; white-space:nowrap">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Pengaturan<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Koneksi PajakMu</span>, isi alamat dan API key, lalu klik <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Uji koneksi</span>.</p>
+                <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">2</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Buka <span style="font-weight:600; color:#202C3C">Coretax<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Pengaturan<span style="color:#4F5C6D; font-weight:400; padding:0 4px">&rsaquo;</span>Koneksi PajakMu</span>, isi alamat dan API key, lalu klik <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Uji koneksi</span>.</p>
                 </div>
                 <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">3</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Pilih cara kirim: manual dari faktur atau otomatis saat diposting. Webhook bersifat opsional.</p>
                 </div>
@@ -423,18 +538,6 @@
                 <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">5</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Pasang <b style="font-weight:600; color:#202C3C">Kode Barang/Jasa Coretax</b> di produk.</p>
                 </div>
                 <div class="d-flex gap-3 align-items-center" style="padding:14px 0; border-top:1px solid #E5EAF2"><span style="display:inline-block; width:34px; height:34px; line-height:32px; text-align:center; border-radius:9px; background-color:#FFFFFF; border:1px solid #CFD8E6; color:#1F5FD6; font-size:15px; font-weight:700; vertical-align:middle">6</span><p style="margin:0; min-width:0; color:#4F5C6D; font-size:16px; line-height:1.6">Untuk PPh, pasang pajak PPh di baris tagihan vendor. Kode objek pajak terisi dari pajaknya.</p>
-                </div>
-            </div>
-        </div>
-        <div class="p-4" style="margin-top:48px; background-color:#FFFFFF; border:1px solid #E5EAF2; border-radius:16px">
-            <div class="d-flex gap-3 align-items-start"><span style="display:inline-block; width:30px; height:30px; line-height:30px; text-align:center; border-radius:999px; background-color:#FFF3D6; color:#8F5300; font-size:16px; font-weight:800">!</span><div style="min-width:0">
-                    <h3 class="fs-5" style="margin:0 0 10px; font-weight:700; line-height:1.25; letter-spacing:-0.3px; color:#202C3C">Batasan saat ini</h3>
-                    <p style="margin:0 0 8px; color:#4F5C6D; font-size:16px; line-height:1.65">Hal berikut belum dikerjakan dari Odoo, jadi dilakukan langsung di aplikasi PajakMu. Tombol <span style="display:inline-block; padding:1px 8px; border:1px solid #CFD8E6; border-radius:6px; background-color:#EEF1F6; color:#202C3C; font-size:0.9em; font-weight:600; line-height:1.6; white-space:nowrap">Buka di PajakMu</span> membuka dokumennya.</p>
-                    <ul style="margin:0 0 12px; padding-left:20px; color:#4F5C6D; font-size:16px; line-height:1.65">
-                        <li>penandatanganan dan pengiriman Bukti Potong ke DJP;</li>
-                        <li>tarik Faktur Masukan dari DJP, retur atas faktur keluaran (dibuat pembeli di Coretax), dan SPT.</li>
-                    </ul>
-                    <p style="margin:0 0 0px; color:#4F5C6D; font-size:16px; line-height:1.65">PPh dicatat saat tagihan vendor diposting. PPh yang baru dipotong saat pembayaran, PPh yang dipotong pelanggan, dan kurs pajak KMK untuk tagihan valas belum didukung.</p>
                 </div>
             </div>
         </div>
