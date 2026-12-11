@@ -191,3 +191,59 @@ class PphTestCommon(CoretaxTestCommon):
         if post:
             move.action_post()
         return move
+
+
+def spt_formulir(versi="f1"):
+    """Formulir isian SPT Tahunan PajakMu yang kecil tapi lengkap: butir induk berpilihan dan berhitung, isian lain,
+    lampiran dengan tabel biasa, tabel tetap Lampiran I satu sektor, dan dua slot dokumen."""
+    isian = lambda kunci, label, jenis, kerangka="string", **extra: {  # noqa: E731
+        "kunci": kunci, "label": label, "jenis": jenis, "kerangka": kerangka, "hitung": False, "bacaSaja": False, **extra}
+    kolom = lambda kunci, label, jenis, kerangka="string", **extra: {  # noqa: E731
+        "kunci": kunci, "label": label, "jenis": jenis, "kerangka": kerangka, "wajib": False, "hitung": False, "ringkas": True,
+        "bisaDiubah": True, **extra}
+    return {
+        "versiFormulir": versi,
+        "induk": {
+            "bagian": [{"kode": "B", "judul": "Informasi laporan keuangan", "butir": [
+                {"no": "1", "teks": "Sektor usaha", "isian": [
+                    isian("MainForm.BusinessClassification", "Sektor usaha", "pilihan", pilihan="sektorUsaha")]},
+                {"no": "2", "teks": "Tarif dan penghasilan neto", "rumus": "(4 - 5)", "isian": [
+                    isian("MainForm.TaxRate", "Tarif", "pilihan", pilihan="tarif"),
+                    isian("MainForm.NetIncome", "Penghasilan neto", "angka", "number", hitung=True)]},
+            ]}],
+            "lainnya": [isian("MainForm.FgL7", "Ada fasilitas penanaman modal?", "yaTidak", "number")],
+        },
+        "pertanyaan": [{"kunci": "MainForm.FgL7", "teks": "Ada fasilitas penanaman modal?", "kelompok": "Fasilitas",
+                        "lampiran": ["L7"]}],
+        "lampiran": [
+            {"kode": "L1", "no": "I", "judul": "Rekonsiliasi laporan keuangan", "pertanyaan": [], "isian": [], "tabel": [
+                {"bagian": "L1aFormData.L1aTreeData", "judul": "Pohon akun", "sektor": "BC01", "tetap": True, "bacaSaja": False,
+                 "kolom": [kolom("Data.AccountCode", "Kode akun", "teks", bisaDiubah=False),
+                           kolom("Data.Amount", "Nilai komersial", "angka", "number")]}]},
+            {"kode": "L7", "no": "VII", "judul": "Fasilitas penanaman modal", "pertanyaan": ["MainForm.FgL7"],
+             "isian": [isian("L7FormData.Note", "Catatan", "teks")],
+             "tabel": [{"bagian": "L7FormData.List", "judul": "Daftar fasilitas", "tetap": False, "bacaSaja": False,
+                        "kolom": [kolom("Name", "Nama", "teks", wajib=True), kolom("Amount", "Jumlah", "angka", "number"),
+                                  kolom("Date", "Tanggal", "tanggal", ringkas=False)]}]},
+        ],
+        "pilihan": {"sektorUsaha": [{"kode": "BC01", "label": "Dagang", "lampiran": "L1aFormData"}],
+                    "tarif": [{"kode": "A", "label": "Tarif umum"}, {"kode": "B", "label": "Tarif fasilitas"}]},
+        "dokumen": [
+            {"jns": "IA1", "no": "a.1", "label": "Laporan keuangan", "syarat": "Wajib", "ekstensi": ["pdf"], "banyak": False},
+            {"jns": "IJ", "no": "j", "label": "Dokumen lainnya", "syarat": "Opsional",
+             "ekstensi": ["pdf", "xlsx", "csv", "docx", "jpg", "jpeg", "png"], "banyak": True},
+        ],
+    }
+
+
+def spt_isian(versi_spt=3, versi_formulir="f1", **extra):
+    """Isian SPT Tahunan PajakMu (`GET /spt-tahunan/{id}/isian`)."""
+    return {
+        "versiSpt": versi_spt, "versiFormulir": versi_formulir, "stage": "DRAF", "bolehEdit": True, "alasanBacaSaja": None,
+        "perluKeputusanDasar": False, "fgBut": False, "sektor": "BC01",
+        "induk": {"MainForm.BusinessClassification": "BC01", "MainForm.TaxRate": "A", "MainForm.NetIncome": 1000000},
+        "tabel": {"L7FormData.List": {"baris": [{"id": "7", "versi": 1, "nilai": {"Name": "PT A", "Amount": 500000}}],
+                                      "footer": None}},
+        "lampiranDikirim": {"L1": True, "L7": False}, "tabelDikirim": {"L1aFormData.L1aTreeData": True, "L7FormData.List": False},
+        **extra,
+    }
