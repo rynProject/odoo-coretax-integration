@@ -524,6 +524,12 @@ class CoretaxSptTahunan(models.Model):
         formulir = connection._spt_formulir(isian.get("versiFormulir"), lambda: self._call("spt_tahunan_formulir"))
         return {"spt": self._isian_kepala(), "formulir": formulir, "isian": isian}
 
+    def action_open_isian(self):
+        """Layar Isi SPT (client action): isian induk, lampiran, dan dokumen pendukung langsung di Odoo."""
+        self.ensure_one()
+        return {"type": "ir.actions.client", "tag": "coretax_spt_tahunan_isian", "name": _("Isi SPT"),
+                "params": {"spt_id": self.id}, "context": {"active_id": self.id}}
+
     def action_open_import(self):
         self.ensure_one()
         reason = self._read_only_reason()
