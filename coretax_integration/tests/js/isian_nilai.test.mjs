@@ -60,6 +60,9 @@ test("teks, ya/tidak, pilihan", () => {
     assert.deepEqual(bacaTeks({ jenis: "yaTidak", kerangka: "number" }, true, ID), { nilai: 1 });
     assert.deepEqual(bacaTeks({ jenis: "yaTidak", kerangka: "number" }, "", ID), { nilai: null });
     assert.deepEqual(bacaTeks({ jenis: "yaTidak", kerangka: "boolean" }, "ya", ID), { nilai: true });
+    // Kerangka tidak dikenal: ya/tidak dikirim apa adanya, bukan angka.
+    assert.deepEqual(bacaTeks({ jenis: "yaTidak", kerangka: "unknown" }, "ya", ID), { nilai: true });
+    assert.deepEqual(bacaTeks({ jenis: "yaTidak" }, "tidak", ID), { nilai: false });
     assert.equal(teksNilai({ jenis: "yaTidak", kerangka: "number" }, 1, ID), "ya");
     assert.equal(teksNilai({ jenis: "yaTidak", kerangka: "boolean" }, false, ID), "tidak");
     assert.deepEqual(bacaTeks({ jenis: "pilihan", kerangka: "string" }, "TX01", ID), { nilai: "TX01" });
