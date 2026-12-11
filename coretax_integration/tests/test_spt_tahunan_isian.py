@@ -1,5 +1,6 @@
 import json
 
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from .common import CoretaxTestCommon, spt_formulir, spt_isian
@@ -78,3 +79,92 @@ class TestSptTahunanIsianClient(CoretaxTestCommon):
                                  "delete_spt_tahunan_dokumen", SPT_ID, "IA1")
         self.assertEqual(fake.calls[-1]["method"], "DELETE")
         self.assertEqual(result, {"kolom": "IA1", "nama": None})
+
+
+class IsianCommon(CoretaxTestCommon):
+    @property
+    def Spt(self):
+        return self.env["coretax.spt.tahunan"]
+
+    def _spt(self, company=None, **vals):
+        return self.Spt.sudo().create({"company_id": (company or self.connection.company_id).id, "aksatax_id": SPT_ID,
+                                       "jns_spt": "ICT_RCITR", "masa_pajak": "0112", "tahun_pajak": 2025, "bulan_awal": 1,
+                                       "tahun_mulai": 2025, "stage": "DRAF", "versi_spt": 3, "boleh_edit": True, **vals})
+
+    def _user(self, login, *xmlids, company=None):
+        company = company or self.connection.company_id
+        groups = self.env.ref("base.group_user")
+        for xmlid in xmlids:
+            groups |= self.env.ref(xmlid)
+        return self.env["res.users"].create({"name": login, "login": login, "company_id": company.id,
+                                             "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+
+    def _routes(self, isian=None, formulir=None, **extra):
+        return {("GET", f"{BASE}/isian"): (200, {"isian": isian or spt_isian()}),
+                ("GET", "/spt-tahunan/formulir"): (200, {"formulir": formulir or spt_formulir()}), **extra}
+
+    def _call(self, routes, record, method, *args):
+        fake, patcher = self._patch(routes)
+        with patcher:
+            result = getattr(record, method)(*args)
+        return fake, result
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsian(IsianCommon):
+    """Layar Isi SPT: baca isian, cache definisi form, hak akses."""
+
+    def test_open_returns_form_isian_and_updates_header(self):
+        spt = self._spt(versi_spt=3, boleh_edit=False)
+        _fake, result = self._call(self._routes(isian=spt_isian(versi_spt=4)), spt, "isian_buka")
+        self.assertEqual(spt.versi_spt, 4)
+        self.assertTrue(spt.boleh_edit)
+        self.assertEqual(result["formulir"]["versiFormulir"], "f1")
+        self.assertEqual(result["isian"]["induk"]["MainForm.TaxRate"], "A")
+        self.assertEqual(result["spt"]["id"], spt.id)
+        self.assertEqual(result["spt"]["stage"], "DRAF")
+        self.assertFalse(result["spt"]["baca_saja"])
+
+    def test_read_only_reason_is_in_header(self):
+        spt = self._spt()
+        _fake, result = self._call(self._routes(isian=spt_isian(stage="TERKIRIM", bolehEdit=False)), spt, "isian_buka")
+        self.assertEqual(spt.stage, "TERKIRIM")
+        self.assertIn("dikirim", result["spt"]["baca_saja"])
+
+    def test_form_cache_reused_until_version_changes(self):
+        spt = self._spt()
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            spt.isian_buka()
+            spt.isian_buka()
+        self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
+        fake, patcher = self._patch(self._routes(isian=spt_isian(versi_formulir="f2"), formulir=spt_formulir("f2")))
+        with patcher:
+            result = spt.isian_buka()
+        self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
+        self.assertEqual(self.connection.spt_formulir_versi, "f2")
+        self.assertEqual(result["formulir"]["versiFormulir"], "f2")
+
+    def test_old_pajakmu_shows_upgrade_message(self):
+        spt = self._spt()
+        with self.assertRaisesRegex(UserError, "PajakMu versi terbaru"):
+            self._call({}, spt, "isian_buka")
+
+    def test_user_without_coretax_group_is_refused(self):
+        spt = self._spt()
+        user = self._user("isian_plain")
+        with self.assertRaises(AccessError):
+            self._call(self._routes(), spt.with_user(user), "isian_buka")
+
+    def test_coretax_user_can_open(self):
+        spt = self._spt()
+        user = self._user("isian_user", "coretax_integration.group_coretax_user")
+        _fake, result = self._call(self._routes(), spt.with_user(user), "isian_buka")
+        self.assertEqual(result["isian"]["versiSpt"], 3)
+
+    def test_other_company_record_is_refused(self):
+        other = self.env["res.company"].create({"name": "PT Lain"})
+        spt = self._spt(company=other)
+        user = self._user("isian_mine", "coretax_integration.group_coretax_user")
+        with self.assertRaises(AccessError):
+            self._call(self._routes(), spt.with_user(user), "isian_buka")
