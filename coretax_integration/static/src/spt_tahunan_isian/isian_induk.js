@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, useProps } from "@odoo/owl";
+import { Component } from "@odoo/owl";
 
 import { IsianField } from "./isian_field";
 
@@ -7,7 +7,7 @@ import { IsianField } from "./isian_field";
 export class IsianInduk extends Component {
     static template = "coretax_integration.IsianInduk";
     static components = { IsianField };
-    props = useProps();
+    static props = ["*"];
 
     nilai(kunci) {
         const lokal = this.props.lokal;

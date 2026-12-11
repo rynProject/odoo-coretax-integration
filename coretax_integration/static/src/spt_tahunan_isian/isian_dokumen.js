@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, onWillStart, proxy, useProps } from "@odoo/owl";
+import { Component, onWillStart, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { useService } from "@web/core/utils/hooks";
 
@@ -21,12 +21,12 @@ function bacaBase64(file) {
 // daftar berkas dibaca ulang setelahnya.
 export class IsianDokumen extends Component {
     static template = "coretax_integration.IsianDokumen";
-    props = useProps();
+    static props = ["*"];
 
     setup() {
         this.orm = useService("orm");
         this.dialog = useService("dialog");
-        this.state = proxy({ memuat: true, galatMuat: "", berkas: {}, galat: {}, sibuk: "" });
+        this.state = useState({ memuat: true, galatMuat: "", berkas: {}, galat: {}, sibuk: "" });
         onWillStart(() => {
             this.muat();
         });
@@ -98,7 +98,6 @@ export class IsianDokumen extends Component {
             title: "Hapus dokumen pendukung",
             body: `Kosongkan ${slot.label}? Semua berkas di slot ini dihapus dari PajakMu.`,
             confirmLabel: "Hapus",
-            confirmClass: "btn-danger",
             cancelLabel: "Batal",
             confirm: async () => {
                 delete this.state.galat[slot.jns];

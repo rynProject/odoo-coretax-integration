@@ -24,7 +24,7 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
         company = self.connection.company_id
         self.env.ref("base.user_admin").write({
             "company_ids": [(4, company.id)], "company_id": company.id,
-            "group_ids": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
+            "groups_id": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
         uploaded = []
 
         def dokumen(_params, _body):
@@ -54,7 +54,8 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
             return REAL_REQUEST(session, method, url, *args, **kwargs)
 
         with patch("requests.Session.request", new=route):
-            self.start_tour(f"/odoo/action-coretax_integration.action_coretax_spt_tahunan/{spt.id}",
+            action = self.env.ref("coretax_integration.action_coretax_spt_tahunan")
+            self.start_tour(f"/web#action={action.id}&model=coretax.spt.tahunan&view_type=form&id={spt.id}",
                             "coretax_spt_tahunan_isian_tour", login="admin", timeout=120)
 
         puts = {c["path"]: c["json"] for c in fake.calls if c["method"] == "PUT"}

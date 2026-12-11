@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-    <t t-name="coretax_integration.SptTahunanIsian">
+    <t t-name="coretax_integration.SptTahunanIsian" owl="1">
         <div class="o_coretax_isian h-100 overflow-auto">
             <div class="o_isi_wrap">
                 <header class="o_isi_header">
@@ -82,7 +82,7 @@
         </div>
     </t>
 
-    <t t-name="coretax_integration.IsianInduk">
+    <t t-name="coretax_integration.IsianInduk" owl="1">
         <div class="o_isi_induk">
             <section t-foreach="this.props.formulir.induk.bagian" t-as="b" t-key="b.kode" class="o_isi_bagian">
                 <h2 class="o_isi_bagian_judul"><span class="o_isi_kode" t-out="b.kode"/><t t-out="b.judul"/></h2>
@@ -121,7 +121,7 @@
         </div>
     </t>
 
-    <t t-name="coretax_integration.IsianLampiran">
+    <t t-name="coretax_integration.IsianLampiran" owl="1">
         <div class="o_isi_lampiran">
             <nav class="o_isi_lampiran_nav" aria-label="Daftar lampiran">
                 <button t-foreach="this.props.formulir.lampiran" t-as="l" t-key="l.kode" type="button"
@@ -171,7 +171,7 @@
         </div>
     </t>
 
-    <t t-name="coretax_integration.IsianTabel">
+    <t t-name="coretax_integration.IsianTabel" owl="1">
         <section class="o_isi_tabel o_isi_bagian" t-att-data-bagian="this.tabel.bagian">
             <div class="o_isi_tabel_kepala">
                 <h3 class="o_isi_bagian_judul" t-out="this.tabel.judul"/>
@@ -228,7 +228,7 @@
         </section>
     </t>
 
-    <t t-name="coretax_integration.IsianBarisDialog">
+    <t t-name="coretax_integration.IsianBarisDialog" owl="1">
         <Dialog title="this.props.judul" size="'lg'">
             <div class="o_coretax_isian o_isi_dialog">
                 <div t-foreach="this.props.tabel.kolom" t-as="k" t-key="k.kunci" class="o_isi_butir o_isi_butir_lain">
@@ -251,7 +251,7 @@
         </Dialog>
     </t>
 
-    <t t-name="coretax_integration.IsianDokumen">
+    <t t-name="coretax_integration.IsianDokumen" owl="1">
         <section class="o_isi_bagian o_isi_dokumen">
             <h2 class="o_isi_bagian_judul">Dokumen pendukung</h2>
             <p t-if="this.state.memuat" class="o_isi_memuat px-3 pt-2" role="status">Memuat daftar berkas…</p>
@@ -291,7 +291,7 @@
         </section>
     </t>
 
-    <t t-name="coretax_integration.IsianField">
+    <t t-name="coretax_integration.IsianField" owl="1">
         <div t-att-class="this.kelas" t-att-data-kunci="this.def.kunci">
             <span t-if="this.kontrol === 'objek'" class="o_isi_objek">Isian rinci, hanya bisa diubah di PajakMu</span>
             <select t-elif="this.kontrol === 'yaTidak'" class="o_input form-select" t-att-id="this.props.idKolom"

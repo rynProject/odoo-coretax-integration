@@ -1,11 +1,10 @@
 /** @odoo-module **/
-import { Component, onWillStart, proxy, useProps } from "@odoo/owl";
+import { Component, onWillStart, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { localization } from "@web/core/l10n/localization";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { useSetupAction } from "@web/search/action_hook";
-import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
+import { useSetupAction } from "@web/webclient/actions/action_hook";
 
 import { IsianDokumen } from "./isian_dokumen";
 import { IsianInduk } from "./isian_induk";
@@ -45,11 +44,19 @@ export function indeksFormulir(formulir) {
     return { defs, defsInduk, tabel };
 }
 
+// Odoo 16: ConfirmationDialog belum punya prop dismiss, dan menutup lewat X atau Escape menjalankan cancel (di sini
+// "Buang perubahan"). Dialog tanya hanya ditutup, jadi onClose menjawab "batal" dan perubahan tetap di layar.
+class TanyaDialog extends ConfirmationDialog {
+    setup() {
+        super.setup();
+        this.env.dialogData.close = () => this.props.close();
+    }
+}
+
 export class CoretaxSptTahunanIsian extends Component {
     static template = "coretax_integration.SptTahunanIsian";
     static components = { IsianDokumen, IsianInduk, IsianLampiran };
-    // Owl 3 mengabaikan `static props` dan menolaknya; skema props lewat useProps.
-    props = useProps(standardActionServiceProps);
+    static props = ["*"];
 
     setup() {
         this.orm = useService("orm");
@@ -60,7 +67,7 @@ export class CoretaxSptTahunanIsian extends Component {
         this.fmt = { decimalPoint: localization.decimalPoint, thousandsSep: localization.thousandsSep };
         this.indeks = { defs: {}, defsInduk: {}, tabel: {} };
         this.urutBaru = 0;
-        this.state = proxy({
+        this.state = useState({
             memuat: true,
             galatMuat: "",
             menyimpan: false,
@@ -472,14 +479,13 @@ export class CoretaxSptTahunanIsian extends Component {
     // ── navigasi ──────────────────────────────────────────────────────
     tanya(body, confirmLabel, cancelLabel) {
         return new Promise((resolve) => {
-            this.dialog.add(ConfirmationDialog, {
+            this.dialog.add(TanyaDialog, {
                 title: "Isi SPT",
                 body,
                 confirmLabel,
                 cancelLabel,
                 confirm: () => resolve("ya"),
                 cancel: () => resolve("tidak"),
-                dismiss: () => resolve("batal"),
             }, { onClose: () => resolve("batal") });
         });
     }

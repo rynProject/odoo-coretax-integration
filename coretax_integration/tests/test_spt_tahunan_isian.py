@@ -116,7 +116,7 @@ class IsianCommon(CoretaxTestCommon):
         for xmlid in xmlids:
             groups |= self.env.ref(xmlid)
         return self.env["res.users"].create({"name": login, "login": login, "company_id": company.id,
-                                             "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+                                             "company_ids": [(6, 0, company.ids)], "groups_id": [(6, 0, groups.ids)]})
 
     def _routes(self, isian=None, formulir=None):
         return {("GET", f"{BASE}/isian"): (200, {"isian": isian or spt_isian()}),
@@ -407,8 +407,9 @@ class TestSptTahunanIsianAksi(IsianCommon):
         arch = etree.fromstring(self.Spt.get_view(view_type="form")["arch"])
         button = arch.xpath("//header/button[@name='action_open_isian']")
         self.assertEqual(len(button), 1)
-        self.assertEqual(button[0].get("invisible"),
-                         "not isian_tersedia or stage in ('KONSEP_PROSES', 'KONSEP_GAGAL', 'KONSEP_SIAP')")
+        # Odoo 16: attrs -> modifiers (JSON)
+        self.assertEqual(json.loads(button[0].get("modifiers"))["invisible"],
+                         ["|", ["isian_tersedia", "=", False], ["stage", "in", ["KONSEP_PROSES", "KONSEP_GAGAL", "KONSEP_SIAP"]]])
         self.assertEqual(button[0].get("string"), "Isi SPT")
 
 

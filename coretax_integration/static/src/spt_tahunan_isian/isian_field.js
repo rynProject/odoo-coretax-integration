@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, proxy, useProps } from "@odoo/owl";
+import { Component, useState } from "@odoo/owl";
 
 import { bacaTeks, bisaDikirim, samaNilai, teksNilai } from "./isian_nilai";
 
@@ -8,11 +8,10 @@ import { bacaTeks, bisaDikirim, samaNilai, teksNilai } from "./isian_nilai";
 // {baris, kolom} untuk tabel).
 export class IsianField extends Component {
     static template = "coretax_integration.IsianField";
-    // Owl 3: skema props lewat useProps (static props ditolak).
-    props = useProps();
+    static props = ["*"];
 
     setup() {
-        this.lokal = proxy({ teks: null, galat: "" });
+        this.lokal = useState({ teks: null, galat: "" });
     }
 
     get def() {

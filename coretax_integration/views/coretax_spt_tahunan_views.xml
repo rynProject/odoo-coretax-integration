@@ -100,6 +100,7 @@
                     <field name="cadangan_ada" invisible="1"/>
                     <field name="can_send" invisible="1"/>
                     <field name="billing_active" invisible="1"/>
+                    <field name="isian_tersedia" invisible="1"/>
                     <notebook>
                         <page string="ID billing" attrs="{'invisible': [('billing_ids', '=', [])]}">
                             <field name="billing_ids" readonly="1">
