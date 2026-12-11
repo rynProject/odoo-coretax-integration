@@ -30,6 +30,13 @@ class TestLawanTransaksi(CoretaxTestCommon):
             "email": "pajak@pelanggan.test", "negara": "IDN",
         })
 
+    def test_payload_headquarters_tku_000000_is_left_empty(self):
+        # Odoo 19 mengosongkan TKU kantor pusat, tetapi 000000 dari Odoo 18 (bawaan lama) ikut terbawa saat upgrade
+        self.partner_a.l10n_id_tku = "000000"
+        self.assertEqual(self.partner_a._coretax_counterparty_payload(self.connection)["nitku"], "")
+        self.partner_a.l10n_id_tku = "000001"
+        self.assertEqual(self.partner_a._coretax_counterparty_payload(self.connection)["nitku"], "1234567890123457000001")
+
     def test_payload_follows_custom_field_mapping(self):
         # mis. NPWP disimpan di field lain (field kustom/Studio) - di sini memakai `ref`
         self.connection.map_npwp_field_id = self.env["ir.model.fields"]._get("res.partner", "ref")

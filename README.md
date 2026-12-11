@@ -356,6 +356,10 @@ perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
 
+Versi 19.0.1.19.1: TKU kontak `000000` (kantor pusat, bawaan Odoo 18 ke bawah yang ikut terbawa saat upgrade ke
+Odoo 19) tidak lagi dikirim sebagai NITKU saat kontak didaftarkan sebagai lawan transaksi PajakMu; PajakMu memakai
+TKU utama lawan transaksi, sama seperti e-Faktur. Tidak butuh PajakMu yang lebih baru dan tidak ada migrasi data.
+
 Versi 19.0.1.19.0: **Ringkasan** menjadi dashboard masa pajak (lihat **Ringkasan** di tabel fitur). Pita masa di atas
 memuat PPN keluaran disetujui, PPN masukan dikreditkan (menurut masa kredit), perkiraan kurang atau lebih bayar, dan tahap
 SPT Masa PPN. Faktur berkode transaksi 02, 03, 07, dan 08 tidak masuk perkiraan karena PPN-nya tidak disetor penjual.
