@@ -78,7 +78,9 @@ Hak akses ada dua tingkat:
 - Akun PajakMu dengan **paket Business atau lebih tinggi**, karena paket Starter tidak mencakup Public API.
 - API key PajakMu yang dibuat oleh **Owner/Admin Pajak**, dengan izin `faktur:baca`, `faktur:tulis`, `faktur:kirim`,
   `bupot:tulis`, `master:baca`, dan `status:baca` (kunci lama dengan `bupot:*` tetap diterima). Prefiks `ak_…` atau
-  alias `sk_…`.
+  alias `sk_…`. Untuk faktur masukan dan SPT tambahkan `faktur:kredit` (pengkreditan faktur masukan dan Dokumen Lain
+  masukan), `spt:baca` (membaca SPT Masa, SPT Tahunan, dan isiannya), `spt:kirim` (membuat konsep, menyimpan isian,
+  mengunggah dokumen pendukung, dan mengirim SPT Tahunan), dan `billing:tulis` (ID billing PPh Pasal 29).
 - API key per entitas mewakili satu NPWP. API key **tingkat grup** juga bisa: isi **NPWP entitas** di Koneksi PajakMu
   tiap perusahaan (dikirim sebagai header `X-PajakMu-NPWP`).
 - Modul mengikuti Public API PajakMu terbaru (lihat **Upgrade**).
@@ -355,6 +357,11 @@ Versi 19.0.1.9.0: menu **Dokumen Lain** (isi, impor CSV/XLSX, kirim ke DJP, stat
 perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol **Kirim ke DJP** menampilkan pesan
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
+
+Versi 19.0.1.19.2: kepala kolom nomor baris di tabel lampiran layar **Isi SPT** tampil "No."; sebelumnya pengguna
+berbahasa Indonesia melihat "Tidak" karena Odoo menerjemahkan "No" sebagai jawaban ya/tidak. Halaman Odoo Apps dan
+ringkasan modul diperbarui mengikuti fitur 1.13 sampai 1.19. Tidak butuh PajakMu yang lebih baru dan tidak ada migrasi
+data.
 
 Versi 19.0.1.19.1: TKU kontak `000000` (kantor pusat, bawaan Odoo 18 ke bawah yang ikut terbawa saat upgrade ke
 Odoo 19) tidak lagi dikirim sebagai NITKU saat kontak didaftarkan sebagai lawan transaksi PajakMu; PajakMu memakai
