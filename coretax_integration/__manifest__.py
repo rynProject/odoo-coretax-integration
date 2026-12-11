@@ -140,6 +140,9 @@ Data baris e-Faktur memakai penyusun data bawaan Odoo
             "coretax_integration/static/src/spt_tahunan_isian/isian.xml",
             "coretax_integration/static/src/spt_tahunan_isian/isian.scss",
         ],
+        "web.assets_tests": [
+            "coretax_integration/static/tests/tours/spt_tahunan_isian_tour.js",
+        ],
     },
     "images": ["static/description/banner.png"],
     "application": True,
