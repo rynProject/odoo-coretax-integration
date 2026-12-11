@@ -62,13 +62,13 @@
 
                     <section t-if="this.state.tab === 'induk'" class="o_isi_panel" role="tabpanel">
                         <IsianInduk t-key="this.state.putaran" formulir="this.state.formulir" induk="this.state.isian.induk"
-                                    lokal="this.state.lokalInduk" galat="this.state.galat.kolom" disabled="this.bacaSaja"
+                                    lokal="this.state.lokalInduk" galat="this.state.galat.kolom" disabled="this.terkunci"
                                     fmt="this.fmt" onUbah="this.onUbahInduk" onGalat="this.onGalatLokal"/>
                     </section>
                     <section t-if="this.state.tab === 'lampiran'" class="o_isi_panel" role="tabpanel">
                         <IsianLampiran t-key="this.state.putaran" formulir="this.state.formulir" isian="this.state.isian"
                                        lampiran="this.state.lampiran" lokalInduk="this.state.lokalInduk"
-                                       lokalTabel="this.state.lokalTabel" galat="this.state.galat" disabled="this.bacaSaja"
+                                       lokalTabel="this.state.lokalTabel" galat="this.state.galat" disabled="this.terkunci"
                                        fmt="this.fmt" menyimpan="this.state.menyimpan" onPilih="this.onPilihLampiran"
                                        onUbahInduk="this.onUbahInduk" onGalat="this.onGalatLokal" onUbahSel="this.onUbahSel"
                                        onTambah="this.onTambahBaris" onHapus="this.onHapusBaris" onBuka="this.onBukaBaris"
