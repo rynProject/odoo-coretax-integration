@@ -116,7 +116,7 @@ class IsianCommon(CoretaxTestCommon):
         for xmlid in xmlids:
             groups |= self.env.ref(xmlid)
         return self.env["res.users"].create({"name": login, "login": login, "company_id": company.id,
-                                             "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
+                                             "company_ids": [(6, 0, company.ids)], "groups_id": [(6, 0, groups.ids)]})
 
     def _routes(self, isian=None, formulir=None):
         return {("GET", f"{BASE}/isian"): (200, {"isian": isian or spt_isian()}),

@@ -397,7 +397,8 @@ class CoretaxSptTahunan(models.Model):
         self.ensure_one()
         if not self.env.user.has_group(USER_GROUP):
             raise AccessError(_("Hanya Pengguna Coretax yang boleh membuka atau mengubah isian SPT Tahunan."))
-        self.check_access("read")
+        self.check_access_rights("read")
+        self.check_access_rule("read")
 
     def _apply_isian(self, isian):
         self._apply_spt({key: isian[key] for key in ISIAN_HEADER_KEYS if key in isian})

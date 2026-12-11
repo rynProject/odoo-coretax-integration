@@ -4,18 +4,21 @@ import { registry } from "@web/core/registry";
 // Kolom isian menyimpan nilainya pada event change (saat kolom ditinggalkan), jadi langkah isi memicunya langsung.
 function isi(nilai) {
     return function () {
-        this.anchor.value = nilai;
-        this.anchor.dispatchEvent(new Event("change", { bubbles: true }));
+        const input = this.$anchor[0];
+        input.value = nilai;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
     };
 }
 
 registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
+    test: true,
     steps: () => [
         {
             content: "Catat pendengar beforeunload yang dipasang layar Isi SPT",
             trigger: ".o_form_view button[name='action_open_isian']",
             run() {
                 const asli = window.addEventListener;
+                window.__isiAddEventListener = asli;
                 window.__isiBeforeUnload = [];
                 window.addEventListener = function (type, fn, ...rest) {
                     if (type === "beforeunload") {
@@ -33,17 +36,28 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Ubah tarif di tab Induk",
             trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'] select",
-            run: "select B",
+            run: "text B",
         },
         {
             content: "Kolom yang berubah ditandai",
             trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'].o_isi_berubah",
+            isCheck: true,
+        },
+        {
+            // Runner tour Odoo 17 memasang pendengar beforeunload sendiri sebelum menjalankan setiap `run`; pendengar
+            // langkah berikutnya tidak boleh ikut tercatat (bila dipanggil, langkahnya dianggap memuat ulang halaman).
+            content: "Berhenti mencatat pendengar beforeunload",
+            trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'].o_isi_berubah",
+            run() {
+                window.addEventListener = window.__isiAddEventListener;
+            },
         },
         {
             content: "Menutup tab browser saat ada perubahan meminta konfirmasi",
             trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'].o_isi_berubah",
             run() {
-                // Tidak di-dispatch ke window: runner tour menganggap setiap beforeunload sebagai galat.
+                // Tidak di-dispatch ke window: runner tour Odoo 17 lalu menganggap langkah ini memuat ulang halaman dan
+                // tidak melanjutkan tour.
                 const ev = new Event("beforeunload", { cancelable: true });
                 for (const fn of window.__isiBeforeUnload || []) {
                     fn.call(window, ev);
@@ -61,10 +75,12 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Isian terkunci selama menyimpan",
             trigger: ".o_coretax_isian [data-kunci='MainForm.TaxRate'] select:disabled",
+            isCheck: true,
         },
         {
             content: "Versi isian baru dari PajakMu",
             trigger: ".o_isi_meta:contains(Versi isian 4)",
+            isCheck: true,
         },
         {
             content: "Buka tab Lampiran",
@@ -99,6 +115,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Baris baru tersimpan",
             trigger: ".o_isi_meta:contains(Versi isian 5)",
+            isCheck: true,
         },
         {
             content: "Buka tab Dokumen pendukung",
@@ -109,7 +126,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             content: "Unggah laporan keuangan (PDF)",
             trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_unggah",
             run() {
-                const input = this.anchor.querySelector("input[type='file']");
+                const input = this.$anchor[0].querySelector("input[type='file']");
                 const data = new DataTransfer();
                 data.items.add(new File(["%PDF-1.4 laporan"], "lk.pdf", { type: "application/pdf" }));
                 input.files = data.files;
@@ -119,6 +136,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Nama berkas tampil di slotnya",
             trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_berkas:contains(lk.pdf)",
+            isCheck: true,
         },
     ],
 });
