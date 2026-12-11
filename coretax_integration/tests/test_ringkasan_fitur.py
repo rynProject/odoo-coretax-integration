@@ -218,3 +218,140 @@ class TestRingkasanFitur(DokumenLainCommon):
                 self.assertEqual(rows, stat["count"], f"{feature['key']}.{stat['key']}: kartu {stat['count']}, daftar {rows}")
                 checked += 1
         self.assertGreater(checked, 10)
+
+
+@tagged("post_install", "-at_install", "post_install_l10n")
+class TestRingkasanMasa(DokumenLainCommon):
+    """Ringkasan Coretax sebagai dashboard: 12 masa terakhir (PPN keluaran, PPN masukan dikreditkan, perkiraan
+    kurang bayar) dan tahap SPT Masa per jenis. Semua angka dari data Odoo perusahaan aktif."""
+
+    def _periods(self, user=None):
+        Faktur = self.env["coretax.faktur"]
+        data = (Faktur.with_user(user) if user else Faktur).get_dashboard_data()
+        return {p["key"]: p for p in data["periods"]}
+
+    def _faktur(self, invoice_date, state="approved", ppn=11000, dpp=100000, kode="01"):
+        return self.env["coretax.faktur"].create({
+            "move_id": self._invoice(invoice_date=invoice_date).id, "state": state, "total_ppn": ppn, "total_dpp": dpp,
+            "kd_jenis_transaksi": kode})
+
+    def _masukan(self, state, ppn, masa_pajak=10, tahun_pajak=2026, masa_kredit=0, tahun_kredit=0, company=None):
+        count = self.env["coretax.faktur.masukan"].sudo().search_count([])
+        return self.env["coretax.faktur.masukan"].sudo().create({
+            "company_id": (company or self.env.company).id, "aksatax_id": f"{count:08d}-0000-4000-8000-000000000000",
+            "nomor_faktur": f"FM{count}", "state": state, "nilai_ppn": ppn, "masa_pajak": masa_pajak,
+            "tahun_pajak": tahun_pajak, "masa_kredit": masa_kredit, "tahun_kredit": tahun_kredit})
+
+    def _spt(self, jenis, masa, stage, tahun=2026, **vals):
+        return self.env["coretax.spt"].sudo().create({
+            "company_id": self.env.company.id, "jenis": jenis, "masa": masa, "tahun": tahun, "stage": stage, **vals})
+
+    @freeze_time("2026-10-25")
+    def test_twelve_periods_end_at_current_month(self):
+        data = self.env["coretax.faktur"].get_dashboard_data()
+        keys = [p["key"] for p in data["periods"]]
+        self.assertEqual(len(keys), 12)
+        self.assertEqual((keys[0], keys[-1]), ("2025-11", "2026-10"))
+        self.assertEqual(data["periods"][-1]["start"], "2026-10-01")
+        self.assertEqual([j["key"] for j in data["spt_jenis"]], ["ppn", "pph21", "unifikasi"])
+
+    @freeze_time("2026-10-25")
+    def test_empty_periods_are_zero_and_without_spt(self):
+        period = self._periods()["2026-10"]
+        self.assertEqual((period["keluaran_count"], period["keluaran_ppn"], period["masukan_ppn"], period["ppn_net"]),
+                         (0, 0, 0, 0))
+        self.assertEqual(period["spt"], {"ppn": False, "pph21": False, "unifikasi": False})
+
+    @freeze_time("2026-10-25")
+    def test_keluaran_counts_approved_by_invoice_month(self):
+        self._faktur("2026-10-02", ppn=11000, dpp=100000)
+        self._faktur("2026-10-20", ppn=22000, dpp=200000)
+        self._faktur("2026-10-21", state="draft", ppn=99000)
+        self._faktur("2026-10-22", state="rejected", ppn=99000)
+        self._faktur("2026-09-30", ppn=5500, dpp=50000)
+        periods = self._periods()
+        october = periods["2026-10"]
+        self.assertEqual((october["keluaran_count"], october["keluaran_dpp"], october["keluaran_ppn"]), (2, 300000, 33000))
+        self.assertEqual((periods["2026-09"]["keluaran_count"], periods["2026-09"]["keluaran_ppn"]), (1, 5500))
+
+    @freeze_time("2026-10-25")
+    def test_ppn_not_collected_by_seller_is_left_out_of_estimate(self):
+        """Kode 02/03 dipungut pemungut, 07 tidak dipungut, 08 dibebaskan: tidak menambah kurang bayar penjual."""
+        self._faktur("2026-10-02", ppn=11000, kode="01")
+        for kode in ("02", "03", "07", "08"):
+            self._faktur("2026-10-03", ppn=1000, kode=kode)
+        self._faktur("2026-10-04", ppn=2000, kode="TD.00304")  # bentuk kode Coretax
+        october = self._periods()["2026-10"]
+        self.assertEqual((october["keluaran_count"], october["keluaran_ppn"]), (6, 17000))
+        self.assertEqual(october["keluaran_ppn_pungut"], 13000)
+        self.assertEqual(october["ppn_net"], 13000)
+
+    @freeze_time("2026-10-25")
+    def test_masukan_counts_credited_by_credit_period(self):
+        self._faktur("2026-10-02", ppn=50000)
+        self._masukan("dikreditkan", 12000, masa_pajak=9, masa_kredit=10, tahun_kredit=2026)  # dikreditkan di Oktober
+        self._masukan("dikreditkan", 3000, masa_pajak=10)  # tanpa masa kredit: ikut masa pajaknya
+        self._masukan("dikreditkan", 7000, masa_pajak=9)
+        self._masukan("tidak_dikreditkan", 40000, masa_pajak=10)
+        self._masukan("prepopulated", 40000, masa_pajak=10)
+        periods = self._periods()
+        october = periods["2026-10"]
+        self.assertEqual((october["masukan_count"], october["masukan_ppn"]), (2, 15000))
+        self.assertEqual(october["ppn_net"], 35000)  # perkiraan kurang bayar
+        self.assertEqual((periods["2026-09"]["masukan_ppn"], periods["2026-09"]["ppn_net"]), (7000, -7000))  # lebih bayar
+
+    @freeze_time("2026-10-25")
+    def test_spt_stage_per_jenis(self):
+        self._spt("ppn", 9, "POSTED", pembetulan=1, nominal=175000)
+        self._spt("pph21", 9, "FAILED")
+        self._spt("unifikasi", 10, "BELUM")
+        self._spt("ppn", 9, "REPORTED", tahun=2025)  # di luar 12 masa
+        periods = self._periods()
+        ppn = periods["2026-09"]["spt"]["ppn"]
+        self.assertEqual((ppn["stage"], ppn["label"], ppn["nominal"], ppn["pembetulan"]),
+                         ("POSTED", "Konsep siap dikirim", 175000, 1))
+        self.assertTrue(ppn["id"])
+        self.assertEqual(periods["2026-09"]["spt"]["pph21"]["stage"], "FAILED")
+        self.assertFalse(periods["2026-09"]["spt"]["unifikasi"])
+        self.assertEqual(periods["2026-10"]["spt"]["unifikasi"]["stage"], "BELUM")
+        self.assertFalse(periods["2025-11"]["spt"]["ppn"])
+
+    @freeze_time("2026-10-25")
+    def test_other_company_left_out_of_periods(self):
+        other = self.env["res.company"].create({"name": "Perusahaan Lain"})
+        self._masukan("dikreditkan", 9000, masa_pajak=10, company=other)
+        self.env["coretax.spt"].sudo().create({"company_id": other.id, "jenis": "ppn", "masa": 10, "tahun": 2026,
+                                               "stage": "REPORTED"})
+        october = self._periods()["2026-10"]
+        self.assertEqual((october["masukan_ppn"], october["spt"]["ppn"]), (0, False))
+
+    @freeze_time("2026-10-25")
+    def test_plain_coretax_user_can_load_periods(self):
+        user = self._user("rk_masa", "coretax_integration.group_coretax_user", "account.group_account_invoice",
+                          "base.group_user")
+        self._faktur("2026-10-02", ppn=11000)
+        self._spt("ppn", 10, "DRAFT")
+        october = self._periods(user)["2026-10"]
+        self.assertEqual((october["keluaran_ppn"], october["spt"]["ppn"]["stage"]), (11000, "DRAFT"))
+
+    @freeze_time("2026-10-25")
+    def test_template_uses_only_known_period_keys(self):
+        """Tidak ada Chrome untuk uji JS: setiap kunci masa (`p.`) dan SPT (`cell.`) di templat harus ada di data."""
+        import re
+        from pathlib import Path
+
+        from odoo.tools import file_path
+
+        template = (Path(file_path("coretax_integration/static/src/dashboard")) / "coretax_dashboard.xml").read_text()
+        script = (Path(file_path("coretax_integration/static/src/dashboard")) / "coretax_dashboard.js").read_text()
+        self._spt("ppn", 10, "DRAFT")
+        data = self.env["coretax.faktur"].get_dashboard_data()
+        period = data["periods"][-1]
+        known = set(period) | {"label", "short", "selected"}  # turunan di JS (lihat `periodRows`)
+        used = re.findall(r"\bp\.(\w+)", template) + re.findall(r"\bp\.(\w+)", script)
+        self.assertTrue(used)
+        for key in used:
+            self.assertIn(key, known, f"p.{key} tidak ada di data periods")
+        spt_known = set(period["spt"]["ppn"]) | {"jenis", "period", "tone", "title"}
+        for key in re.findall(r"\bcell\.(\w+)", template):
+            self.assertIn(key, spt_known, f"cell.{key} tidak ada di data SPT")

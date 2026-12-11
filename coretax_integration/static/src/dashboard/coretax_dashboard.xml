@@ -83,44 +83,91 @@
                         </div>
                     </section>
 
-                    <div class="o_ctx_top">
-                        <!-- yang perlu dikerjakan: pusat halaman -->
-                        <section class="o_ctx_panel o_ctx_todo" aria-labelledby="o_ctx_todo_title">
-                            <div class="o_ctx_panel_head">
-                                <h2 id="o_ctx_todo_title">Yang perlu dikerjakan</h2>
-                                <span t-if="this.state.loading" class="o_ctx_head_note" aria-live="polite">Memperbarui…</span>
+                    <!-- masa pajak terpilih: empat angka buku; perkiraan kurang/lebih bayar adalah titik fokus halaman -->
+                    <section t-if="this.period" class="o_ctx_panel o_ctx_masa" aria-labelledby="o_ctx_masa_title">
+                        <div class="o_ctx_panel_head o_ctx_masa_head">
+                            <h2 id="o_ctx_masa_title">Masa pajak <t t-out="this.periodLabel(this.period)"/></h2>
+                            <div class="o_ctx_masa_nav" role="group" aria-label="Pilih masa pajak">
+                                <button type="button" class="btn btn-secondary btn-sm" t-on-click="() => this.stepPeriod(-1)"
+                                        t-att-disabled="this.periodIndex === 0">Masa sebelumnya</button>
+                                <button type="button" class="btn btn-secondary btn-sm" t-on-click="() => this.stepPeriod(1)"
+                                        t-att-disabled="this.periodIndex === this.d.periods.length - 1">Masa berikutnya</button>
                             </div>
-                            <t t-if="this.actionGroups.length">
-                                <div t-foreach="this.actionGroups" t-as="g" t-key="g.key" t-attf-class="o_ctx_group is-{{ g.tone }}">
-                                    <h3 t-out="g.title"/>
-                                    <ul class="o_ctx_task_list">
-                                        <li t-foreach="g.rows" t-as="row" t-key="row.key" class="o_ctx_task">
-                                            <span class="o_ctx_task_count" t-out="row.count"/>
-                                            <span class="o_ctx_task_text">
-                                                <b t-out="row.title"/>
-                                                <small t-if="row.detail" t-out="row.detail"/>
-                                            </span>
-                                            <button type="button" t-attf-class="btn btn-sm {{ row.primary ? 'btn-primary' : 'btn-secondary' }}"
-                                                    t-on-click="() => row.run()" t-att-disabled="this.state.busy !== ''"
-                                                    t-att-aria-busy="row.busy and this.state.busy === row.busy ? 'true' : 'false'"
-                                                    t-att-aria-label="row.verb + ': ' + row.title">
-                                                <t t-if="row.busy and this.state.busy === row.busy" t-out="row.busyVerb"/>
-                                                <t t-else="" t-out="row.verb"/>
+                        </div>
+                        <dl class="o_ctx_figures">
+                            <div class="o_ctx_figure">
+                                <dt>PPN keluaran disetujui</dt>
+                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.keluaran_ppn)"/>
+                                <dd class="o_ctx_figure_note">
+                                    <t t-out="this.period.keluaran_count"/> e-Faktur, DPP <t t-out="this.money(this.period.keluaran_dpp)"/>
+                                </dd>
+                                <dd t-if="this.notCollected" class="o_ctx_figure_note">
+                                    <t t-out="this.money(this.notCollected)"/> tidak dipungut sendiri (kode 02, 03, 07, 08)
+                                </dd>
+                            </div>
+                            <div class="o_ctx_figure">
+                                <dt>PPN masukan dikreditkan</dt>
+                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.masukan_ppn)"/>
+                                <dd class="o_ctx_figure_note"><t t-out="this.period.masukan_count"/> faktur masukan, menurut masa kredit</dd>
+                            </div>
+                            <div t-attf-class="o_ctx_figure o_ctx_net is-{{ this.net.tone }}">
+                                <dt t-out="this.net.label"/>
+                                <dd class="o_ctx_figure_value" t-out="this.money(this.net.amount)"/>
+                                <dd class="o_ctx_figure_note">PPN keluaran yang dipungut sendiri dikurangi PPN masukan. Angka resmi ada di SPT Masa PPN.</dd>
+                            </div>
+                            <div class="o_ctx_figure">
+                                <dt>SPT Masa PPN</dt>
+                                <t t-if="this.period.spt.ppn">
+                                    <dd><span t-attf-class="o_ctx_state_tag is-{{ this.sptTone(this.period.spt.ppn.stage) }}" t-out="this.period.spt.ppn.label"/></dd>
+                                    <dd t-if="this.period.spt.ppn.nominal" class="o_ctx_figure_note">
+                                        Kurang bayar di SPT <t t-out="this.money(this.period.spt.ppn.nominal)"/>
+                                    </dd>
+                                    <dd><button type="button" class="btn btn-link btn-sm o_ctx_figure_link" t-on-click="() => this.openSpt(this.period.spt.ppn.id)">
+                                        Buka SPT Masa PPN</button></dd>
+                                </t>
+                                <t t-else="">
+                                    <dd class="o_ctx_figure_note">Belum ada di Odoo untuk masa ini.</dd>
+                                    <dd><button type="button" class="btn btn-link btn-sm o_ctx_figure_link" t-on-click="() => this.openSptSync()">
+                                        Baca SPT Masa dari PajakMu</button></dd>
+                                </t>
+                            </div>
+                        </dl>
+                    </section>
+
+                    <div class="o_ctx_top">
+                        <div class="o_ctx_main">
+                            <!-- grafik: berapa PPN keluaran dan masukan tiap masa; klik kolom memilih masa di atas -->
+                            <section class="o_ctx_panel o_ctx_chart" aria-labelledby="o_ctx_chart_title">
+                                <div class="o_ctx_panel_head">
+                                    <h2 id="o_ctx_chart_title">PPN keluaran dan masukan per masa</h2>
+                                    <span class="o_ctx_head_note">Klik kolom untuk memilih masa</span>
+                                </div>
+                                <t t-if="this.chartMax">
+                                    <ul class="o_ctx_legend o_ctx_chart_legend" aria-hidden="true">
+                                        <li><span class="o_ctx_swatch is-out"/><span class="o_ctx_legend_label">PPN keluaran disetujui</span></li>
+                                        <li><span class="o_ctx_swatch is-in"/><span class="o_ctx_legend_label">PPN masukan dikreditkan</span></li>
+                                    </ul>
+                                    <ol class="o_ctx_bars">
+                                        <li t-foreach="this.periodRows" t-as="p" t-key="p.key">
+                                            <button type="button" t-attf-class="o_ctx_bar_group {{ p.selected ? 'is-selected' : '' }}"
+                                                    t-on-click="() => this.selectPeriod(p.key)" t-att-aria-pressed="p.selected ? 'true' : 'false'"
+                                                    t-att-aria-label="this.periodSummary(p)" t-att-title="this.periodSummary(p)">
+                                                <span class="o_ctx_bar_pair" aria-hidden="true">
+                                                    <span t-attf-class="o_ctx_bar_col is-out {{ p.keluaran_ppn ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.keluaran_ppn) }}%"/>
+                                                    <span t-attf-class="o_ctx_bar_col is-in {{ p.masukan_ppn ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.masukan_ppn) }}%"/>
+                                                </span>
+                                                <span class="o_ctx_bar_label" aria-hidden="true" t-out="p.short"/>
                                             </button>
                                         </li>
-                                    </ul>
-                                </div>
-                            </t>
-                            <div t-else="" class="o_ctx_clear">
-                                <p class="o_ctx_clear_title">Tidak ada yang menunggu.</p>
-                                <p class="o_ctx_muted">
-                                    Tidak ada e-Faktur atau dokumen yang ditolak, belum dikirim, atau datanya kurang.
-                                    <t t-if="this.d.connection and this.d.connection.last_sync">Angka ini dihitung dari status yang diambil <t t-out="this.ago(this.d.connection.last_sync)"/>.</t>
+                                    </ol>
+                                    <p class="o_ctx_muted o_ctx_chart_scale">Kolom tertinggi <t t-out="this.money(this.chartMax)"/>.</p>
+                                </t>
+                                <p t-else="" class="o_ctx_muted o_ctx_empty">
+                                    Belum ada e-Faktur disetujui atau faktur masukan dikreditkan dalam 12 masa terakhir. Grafik terisi
+                                    setelah e-Faktur pertama disetujui DJP atau faktur masukan dikreditkan.
                                 </p>
-                            </div>
-                        </section>
+                            </section>
 
-                        <div class="o_ctx_side">
                             <!-- alur e-Faktur: rel dari faktur Odoo sampai disetujui DJP -->
                             <section class="o_ctx_panel o_ctx_flow" aria-labelledby="o_ctx_flow_title">
                                 <div class="o_ctx_panel_head">
@@ -140,42 +187,83 @@
                                 </ol>
                             </section>
 
-                            <!-- masa pajak berjalan: buku kecil -->
-                            <section class="o_ctx_panel o_ctx_period" aria-labelledby="o_ctx_period_title">
+                            <!-- kotak pelaporan: satu baris per jenis SPT Masa, satu kotak per masa -->
+                            <section class="o_ctx_panel o_ctx_compliance" aria-labelledby="o_ctx_compliance_title">
                                 <div class="o_ctx_panel_head">
-                                    <h2 id="o_ctx_period_title">Masa pajak <t t-out="this.monthLabel"/></h2>
+                                    <h2 id="o_ctx_compliance_title">Pelaporan SPT Masa</h2>
+                                    <span class="o_ctx_head_note">tahap terakhir yang dibaca dari PajakMu</span>
                                 </div>
-                                <p class="o_ctx_muted o_ctx_period_note">e-Faktur keluaran menurut tanggal faktur.</p>
-                                <dl class="o_ctx_ledger">
-                                    <div>
-                                        <dt>e-Faktur disetujui</dt>
-                                        <dd t-out="this.d.month.approved"/>
-                                    </div>
-                                    <div>
-                                        <dt>DPP disetujui</dt>
-                                        <dd t-out="this.money(this.d.month.dpp)"/>
-                                    </div>
-                                    <div>
-                                        <dt>PPN disetujui</dt>
-                                        <dd class="is-total" t-out="this.money(this.d.month.ppn)"/>
-                                    </div>
-                                </dl>
-                                <t t-if="this.monthTotal">
-                                    <h3 class="o_ctx_sub">Status <t t-out="this.monthTotal"/> e-Faktur masa ini</h3>
-                                    <div class="o_ctx_bar" aria-hidden="true">
-                                        <span t-foreach="this.monthBar" t-as="seg" t-key="seg.state" t-attf-class="is-{{ seg.tone }}"
-                                              t-attf-style="width: {{ seg.width }}%"/>
-                                    </div>
-                                    <ul class="o_ctx_legend">
-                                        <li t-foreach="this.monthBar" t-as="seg" t-key="seg.state">
-                                            <span t-attf-class="o_ctx_swatch is-{{ seg.tone }}" aria-hidden="true"/>
-                                            <span class="o_ctx_legend_label" t-out="seg.label"/>
-                                            <b t-out="seg.count"/>
-                                        </li>
-                                    </ul>
-                                </t>
-                                <p t-else="" class="o_ctx_muted">Belum ada e-Faktur bertanggal bulan ini.</p>
+                                <table class="o_ctx_grid">
+                                    <caption class="visually-hidden">Tahap SPT Masa per jenis untuk 12 masa terakhir</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col"><span class="visually-hidden">Jenis SPT</span></th>
+                                            <th t-foreach="this.periodRows" t-as="p" t-key="p.key" scope="col"
+                                                t-attf-class="{{ p.selected ? 'is-selected' : '' }}" t-att-title="p.label">
+                                                <span aria-hidden="true" t-out="p.short"/>
+                                                <span class="visually-hidden" t-out="p.label"/>
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-foreach="this.d.spt_jenis" t-as="j" t-key="j.key">
+                                            <th scope="row" t-out="this.jenisShort(j.key)" t-att-title="j.label"/>
+                                            <td t-foreach="this.sptCells(j)" t-as="cell" t-key="cell.period.key"
+                                                t-attf-class="{{ cell.period.selected ? 'is-selected' : '' }}">
+                                                <button t-if="cell.id" type="button" t-attf-class="o_ctx_cell is-{{ cell.tone }}"
+                                                        t-on-click="() => this.openSpt(cell.id)" t-att-aria-label="cell.title" t-att-title="cell.title"/>
+                                                <span t-else="" class="o_ctx_cell is-none" role="img" t-att-aria-label="cell.title" t-att-title="cell.title"/>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <ul class="o_ctx_legend o_ctx_grid_legend">
+                                    <li><span class="o_ctx_cell is-success" aria-hidden="true"/><span class="o_ctx_legend_label">Dilaporkan</span></li>
+                                    <li><span class="o_ctx_cell is-info" aria-hidden="true"/><span class="o_ctx_legend_label">Konsep atau diproses</span></li>
+                                    <li><span class="o_ctx_cell is-warning" aria-hidden="true"/><span class="o_ctx_legend_label">Belum dibuat</span></li>
+                                    <li><span class="o_ctx_cell is-danger" aria-hidden="true"/><span class="o_ctx_legend_label">Gagal</span></li>
+                                    <li><span class="o_ctx_cell is-none" aria-hidden="true"/><span class="o_ctx_legend_label">Tidak ada di Odoo</span></li>
+                                </ul>
                             </section>
+                        </div>
+
+                        <div class="o_ctx_side">
+                            <!-- yang perlu dikerjakan: daftar tindakan harian, satu-satunya isi kolom samping -->
+                            <section class="o_ctx_panel o_ctx_todo" aria-labelledby="o_ctx_todo_title">
+                                <div class="o_ctx_panel_head">
+                                    <h2 id="o_ctx_todo_title">Yang perlu dikerjakan</h2>
+                                    <span t-if="this.state.loading" class="o_ctx_head_note" aria-live="polite">Memperbarui…</span>
+                                </div>
+                                <t t-if="this.actionGroups.length">
+                                    <div t-foreach="this.actionGroups" t-as="g" t-key="g.key" t-attf-class="o_ctx_group is-{{ g.tone }}">
+                                        <h3 t-out="g.title"/>
+                                        <ul class="o_ctx_task_list">
+                                            <li t-foreach="g.rows" t-as="row" t-key="row.key" class="o_ctx_task">
+                                                <span class="o_ctx_task_count" t-out="row.count"/>
+                                                <span class="o_ctx_task_text">
+                                                    <b t-out="row.title"/>
+                                                    <small t-if="row.detail" t-out="row.detail"/>
+                                                </span>
+                                                <button type="button" t-attf-class="btn btn-sm {{ row.primary ? 'btn-primary' : 'btn-secondary' }}"
+                                                        t-on-click="() => row.run()" t-att-disabled="this.state.busy !== ''"
+                                                        t-att-aria-busy="row.busy and this.state.busy === row.busy ? 'true' : 'false'"
+                                                        t-att-aria-label="row.verb + ': ' + row.title">
+                                                    <t t-if="row.busy and this.state.busy === row.busy" t-out="row.busyVerb"/>
+                                                    <t t-else="" t-out="row.verb"/>
+                                                </button>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </t>
+                                <div t-else="" class="o_ctx_clear">
+                                    <p class="o_ctx_clear_title">Tidak ada yang menunggu.</p>
+                                    <p class="o_ctx_muted">
+                                        Tidak ada e-Faktur atau dokumen yang ditolak, belum dikirim, atau datanya kurang.
+                                        <t t-if="this.d.connection and this.d.connection.last_sync">Angka ini dihitung dari status yang diambil <t t-out="this.ago(this.d.connection.last_sync)"/>.</t>
+                                    </p>
+                                </div>
+                            </section>
+
                         </div>
                     </div>
 
