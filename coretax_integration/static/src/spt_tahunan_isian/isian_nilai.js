@@ -247,3 +247,8 @@ export function galatKolom(details) {
     }
     return hasil;
 }
+
+/** Pesan galat RPC Odoo (UserError) atau galat lain untuk ditampilkan di layar. */
+export function pesanGalat(error) {
+    return (error && error.data && error.data.message) || (error && error.message) || String(error);
+}

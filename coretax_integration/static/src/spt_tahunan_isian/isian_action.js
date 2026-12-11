@@ -7,18 +7,17 @@ import { useService } from "@web/core/utils/hooks";
 import { useSetupAction } from "@web/search/action_hook";
 import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
+import { IsianDokumen } from "./isian_dokumen";
 import { IsianInduk } from "./isian_induk";
-import { galatKolom, ubahanInduk } from "./isian_nilai";
+import { BarisDialog, IsianLampiran, bodyUntuk, isianLampiran, tabelBerubah, tabelLampiran } from "./isian_lampiran";
+import { galatKolom, pesanGalat, ubahanInduk } from "./isian_nilai";
 
 // Layar Isi SPT Tahunan: isian induk, lampiran, dan dokumen pendukung langsung di PajakMu. Isian tidak disimpan di
 // Odoo; definisi form dan isian dibaca dari PajakMu lewat coretax.spt.tahunan.isian_buka.
 const MODEL = "coretax.spt.tahunan";
 export const PESAN_VERSI_BERUBAH = "Isian diubah di tempat lain. Muat ulang untuk melihat isian terbaru.";
-const galatKosong = () => ({ kode: "", pesan: "", kolom: {}, umum: [] });
-
-export function pesanGalat(error) {
-    return (error && error.data && error.data.message) || (error && error.message) || String(error);
-}
+// kolom: galat isian induk per kunci; tabel: galat sel per bagian, kunci "<baris>:<kolom>"
+const galatKosong = () => ({ kode: "", pesan: "", kolom: {}, umum: [], tabel: {} });
 
 /** Isian non-tabel per kunci (induk dan lampiran), dan kunci yang tampil di tab Induk. */
 export function indeksFormulir(formulir) {
@@ -34,17 +33,21 @@ export function indeksFormulir(formulir) {
     for (const def of formulir.induk.lainnya) {
         defs[def.kunci] = defsInduk[def.kunci] = def;
     }
+    const tabel = {};
     for (const lampiran of formulir.lampiran) {
         for (const def of lampiran.isian) {
             defs[def.kunci] = defs[def.kunci] || def;
         }
+        for (const t of lampiran.tabel) {
+            tabel[t.bagian] = t;
+        }
     }
-    return { defs, defsInduk };
+    return { defs, defsInduk, tabel };
 }
 
 export class CoretaxSptTahunanIsian extends Component {
     static template = "coretax_integration.SptTahunanIsian";
-    static components = { IsianInduk };
+    static components = { IsianDokumen, IsianInduk, IsianLampiran };
     // Owl 3 mengabaikan `static props` dan menolaknya; skema props lewat useProps.
     props = useProps(standardActionServiceProps);
 
@@ -55,7 +58,8 @@ export class CoretaxSptTahunanIsian extends Component {
         const action = this.props.action || {};
         this.sptId = (action.params && action.params.spt_id) || (action.context && action.context.active_id) || false;
         this.fmt = { decimalPoint: localization.decimalPoint, thousandsSep: localization.thousandsSep };
-        this.indeks = { defs: {}, defsInduk: {} };
+        this.indeks = { defs: {}, defsInduk: {}, tabel: {} };
+        this.urutBaru = 0;
         this.state = proxy({
             memuat: true,
             galatMuat: "",
@@ -77,6 +81,12 @@ export class CoretaxSptTahunanIsian extends Component {
         // rujukan tetap supaya kolom isian tidak dirender ulang hanya karena fungsi baru
         this.onUbahInduk = (kunci, nilai) => this.ubahInduk(kunci, nilai);
         this.onGalatLokal = (alamat, pesan) => this.tandaiGalatLokal(alamat, pesan);
+        this.onPilihLampiran = (kode) => this.pilihLampiran(kode);
+        this.onUbahSel = (alamat, nilai) => this.ubahSel(alamat, nilai);
+        this.onTambahBaris = (bagian) => this.tambahBaris(bagian);
+        this.onHapusBaris = (bagian, baris) => this.hapusBaris(bagian, baris);
+        this.onBukaBaris = (bagian, baris) => this.bukaBaris(bagian, baris);
+        this.onSimpanTabel = (bagian) => this.simpanTabel(bagian);
         useSetupAction({ beforeLeave: (params) => this.bolehPergi(params) });
         // Tidak ditunggu: layar tampil dengan keadaan memuat, lalu terisi atau menampilkan galat.
         onWillStart(() => {
@@ -85,7 +95,11 @@ export class CoretaxSptTahunanIsian extends Component {
     }
 
     get tabs() {
-        return [{ kode: "induk", label: "Induk" }];
+        return [
+            { kode: "induk", label: "Induk" },
+            { kode: "lampiran", label: "Lampiran" },
+            { kode: "dokumen", label: "Dokumen pendukung" },
+        ];
     }
 
     get bacaSaja() {
@@ -108,13 +122,48 @@ export class CoretaxSptTahunanIsian extends Component {
         return this.state.isian ? ubahanInduk(this.indeks.defsInduk, this.state.isian.induk, this.state.lokalInduk) : {};
     }
 
+    get lampiranTerpilih() {
+        const daftar = (this.state.formulir && this.state.formulir.lampiran) || [];
+        return daftar.find((l) => l.kode === this.state.lampiran) || daftar[0] || null;
+    }
+
+    defsLampiran(lampiran) {
+        return Object.fromEntries(isianLampiran(lampiran, this.state.isian.sektor).map((d) => [d.kunci, d]));
+    }
+
+    get ubahanLampiranIsian() {
+        const lampiran = this.lampiranTerpilih;
+        if (!lampiran || !this.state.isian) {
+            return {};
+        }
+        return ubahanInduk(this.defsLampiran(lampiran), this.state.isian.induk, this.state.lokalInduk);
+    }
+
+    get tabelBerubahLampiran() {
+        const lampiran = this.lampiranTerpilih;
+        if (!lampiran || !this.state.isian) {
+            return [];
+        }
+        return tabelLampiran(lampiran, this.state.isian.sektor).filter((t) =>
+            tabelBerubah(t, this.state.isian, this.state.lokalTabel));
+    }
+
     get adaGalatLokal() {
         return Object.keys(this.state.galatLokal).length > 0;
     }
 
     /** Tab yang terbuka punya perubahan yang belum disimpan (termasuk teks yang belum terbaca). */
     get adaUbahanTab() {
-        return this.adaGalatLokal || Object.keys(this.ubahanIndukTab).length > 0;
+        if (this.adaGalatLokal) {
+            return true;
+        }
+        if (this.state.tab === "induk") {
+            return Object.keys(this.ubahanIndukTab).length > 0;
+        }
+        if (this.state.tab === "lampiran") {
+            return Object.keys(this.ubahanLampiranIsian).length > 0 || this.tabelBerubahLampiran.length > 0;
+        }
+        return false;
     }
 
     get bisaSimpan() {
@@ -212,19 +261,137 @@ export class CoretaxSptTahunanIsian extends Component {
         }
     }
 
-    tampilGalat(galat) {
+    /** Galat simpan dari PajakMu. `tabel` = {bagian, kunci} bila galat dari simpan tabel: `baris.<n>` menunjuk baris ke-n
+     * body, yaitu baris lokal `kunci[n]`. */
+    tampilGalat(galat, tabel = null) {
         const peta = galatKolom(galat.details);
-        this.state.galat = {
+        const hasil = {
+            ...galatKosong(),
             kode: galat.code || "",
             pesan: galat.code === "VERSI_BERUBAH" ? PESAN_VERSI_BERUBAH : galat.message || "",
-            kolom: peta.kolom,
             umum: peta.umum,
         };
+        if (tabel) {
+            const sel = {};
+            for (const [kunci, pesan] of Object.entries(peta.kolom)) {
+                const m = /^(\d+):(.+)$/.exec(kunci);
+                if (m && tabel.kunci[Number(m[1])] !== undefined) {
+                    sel[`${tabel.kunci[Number(m[1])]}:${m[2]}`] = pesan;
+                } else {
+                    hasil.umum.push(`${kunci}: ${pesan}`);
+                }
+            }
+            hasil.tabel[tabel.bagian] = sel;
+        } else {
+            hasil.kolom = peta.kolom;
+        }
+        this.state.galat = hasil;
+    }
+
+    // ── tabel lampiran ────────────────────────────────────────────────
+    lokalTabel(bagian) {
+        if (!this.state.lokalTabel[bagian]) {
+            this.state.lokalTabel[bagian] = { baru: [], ubah: {}, hapus: [] };
+        }
+        return this.state.lokalTabel[bagian];
+    }
+
+    ubahSel({ bagian, baris, kolom }, nilai) {
+        const lokal = this.lokalTabel(bagian);
+        const baru = lokal.baru.find((row) => row.kunci === baris);
+        if (baru) {
+            baru.nilai[kolom] = nilai;
+        } else {
+            if (!lokal.ubah[baris]) {
+                lokal.ubah[baris] = {};
+            }
+            lokal.ubah[baris][kolom] = nilai;
+        }
+        const galatTabel = this.state.galat.tabel[bagian];
+        if (galatTabel && `${baris}:${kolom}` in galatTabel) {
+            delete galatTabel[`${baris}:${kolom}`];
+        }
+    }
+
+    tambahBaris(bagian) {
+        this.lokalTabel(bagian).baru.push({ kunci: `baru-${++this.urutBaru}`, nilai: {} });
+    }
+
+    /** Baris baru dibuang; baris tersimpan ditandai dihapus (atau batal dihapus). */
+    hapusBaris(bagian, baris) {
+        const lokal = this.lokalTabel(bagian);
+        const i = lokal.baru.findIndex((row) => row.kunci === baris);
+        if (i >= 0) {
+            lokal.baru.splice(i, 1);
+            for (const kunci of Object.keys(this.state.galatLokal)) {
+                if (kunci.includes(`"baris":"${baris}"`) && kunci.includes(`"bagian":${JSON.stringify(bagian)}`)) {
+                    delete this.state.galatLokal[kunci];
+                }
+            }
+            return;
+        }
+        const j = lokal.hapus.indexOf(baris);
+        if (j >= 0) {
+            lokal.hapus.splice(j, 1);
+        } else {
+            lokal.hapus.push(baris);
+        }
+    }
+
+    bukaBaris(bagian, baris) {
+        const tabel = this.indeks.tabel[bagian];
+        const lokal = this.lokalTabel(bagian);
+        const baru = lokal.baru.find((row) => row.kunci === baris);
+        const data = (this.state.isian.tabel || {})[bagian] || {};
+        const tersimpanRow = baru ? null : (data.baris || []).find((row) => String(row.id) === baris);
+        const tersimpan = (tersimpanRow && tersimpanRow.nilai) || {};
+        const nilaiAwal = baru ? { ...baru.nilai } : { ...tersimpan, ...(lokal.ubah[baris] || {}) };
+        this.dialog.add(BarisDialog, {
+            judul: `${tabel.judul}: ${baru ? "baris baru" : "baris"}`,
+            tabel,
+            nilaiAwal,
+            tersimpan,
+            disabled: this.bacaSaja || tabel.bacaSaja || lokal.hapus.includes(baris),
+            fmt: this.fmt,
+            onTerapkan: (ubah) => {
+                for (const [kolom, nilai] of Object.entries(ubah)) {
+                    this.ubahSel({ bagian, baris, kolom }, nilai);
+                }
+            },
+        });
+    }
+
+    async pilihLampiran(kode) {
+        if (kode === this.state.lampiran || this.state.menyimpan) {
+            return;
+        }
+        if ((await this.selesaikanUbahan()) === "lanjut") {
+            this.state.lampiran = kode;
+            this.state.galat = galatKosong();
+            this.state.catatan = null;
+        }
     }
 
     // ── simpan ────────────────────────────────────────────────────────
     /** Simpan perubahan tab yang terbuka. true bila tersimpan (atau tidak ada yang perlu disimpan). */
     async simpan() {
+        return this.jalankanSimpan(() => {
+            if (this.state.tab === "induk") {
+                return this.simpanInduk(this.ubahanIndukTab, Object.keys(this.indeks.defsInduk));
+            }
+            if (this.state.tab === "lampiran") {
+                return this.simpanLampiran();
+            }
+            return true;
+        });
+    }
+
+    /** Tombol Simpan tabel: hanya tabel itu. */
+    async simpanTabel(bagian) {
+        return this.jalankanSimpan(() => this.simpanTabelInti(bagian));
+    }
+
+    async jalankanSimpan(fn) {
         if (this.state.menyimpan || this.bacaSaja) {
             return false;
         }
@@ -236,7 +403,7 @@ export class CoretaxSptTahunanIsian extends Component {
         this.state.galat = galatKosong();
         this.state.catatan = null;
         try {
-            return await this.simpanInduk(this.ubahanIndukTab, Object.keys(this.indeks.defsInduk));
+            return await fn();
         } catch (error) {
             this.state.galat = { ...galatKosong(), pesan: pesanGalat(error) };
             return false;
@@ -261,6 +428,36 @@ export class CoretaxSptTahunanIsian extends Component {
                 delete this.state.lokalInduk[kunci];
             }
         }
+        return true;
+    }
+
+    /** Lampiran terpilih: isian non-tabelnya (lewat simpan induk), lalu tiap tabel yang berubah, berurutan. */
+    async simpanLampiran() {
+        const lampiran = this.lampiranTerpilih;
+        if (!(await this.simpanInduk(this.ubahanLampiranIsian, Object.keys(this.defsLampiran(lampiran))))) {
+            return false;
+        }
+        for (const tabel of this.tabelBerubahLampiran) {
+            if (!(await this.simpanTabelInti(tabel.bagian))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    async simpanTabelInti(bagian) {
+        const body = bodyUntuk(this.indeks.tabel[bagian], this.state.isian, this.state.lokalTabel);
+        if (body.baris.length || body.hapus.length) {
+            const hasil = await this.orm.call(MODEL, "isian_simpan_tabel",
+                                              [[this.sptId], this.state.isian.versiSpt, bagian, body.baris, body.hapus]);
+            if (hasil.galat) {
+                this.tampilGalat(hasil.galat, { bagian, kunci: body.kunci });
+                return false;
+            }
+            this.terima(hasil);
+            this.state.catatan = hasil.catatan;
+        }
+        delete this.state.lokalTabel[bagian];
         return true;
     }
 
