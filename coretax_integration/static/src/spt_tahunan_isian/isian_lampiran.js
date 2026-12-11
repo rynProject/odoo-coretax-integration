@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, proxy, useProps } from "@odoo/owl";
+import { Component, useState } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 
 import { IsianField } from "./isian_field";
@@ -41,11 +41,11 @@ export function tabelBerubah(tabel, isian, lokalTabel) {
 export class BarisDialog extends Component {
     static template = "coretax_integration.IsianBarisDialog";
     static components = { Dialog, IsianField };
-    props = useProps();
+    static props = ["*"];
 
     setup() {
-        this.nilai = proxy({ ...this.props.nilaiAwal });
-        this.galatLokal = proxy({});
+        this.nilai = useState({ ...this.props.nilaiAwal });
+        this.galatLokal = useState({});
         this.onUbah = (kunci, nilai) => {
             this.nilai[kunci] = nilai;
         };
@@ -82,7 +82,7 @@ export class BarisDialog extends Component {
 export class TabelLampiran extends Component {
     static template = "coretax_integration.IsianTabel";
     static components = { IsianField };
-    props = useProps();
+    static props = ["*"];
 
     get tabel() {
         return this.props.tabel;
@@ -155,7 +155,7 @@ export class TabelLampiran extends Component {
 export class IsianLampiran extends Component {
     static template = "coretax_integration.IsianLampiran";
     static components = { IsianField, TabelLampiran };
-    props = useProps();
+    static props = ["*"];
 
     get lampiran() {
         const daftar = this.props.formulir.lampiran;
