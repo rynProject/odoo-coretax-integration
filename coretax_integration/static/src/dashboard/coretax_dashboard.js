@@ -7,8 +7,8 @@ import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
 // Ringkasan Coretax: dashboard pajak perusahaan. Pertanyaan utamanya "berapa PPN masa ini dan apa yang harus saya
-// kerjakan?", jadi pita masa pajak (perkiraan kurang/lebih bayar sebagai titik fokus) ada di atas, lalu grafik PPN dan
-// kotak pelaporan SPT Masa 12 masa terakhir, dengan daftar tindakan dan alur e-Faktur di kolom samping.
+// kerjakan?", jadi pita masa pajak (perkiraan kurang/lebih bayar sebagai titik fokus) ada di atas, lalu grafik PPN,
+// alur e-Faktur dan kotak pelaporan SPT Masa 12 masa terakhir, dengan daftar tindakan di kolom samping.
 const STATE_TONE = {
     approved: "success",
     rejected: "danger",
