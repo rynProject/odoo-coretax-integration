@@ -65,6 +65,18 @@
                                     lokal="this.state.lokalInduk" galat="this.state.galat.kolom" disabled="this.bacaSaja"
                                     fmt="this.fmt" onUbah="this.onUbahInduk" onGalat="this.onGalatLokal"/>
                     </section>
+                    <section t-if="this.state.tab === 'lampiran'" class="o_isi_panel" role="tabpanel">
+                        <IsianLampiran t-key="this.state.putaran" formulir="this.state.formulir" isian="this.state.isian"
+                                       lampiran="this.state.lampiran" lokalInduk="this.state.lokalInduk"
+                                       lokalTabel="this.state.lokalTabel" galat="this.state.galat" disabled="this.bacaSaja"
+                                       fmt="this.fmt" menyimpan="this.state.menyimpan" onPilih="this.onPilihLampiran"
+                                       onUbahInduk="this.onUbahInduk" onGalat="this.onGalatLokal" onUbahSel="this.onUbahSel"
+                                       onTambah="this.onTambahBaris" onHapus="this.onHapusBaris" onBuka="this.onBukaBaris"
+                                       onSimpanTabel="this.onSimpanTabel"/>
+                    </section>
+                    <section t-if="this.state.tab === 'dokumen'" class="o_isi_panel" role="tabpanel">
+                        <IsianDokumen dokumen="this.state.formulir.dokumen" sptId="this.sptId" disabled="this.bacaSaja"/>
+                    </section>
                 </t>
             </div>
         </div>
@@ -107,6 +119,176 @@
                 </div>
             </section>
         </div>
+    </t>
+
+    <t t-name="coretax_integration.IsianLampiran">
+        <div class="o_isi_lampiran">
+            <nav class="o_isi_lampiran_nav" aria-label="Daftar lampiran">
+                <button t-foreach="this.props.formulir.lampiran" t-as="l" t-key="l.kode" type="button"
+                        t-attf-class="o_isi_lampiran_item {{ l.kode === this.lampiran.kode ? 'is-active' : '' }}"
+                        t-att-aria-current="l.kode === this.lampiran.kode ? 'true' : 'false'" t-att-data-lampiran="l.kode"
+                        t-on-click="() => this.props.onPilih(l.kode)">
+                    <span class="o_isi_lampiran_no" t-out="l.no"/>
+                    <span class="o_isi_lampiran_judul" t-out="l.judul"/>
+                    <span t-attf-class="o_isi_tanda {{ this.dikirim(l.kode) ? 'is-dikirim' : '' }}"
+                          t-out="this.dikirim(l.kode) ? 'Dikirim' : 'Tidak dikirim'"/>
+                </button>
+            </nav>
+            <div class="o_isi_lampiran_panel" t-att-data-lampiran="this.lampiran.kode">
+                <h2 class="o_isi_lampiran_kepala">Lampiran <t t-out="this.lampiran.no"/>: <t t-out="this.lampiran.judul"/></h2>
+                <ul t-if="this.pertanyaan.length" class="o_isi_pertanyaan">
+                    <li t-foreach="this.pertanyaan" t-as="p" t-key="p.kunci">
+                        Dikirim ke DJP bila dijawab Ya di tab Induk: <t t-out="p.teks"/>
+                        (sekarang: <b t-out="p.jawab"/>)
+                    </li>
+                </ul>
+                <div t-if="this.perluSektor" class="alert alert-info" role="status">
+                    Pilih sektor usaha di tab Induk lalu simpan, untuk mengisi lampiran ini.
+                </div>
+                <section t-if="this.isian.length" class="o_isi_bagian">
+                    <h3 class="o_isi_bagian_judul">Isian</h3>
+                    <div t-foreach="this.isian" t-as="d" t-key="d.kunci" class="o_isi_butir o_isi_butir_lain">
+                        <label class="o_isi_uraian" t-att-for="this.idKolom(d.kunci)" t-out="d.label"/>
+                        <div class="o_isi_isian">
+                            <IsianField def="d" alamat="d.kunci" idKolom="this.idKolom(d.kunci)" label="d.label"
+                                        nilai="this.nilai(d.kunci)" tersimpan="this.props.isian.induk[d.kunci]"
+                                        galat="this.props.galat.kolom[d.kunci]" disabled="this.props.disabled"
+                                        fmt="this.props.fmt" onUbah="this.props.onUbahInduk" onGalat="this.props.onGalat"/>
+                        </div>
+                    </div>
+                </section>
+                <TabelLampiran t-foreach="this.tabel" t-as="t" t-key="t.bagian" tabel="t"
+                               data="this.props.isian.tabel[t.bagian]" lokal="this.props.lokalTabel[t.bagian]"
+                               galat="this.props.galat.tabel[t.bagian]" disabled="this.props.disabled" fmt="this.props.fmt"
+                               dikirim="this.tabelDikirim(t.bagian)" berubah="this.berubah(t)"
+                               menyimpan="this.props.menyimpan" onUbah="this.props.onUbahSel" onGalat="this.props.onGalat"
+                               onTambah="this.props.onTambah" onHapus="this.props.onHapus" onBuka="this.props.onBuka"
+                               onSimpan="this.props.onSimpanTabel"/>
+                <p t-if="!this.isian.length and !this.tabel.length and !this.perluSektor" class="o_isi_kosong">
+                    Lampiran ini tidak punya isian yang bisa diubah di sini.
+                </p>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="coretax_integration.IsianTabel">
+        <section class="o_isi_tabel o_isi_bagian" t-att-data-bagian="this.tabel.bagian">
+            <div class="o_isi_tabel_kepala">
+                <h3 class="o_isi_bagian_judul" t-out="this.tabel.judul"/>
+                <span t-if="this.props.dikirim !== null" t-attf-class="o_isi_tanda {{ this.props.dikirim ? 'is-dikirim' : '' }}"
+                      t-out="this.props.dikirim ? 'Dikirim' : 'Tidak dikirim'"/>
+                <div class="o_isi_tabel_aksi">
+                    <button t-if="this.bisaTambahHapus" type="button" class="btn btn-secondary btn-sm o_isi_tambah"
+                            t-att-disabled="this.props.disabled" t-on-click="() => this.props.onTambah(this.tabel.bagian)">
+                        Tambah baris
+                    </button>
+                    <button t-if="!this.tabel.bacaSaja" type="button" class="btn btn-primary btn-sm o_isi_simpan_tabel"
+                            t-att-disabled="!this.props.berubah or this.props.menyimpan or this.props.disabled"
+                            t-on-click="() => this.props.onSimpan(this.tabel.bagian)">
+                        Simpan tabel
+                    </button>
+                </div>
+            </div>
+            <p t-if="!this.baris.length" class="o_isi_kosong">Belum ada baris.</p>
+            <div t-else="" class="o_isi_grid_wrap">
+                <table class="table table-sm o_isi_grid">
+                    <thead>
+                        <tr>
+                            <th class="o_isi_grid_no" scope="col">No</th>
+                            <th t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci" scope="col" t-out="k.label"/>
+                            <th scope="col"><span class="visually-hidden">Aksi</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="this.baris" t-as="r" t-key="r.kunci"
+                            t-attf-class="o_isi_baris {{ r.status ? 'is-' + r.status : '' }}" t-att-data-baris="r.kunci">
+                            <td class="o_isi_grid_no">
+                                <t t-out="r_index + 1"/>
+                                <span t-if="r.status" class="o_isi_status" t-out="this.labelStatus[r.status]"/>
+                            </td>
+                            <td t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci">
+                                <IsianField def="k" alamat="this.alamat(r.kunci, k.kunci)" idKolom="this.idKolom(r.kunci, k.kunci)"
+                                            label="k.label" nilai="r.nilai[k.kunci]" tersimpan="r.tersimpan[k.kunci]"
+                                            galat="this.galat(r.kunci, k.kunci)"
+                                            disabled="this.props.disabled or this.tabel.bacaSaja or r.status === 'dihapus'"
+                                            fmt="this.props.fmt" onUbah="this.props.onUbah" onGalat="this.props.onGalat"/>
+                            </td>
+                            <td class="o_isi_baris_aksi">
+                                <button t-if="this.adaKolomLain" type="button" class="btn btn-link btn-sm o_isi_rinci"
+                                        t-on-click="() => this.props.onBuka(this.tabel.bagian, r.kunci)">Rinci</button>
+                                <button t-if="this.bisaTambahHapus" type="button" class="btn btn-link btn-sm o_isi_hapus"
+                                        t-att-disabled="this.props.disabled"
+                                        t-on-click="() => this.props.onHapus(this.tabel.bagian, r.kunci)"
+                                        t-out="r.status === 'dihapus' ? 'Batal hapus' : 'Hapus baris'"/>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </t>
+
+    <t t-name="coretax_integration.IsianBarisDialog">
+        <Dialog title="this.props.judul" size="'lg'">
+            <div class="o_coretax_isian o_isi_dialog">
+                <div t-foreach="this.props.tabel.kolom" t-as="k" t-key="k.kunci" class="o_isi_butir o_isi_butir_lain">
+                    <label class="o_isi_uraian" t-att-for="this.idKolom(k.kunci)">
+                        <t t-out="k.label"/><span t-if="k.wajib" class="text-danger" aria-hidden="true"> *</span>
+                    </label>
+                    <div class="o_isi_isian">
+                        <IsianField def="k" alamat="k.kunci" idKolom="this.idKolom(k.kunci)" label="k.label"
+                                    nilai="this.nilai[k.kunci]" tersimpan="this.props.tersimpan[k.kunci]"
+                                    disabled="this.props.disabled" fmt="this.props.fmt" onUbah="this.onUbah"
+                                    onGalat="this.onGalat"/>
+                    </div>
+                </div>
+            </div>
+            <t t-set-slot="footer">
+                <button t-if="!this.props.disabled" type="button" class="btn btn-primary o_isi_terapkan"
+                        t-att-disabled="this.adaGalat" t-on-click="() => this.terapkan()">Terapkan</button>
+                <button type="button" class="btn btn-secondary" t-on-click="() => this.props.close()">Tutup</button>
+            </t>
+        </Dialog>
+    </t>
+
+    <t t-name="coretax_integration.IsianDokumen">
+        <section class="o_isi_bagian o_isi_dokumen">
+            <h2 class="o_isi_bagian_judul">Dokumen pendukung</h2>
+            <p t-if="this.state.memuat" class="o_isi_memuat px-3 pt-2" role="status">Memuat daftar berkas…</p>
+            <div t-if="this.state.galatMuat" class="alert alert-danger m-3" role="alert" t-out="this.state.galatMuat"/>
+            <div t-foreach="this.props.dokumen" t-as="dok" t-key="dok.jns" class="o_isi_dok" t-att-data-jns="dok.jns">
+                <div class="o_isi_no" t-out="dok.no"/>
+                <div class="o_isi_uraian">
+                    <div t-out="dok.label"/>
+                    <div class="o_isi_petunjuk">
+                        <t t-out="dok.syarat"/>
+                        <span class="o_isi_sep" aria-hidden="true">/</span>
+                        <t t-out="dok.ekstensi.join(', ')"/>
+                        <t t-if="dok.banyak">, bisa lebih dari satu berkas</t>
+                    </div>
+                    <ul t-if="this.berkas(dok.jns).length" class="o_isi_berkas">
+                        <li t-foreach="this.berkas(dok.jns)" t-as="nama" t-key="nama_index" t-out="nama"/>
+                    </ul>
+                    <div t-else="" class="o_isi_petunjuk">Belum ada berkas.</div>
+                    <div t-if="this.state.galat[dok.jns]" class="o_isi_pesan" role="alert" t-out="this.state.galat[dok.jns]"/>
+                </div>
+                <div class="o_isi_dok_aksi">
+                    <label t-attf-class="btn btn-secondary btn-sm o_isi_unggah {{ this.props.disabled or this.state.sibuk ? 'disabled' : '' }}">
+                        <t t-if="this.state.sibuk === dok.jns">Memproses…</t>
+                        <t t-elif="dok.banyak">Tambah berkas</t>
+                        <t t-elif="this.berkas(dok.jns).length">Ganti</t>
+                        <t t-else="">Unggah</t>
+                        <input type="file" class="visually-hidden" t-att-accept="this.accept(dok)"
+                               t-att-disabled="this.props.disabled or this.state.sibuk"
+                               t-att-aria-label="'Unggah ' + dok.label" t-on-change="(ev) => this.unggah(dok, ev)"/>
+                    </label>
+                    <button t-if="this.berkas(dok.jns).length" type="button" class="btn btn-link btn-sm o_isi_hapus"
+                            t-att-disabled="this.props.disabled or this.state.sibuk" t-on-click="() => this.hapus(dok)">
+                        Hapus
+                    </button>
+                </div>
+            </div>
+        </section>
     </t>
 
     <t t-name="coretax_integration.IsianField">
