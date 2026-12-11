@@ -357,6 +357,11 @@ perbarui PajakMu lebih dulu, baru upgrade modul ini. Dengan PajakMu lama, tombol
 "Dokumen Lain butuh PajakMu versi terbaru". Tidak ada migrasi data (model baru). Webhook kini dijalankan sebagai
 pengguna OdooBot supaya catatan chatter tidak gagal, dan masa/tahun pajak dokumen lain dihitung terpisah dari tanggal.
 
+Versi 16.0.1.19.1: cron kirim e-Faktur, kirim Dokumen Lain, dan siapkan PDF berhenti sebelum batas waktu cron Odoo
+(`limit_time_real_cron`, atau `limit_time_real` bila -1) dan menyisakan antrean untuk putaran berikutnya. Sebelumnya
+Odoo 16 tidak memberi tahu sisa waktu, sehingga antrean panjang bisa terhenti paksa di tengah kiriman. Tidak
+butuh PajakMu yang lebih baru dan tidak ada migrasi data.
+
 Versi 16.0.1.19.0: **Ringkasan** menjadi dashboard masa pajak (lihat **Ringkasan** di tabel fitur). Pita masa di atas
 memuat PPN keluaran disetujui, PPN masukan dikreditkan (menurut masa kredit), perkiraan kurang atau lebih bayar, dan tahap
 SPT Masa PPN. Faktur berkode transaksi 02, 03, 07, dan 08 tidak masuk perkiraan karena PPN-nya tidak disetor penjual.

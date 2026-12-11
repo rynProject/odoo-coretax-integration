@@ -28,3 +28,4 @@ from . import test_port_fixes
 from . import test_spt_tahunan_kirim
 from . import test_spt_tahunan_isian
 from . import test_spt_tahunan_isian_tour
+from . import test_cron_waktu
