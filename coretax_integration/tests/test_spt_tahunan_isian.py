@@ -1,3 +1,4 @@
+import base64
 import json
 
 import requests
@@ -101,9 +102,9 @@ class IsianCommon(CoretaxTestCommon):
         return self.env["res.users"].create({"name": login, "login": login, "company_id": company.id,
                                              "company_ids": [(6, 0, company.ids)], "group_ids": [(6, 0, groups.ids)]})
 
-    def _routes(self, isian=None, formulir=None, **extra):
+    def _routes(self, isian=None, formulir=None):
         return {("GET", f"{BASE}/isian"): (200, {"isian": isian or spt_isian()}),
-                ("GET", "/spt-tahunan/formulir"): (200, {"formulir": formulir or spt_formulir()}), **extra}
+                ("GET", "/spt-tahunan/formulir"): (200, {"formulir": formulir or spt_formulir()})}
 
     def _call(self, routes, record, method, *args):
         fake, patcher = self._patch(routes)
@@ -268,3 +269,82 @@ class TestSptTahunanIsianSimpan(IsianCommon):
         user = self._user("isian_simpan_plain")
         with self.assertRaises(AccessError):
             self._call({}, spt.with_user(user), "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+
+
+PDF = b"%PDF-1.4 laporan"
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsianDokumen(IsianCommon):
+    """Dokumen pendukung dari layar Isi SPT: slot dan ekstensi dari definisi form, ukuran, dan daftar yang dibaca ulang."""
+
+    def _upload(self, spt, jns, nama, isi, answer=None):
+        routes = self._routes()
+        routes.update({
+            ("POST", f"{BASE}/dokumen-pendukung/{jns}"): answer or (200, {"kolom": jns, "nama": nama}),
+            ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {jns: [nama]}}),
+        })
+        return self._call(routes, spt, "isian_unggah_dokumen", jns, nama, base64.b64encode(isi).decode())
+
+    def _refused(self, spt, jns, nama, isi, pattern):
+        fake, patcher = self._patch(self._routes())
+        with patcher, self.assertRaisesRegex(UserError, pattern):
+            spt.isian_unggah_dokumen(jns, nama, base64.b64encode(isi).decode())
+        self.assertFalse([c for c in fake.calls if c["method"] == "POST"])
+
+    def test_list_dokumen(self):
+        spt = self._spt()
+        _fake, result = self._call({("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {"IA1": ["lk.pdf"], "IJ": []}})},
+                                   spt, "isian_dokumen")
+        self.assertEqual(result, {"berkas": {"IA1": ["lk.pdf"], "IJ": []}})
+
+    def test_upload_pdf_then_lists_again(self):
+        spt = self._spt()
+        fake, result = self._upload(spt, "IA1", "lk.pdf", PDF)
+        post = [c for c in fake.calls if c["method"] == "POST"][0]
+        self.assertEqual(post["files"]["file"], ("lk.pdf", PDF, "application/pdf"))
+        self.assertTrue(post["headers"]["Idempotency-Key"])
+        self.assertEqual(fake.calls[-1]["path"], f"{BASE}/dokumen-pendukung")
+        self.assertEqual(result, {"berkas": {"IA1": ["lk.pdf"]}})
+
+    def test_uppercase_extension_is_accepted(self):
+        spt = self._spt()
+        fake, _result = self._upload(spt, "IA1", "LAPORAN.PDF", PDF)
+        self.assertEqual([c for c in fake.calls if c["method"] == "POST"][0]["files"]["file"][2], "application/pdf")
+
+    def test_file_without_extension_is_refused(self):
+        self._refused(self._spt(), "IA1", "laporan", PDF, "pdf")
+
+    def test_xlsx_only_allowed_in_ij(self):
+        spt = self._spt()
+        self._refused(spt, "IA1", "lk.xlsx", b"PK\x03\x04", "pdf")
+        fake, _result = self._upload(spt, "IJ", "rincian.xlsx", b"PK\x03\x04")
+        self.assertEqual([c for c in fake.calls if c["method"] == "POST"][0]["files"]["file"][2],
+                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    def test_empty_and_oversized_files_are_refused(self):
+        spt = self._spt()
+        self._refused(spt, "IA1", "kosong.pdf", b"", "kosong")
+        self._refused(spt, "IA1", "besar.pdf", b"x" * (10 * 1024 * 1024 + 1), "10 MB")
+
+    def test_unknown_slot_is_refused(self):
+        self._refused(self._spt(), "IX", "lk.pdf", PDF, "tidak dikenal")
+
+    def test_upload_refusal_is_returned_as_data(self):
+        spt = self._spt()
+        _fake, result = self._upload(spt, "IA1", "lk.pdf", PDF, answer=galat(422, "VALIDATION", "Isi berkas bukan PDF"))
+        self.assertEqual(result["galat"]["code"], "VALIDATION")
+        self.assertIn("bukan PDF", result["galat"]["message"])
+
+    def test_delete_clears_slot_and_lists_again(self):
+        spt = self._spt()
+        routes = {("DELETE", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": None}),
+                  ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {"IA1": []}})}
+        fake, result = self._call(routes, spt, "isian_hapus_dokumen", "IA1")
+        self.assertEqual([c["method"] for c in fake.calls], ["DELETE", "GET"])
+        self.assertEqual(result, {"berkas": {"IA1": []}})
+
+    def test_dokumen_requires_coretax_user(self):
+        user = self._user("isian_dok_plain")
+        with self.assertRaises(AccessError):
+            self._call({}, self._spt().with_user(user), "isian_hapus_dokumen", "IA1")
