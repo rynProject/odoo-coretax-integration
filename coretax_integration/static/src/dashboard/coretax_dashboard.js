@@ -6,9 +6,9 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
-// Ringkasan Coretax: layar kerja harian. Pertanyaan utamanya "apa yang harus saya kerjakan sekarang?",
-// jadi daftar tindakan berurutan (bermasalah dulu, lalu yang menunggu, lalu data master) menjadi pusat halaman;
-// alur e-Faktur, masa pajak berjalan, dan modul lain mendukungnya.
+// Ringkasan Coretax: dashboard pajak perusahaan. Pertanyaan utamanya "berapa PPN masa ini dan apa yang harus saya
+// kerjakan?", jadi pita masa pajak (perkiraan kurang/lebih bayar sebagai titik fokus) ada di atas, lalu grafik PPN dan
+// kotak pelaporan SPT Masa 12 masa terakhir, dengan daftar tindakan dan alur e-Faktur di kolom samping.
 const STATE_TONE = {
     approved: "success",
     rejected: "danger",
@@ -22,6 +22,19 @@ const STATE_TONE = {
     cancelled: "muted",
     replaced: "muted",
 };
+
+// Tahap SPT Masa: hijau dilaporkan, biru konsep/diproses, kuning belum dibuat, merah gagal.
+const SPT_TONE = {
+    REPORTED: "success",
+    DRAFT: "info",
+    POSTED: "info",
+    SIGNED: "info",
+    SUBMITTED: "info",
+    BELUM: "warning",
+    FAILED: "danger",
+};
+
+const JENIS_SHORT = { ppn: "PPN", pph21: "PPh 21/26", unifikasi: "Unifikasi" };
 
 // Kata kerja tombol per modul dan angka (kunci dari _dashboard_features); tanpa padanan memakai "Buka daftar".
 const FEATURE_VERBS = {
@@ -42,7 +55,8 @@ export class CoretaxDashboard extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         // busy: "" / "sync" (ambil status) / "match" (cocokkan lawan transaksi); selama ada, tombol yang memanggil server nonaktif.
-        this.state = proxy({ data: null, error: "", loading: true, busy: "" });
+        // selected: kunci masa terpilih ("2026-10"); kosong berarti masa berjalan (masa terakhir).
+        this.state = proxy({ data: null, error: "", loading: true, busy: "", selected: "" });
         // Tidak ditunggu: halaman tampil dengan keadaan memuat, lalu terisi atau menampilkan galat.
         onWillStart(() => {
             this.load();
@@ -205,18 +219,90 @@ export class CoretaxDashboard extends Component {
     }
 
     // ── masa pajak ─────────────────────────────────────────────────────
-    get monthLabel() {
-        return deserializeDate(this.d.month.start).toFormat("LLLL yyyy");
+    get periodIndex() {
+        const periods = this.d.periods || [];
+        const index = periods.findIndex((row) => row.key === this.state.selected);
+        return index >= 0 ? index : periods.length - 1;
     }
 
-    get monthTotal() {
-        return this.d.month.by_state.reduce((sum, row) => sum + row.count, 0);
+    get period() {
+        return (this.d.periods || [])[this.periodIndex];
     }
 
-    /** Potongan bar komposisi status masa pajak berjalan (lebar dalam persen). */
-    get monthBar() {
-        const total = this.monthTotal;
-        return this.d.month.by_state.map((row) => ({ ...row, tone: this.tone(row.state), width: (row.count / total) * 100 }));
+    periodLabel(row) {
+        return deserializeDate(row.start).toFormat("LLLL yyyy");
+    }
+
+    /** Masa untuk grafik dan kotak pelaporan: data server ditambah nama bulan dan penanda masa terpilih. */
+    get periodRows() {
+        const selected = this.period && this.period.key;
+        return (this.d.periods || []).map((p) => ({
+            ...p, label: this.periodLabel(p), short: deserializeDate(p.start).toFormat("LLL"), selected: p.key === selected,
+        }));
+    }
+
+    selectPeriod(key) {
+        this.state.selected = key;
+    }
+
+    stepPeriod(delta) {
+        const periods = this.d.periods || [];
+        const next = periods[this.periodIndex + delta];
+        if (next) {
+            this.selectPeriod(next.key);
+        }
+    }
+
+    /** PPN keluaran yang tidak disetor penjual (kode 02, 03, 07, 08); 0 bila tidak ada. */
+    get notCollected() {
+        const amount = this.period.keluaran_ppn - this.period.keluaran_ppn_pungut;
+        return amount >= 1 ? amount : 0;
+    }
+
+    /** Perkiraan PPN masa terpilih: positif kurang bayar, negatif lebih bayar. */
+    get net() {
+        const amount = this.period.ppn_net;
+        if (amount > 0) {
+            return { label: "Perkiraan kurang bayar", tone: "due", amount };
+        }
+        if (amount < 0) {
+            return { label: "Perkiraan lebih bayar", tone: "over", amount: -amount };
+        }
+        return { label: "Perkiraan kurang atau lebih bayar", tone: "zero", amount: 0 };
+    }
+
+    get chartMax() {
+        return Math.max(0, ...(this.d.periods || []).map((p) => Math.max(p.keluaran_ppn, p.masukan_ppn)));
+    }
+
+    /** Tinggi kolom dalam persen dari kolom tertinggi; nilai kecil tetap terlihat (minimal 2%). */
+    barHeight(value) {
+        if (!this.chartMax || !value) {
+            return 0;
+        }
+        return Math.max(2, (value / this.chartMax) * 100);
+    }
+
+    periodSummary(p) {
+        return `${p.label}: PPN keluaran ${this.money(p.keluaran_ppn)}, PPN masukan ${this.money(p.masukan_ppn)}`;
+    }
+
+    jenisShort(key) {
+        return JENIS_SHORT[key] || key;
+    }
+
+    sptTone(stage) {
+        return SPT_TONE[stage] || "muted";
+    }
+
+    /** Satu kotak per masa untuk satu jenis SPT Masa; tanpa `id` bila SPT masa itu belum ada di Odoo. */
+    sptCells(jenis) {
+        return this.periodRows.map((period) => {
+            const spt = period.spt[jenis.key];
+            const status = spt ? spt.label : "tidak ada di Odoo";
+            return { ...(spt || {}), jenis: jenis.key, period, tone: spt ? this.sptTone(spt.stage) : "none",
+                     title: `${jenis.label} ${period.label}: ${status}` };
+        });
     }
 
     tone(state) {
@@ -265,6 +351,16 @@ export class CoretaxDashboard extends Component {
         return this.action.doAction({
             type: "ir.actions.act_window", res_model: "coretax.faktur", res_id: id, views: [[false, "form"]],
         });
+    }
+
+    openSpt(id) {
+        return this.action.doAction({
+            type: "ir.actions.act_window", res_model: "coretax.spt", res_id: id, views: [[false, "form"]],
+        });
+    }
+
+    openSptSync() {
+        return this.open("coretax_integration.action_coretax_spt_sync");
     }
 
     openPartners() {
