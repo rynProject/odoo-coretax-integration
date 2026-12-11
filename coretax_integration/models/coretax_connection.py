@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import traceback
@@ -83,6 +84,9 @@ class CoretaxConnection(models.Model):
                                help="Wajib bila API key dibuat tingkat grup: NPWP entitas (15/16 digit) yang dipakai "
                                     "perusahaan ini di PajakMu. Kosongkan untuk API key per entitas.")
     has_api_key = fields.Boolean(string="API key terisi", compute="_compute_has_api_key")
+    # Definisi form isian SPT Tahunan dari PajakMu (sama untuk semua SPT, ratusan KB): diambil ulang hanya bila versinya berubah.
+    spt_formulir_versi = fields.Char(string="Versi form SPT Tahunan", readonly=True, copy=False)
+    spt_formulir = fields.Text(string="Form SPT Tahunan", readonly=True, copy=False, prefetch=False)
     environment = fields.Selection([("production", "Produksi"), ("sandbox", "Sandbox (uji coba)"), ("unknown", "Belum diketahui")],
                                    string="Lingkungan", compute="_compute_environment", compute_sudo=True)
     state = fields.Selection([("draft", "Belum diuji"), ("ok", "Terhubung"), ("error", "Gagal terhubung")],
@@ -208,6 +212,17 @@ class CoretaxConnection(models.Model):
 
     # ── akses ─────────────────────────────────────────────────────────
     @api.model
+    def _spt_formulir(self, versi, fetch):
+        """Definisi form isian SPT Tahunan untuk `versi`; `fetch()` mengambilnya dari PajakMu bila cache kosong atau beda versi."""
+        self.ensure_one()
+        connection = self.sudo()
+        if versi and connection.spt_formulir_versi == versi and connection.spt_formulir:
+            return json.loads(connection.spt_formulir)
+        formulir = fetch()
+        connection.write({"spt_formulir": json.dumps(formulir, ensure_ascii=False),
+                          "spt_formulir_versi": formulir.get("versiFormulir") or False})
+        return formulir
+
     def _for_company(self, company=None, raise_if_missing=True):
         company = company or self.env.company
         connection = self.sudo().search([("company_id", "=", company.id)], limit=1)
