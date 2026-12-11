@@ -6,11 +6,14 @@
 //   merah/hijau/kuning hanya untuk status nyata (ditolak, disetujui, sandbox), tidak pada angka nol.
 // - Tipografi: huruf bawaan Odoo supaya halaman terasa bagian dari Odoo; hierarki lewat ukuran dan tebal,
 //   angka selalu tabular supaya sejajar seperti kolom buku.
-// - Motif: garis tipis antarbaris dan garis ganda di bawah PPN (kebiasaan buku besar untuk angka total), serta rel
-//   alur e-Faktur yang menyambung empat tahap.
-// - Tata letak: daftar "Yang perlu dikerjakan" paling atas dan paling lebar karena itu keputusan harian pengguna;
-//   kolom samping memuat rel alur e-Faktur dan buku masa pajak; baris bawah memuat e-Faktur terakhir dan register
-//   modul lain (dial ENERGY 1 / RHYTHM 2 / MOTION 1: tenang, padat, hanya transisi hover).
+// - Motif: garis tipis antarbaris dan garis ganda di bawah angka perkiraan kurang/lebih bayar (kebiasaan buku besar
+//   untuk angka total), serta rel alur e-Faktur yang menyambung empat tahap.
+// - Tata letak: pita masa pajak paling atas karena pertanyaan pertama pengguna adalah "berapa PPN masa ini"; satu angka
+//   fokus (perkiraan kurang/lebih bayar) lebih besar dari tiga angka pendukung. Di bawahnya kolom utama memuat grafik
+//   PPN, rel alur e-Faktur mendatar, dan kotak pelaporan SPT Masa (tren dan kepatuhan 12 masa); kolom samping memuat
+//   daftar tindakan; baris bawah e-Faktur terakhir dan register modul lain (dial ENERGY 1 / RHYTHM 2 / MOTION 1).
+// - Grafik: PPN keluaran padat, PPN masukan bergaris tepi, keduanya warna tinta, jadi bisa dibedakan tanpa warna dan
+//   kontrasnya cukup; kotak SPT memakai bentuk berbeda per tahap (penuh, setengah, garis tepi, silang) selain warna.
 // - Tanpa bayangan dan tanpa ikon: panel rata dengan garis 1px; ikon Font Awesome tidak ada lagi di Odoo 20.
 $ctx-surface: $o-view-background-color;
 $ctx-page: $o-gray-100;
@@ -67,11 +70,13 @@ $ctx-tones: (
         color: $ctx-muted;
     }
 
-    // ponsel: setiap tombol dan tautan tombol setinggi minimal 44px supaya mudah disentuh
+    // ponsel: setiap tombol dan tautan tombol minimal 44x44px supaya mudah disentuh
     @include media-breakpoint-down(sm) {
         .btn {
             display: inline-flex;
             align-items: center;
+            justify-content: center;
+            min-width: 44px;
             min-height: 44px;
         }
     }
@@ -302,22 +307,16 @@ $ctx-tones: (
         }
     }
 
+    .o_ctx_main {
+        display: grid;
+        gap: 24px;
+        min-width: 0;
+    }
+
     .o_ctx_side {
         display: grid;
         gap: 24px;
         min-width: 0;
-
-        // tablet: kedua panel samping bersebelahan di bawah daftar tindakan
-        @include media-breakpoint-only(md) {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            align-items: start;
-        }
-    }
-
-    .o_ctx_todo {
-        .o_ctx_panel_head h2 {
-            font-size: ctx-fs(1.429);
-        }
     }
 
     .o_ctx_group {
@@ -389,62 +388,273 @@ $ctx-tones: (
         font-weight: 600;
     }
 
-    // ── masa pajak: buku kecil ─────────────────────────────────────────
-    .o_ctx_period_note {
-        margin: -8px 0 10px;
-        font-size: ctx-fs(0.971);
+    // ── pita masa pajak ────────────────────────────────────────────────
+    .o_ctx_masa_head {
+        align-items: center;
     }
 
-    .o_ctx_ledger {
-        > div {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 9px 0;
-            border-top: 1px solid $ctx-line;
+    .o_ctx_masa_nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+
+        // Bootstrap mematikan pointer-events pada tombol nonaktif; dikembalikan supaya kursor larangan terlihat
+        // di masa pertama/terakhir
+        .btn:disabled {
+            pointer-events: auto;
+            cursor: not-allowed;
         }
+    }
+
+    .o_ctx_figures {
+        display: grid;
+        gap: 0 28px;
+        grid-template-columns: minmax(0, 1fr);
+
+        @include media-breakpoint-up(md) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        @include media-breakpoint-up(xl) { grid-template-columns: 1fr 1fr 1.35fr 1fr; }
+    }
+
+    .o_ctx_figure {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+        min-width: 0;
+        padding: 12px 0 14px;
+        border-top: 1px solid $ctx-line;
 
         dt {
             font-weight: 400;
             color: $ctx-muted;
         }
 
-        dd {
-            font-weight: 600;
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-            overflow-wrap: anywhere;
-        }
-
-        // garis ganda di bawah angka total, seperti buku besar
-        dd.is-total {
-            font-size: ctx-fs(1.257);
-            padding-bottom: 2px;
-            border-bottom: 3px double $ctx-ink;
-        }
+        dd { margin: 0; }
     }
 
-    .o_ctx_sub {
-        margin: 18px 0 8px;
-        font-size: ctx-fs(0.937);
+    .o_ctx_figure_value {
+        font-size: ctx-fs(1.429);
         font-weight: 600;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+    }
+
+    .o_ctx_figure_note {
+        font-size: ctx-fs(0.96);
         color: $ctx-muted;
     }
 
-    .o_ctx_bar {
-        display: flex;
-        gap: 2px;
-        height: 8px;
+    .o_ctx_figure_link {
+        min-height: 30px;
+        padding: 0;
 
-        span {
-            min-width: 4px;
-            border-radius: 2px;
+        @include media-breakpoint-down(sm) { min-height: 44px; }
 
-            @each $name, $color in $ctx-tones {
-                &.is-#{$name} { background: $color; }
-            }
+        &:hover { text-decoration: underline; text-underline-offset: 3px; }
+    }
+
+    // titik fokus: angka terbesar di halaman dengan garis ganda buku besar; lebih bayar berwarna hijau tinta
+    .o_ctx_net {
+        dt { color: $ctx-ink; font-weight: 600; }
+
+        .o_ctx_figure_value {
+            font-size: ctx-fs(2.143);
+            padding-bottom: 2px;
+            border-bottom: 3px double $ctx-ink;
         }
+
+        &.is-over .o_ctx_figure_value {
+            color: ctx-ink($o-success, 18%);
+            border-bottom-color: ctx-ink($o-success, 18%);
+        }
+
+        &.is-zero .o_ctx_figure_value { color: $ctx-muted; border-bottom-color: $ctx-line; }
+    }
+
+    // ── grafik PPN per masa ────────────────────────────────────────────
+    // dua kelas: aturan dasar .o_ctx_legend ditulis lebih bawah dan tidak boleh menimpa kolom legenda ini
+    .o_ctx_legend.o_ctx_chart_legend {
+        grid-template-columns: repeat(2, max-content);
+        margin: -4px 0 12px;
+
+        @include media-breakpoint-down(sm) { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .o_ctx_swatch.is-out { background: $ctx-ink; }
+    .o_ctx_swatch.is-in { background: $ctx-surface; border: 2px solid $ctx-ink; }
+
+    .o_ctx_bars {
+        list-style: none;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 2px;
+        border-bottom: 1px solid $ctx-ink;
+    }
+
+    .o_ctx_bar_group {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        width: 100%;
+        padding: 6px 2px 4px;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        border-radius: 4px 4px 0 0;
+        transition: background-color .1s;
+
+        &:hover { background: ctx-tint($ctx-ink, 5%); }
+        &:active { background: ctx-tint($ctx-ink, 12%); }
+
+        &.is-selected {
+            background: ctx-tint($primary, 10%);
+
+            .o_ctx_bar_label { color: $primary; font-weight: 600; }
+        }
+    }
+
+    .o_ctx_bar_pair {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 2px;
+        height: 150px;
+
+        @include media-breakpoint-down(sm) { height: 110px; }
+    }
+
+    .o_ctx_bar_col {
+        width: 42%;
+        max-width: 14px;
+        border-radius: 2px 2px 0 0;
+
+        &.is-out { background: $ctx-ink; }
+        &.is-in { background: $ctx-surface; border: 2px solid $ctx-ink; border-bottom: 0; }
+        &.is-empty { border: 0; }
+    }
+
+    .o_ctx_bar_label {
+        font-size: ctx-fs(0.891);
+        text-align: center;
+        color: $ctx-muted;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+
+    .o_ctx_chart_scale {
+        margin-top: 8px;
+        font-size: ctx-fs(0.96);
+    }
+
+    // ── kotak pelaporan SPT Masa ───────────────────────────────────────
+    .o_ctx_grid {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: separate;
+        border-spacing: 2px;
+
+        th {
+            padding: 2px 0;
+            font-size: ctx-fs(0.891);
+            font-weight: 400;
+            text-align: center;
+            color: $ctx-muted;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+
+        // table-layout: fixed mengambil lebar dari baris pertama, jadi lebar kolom jenis dipasang di kedua baris
+        tr > :first-child { width: ctx-fs(6.8); }
+
+        th[scope="row"] {
+            padding-right: 8px;
+            text-align: left;
+            font-weight: 600;
+            color: $ctx-ink;
+        }
+
+        thead th.is-selected { color: $primary; font-weight: 600; }
+
+        td {
+            padding: 0;
+            text-align: center;
+            border-radius: 3px;
+
+            &.is-selected { background: ctx-tint($primary, 10%); }
+        }
+    }
+
+    // bentuk per tahap selain warna: penuh dilaporkan, setengah diproses, garis tepi belum dibuat, silang gagal
+    .o_ctx_cell {
+        position: relative;
+        display: inline-block;
+        width: 100%;
+        max-width: 22px;
+        height: 22px;
+        padding: 0;
+        vertical-align: middle;
+        background: transparent;
+        border: 2px solid transparent;
+        border-radius: 3px;
+
+        &.is-success { background: $o-success; border-color: ctx-ink($o-success, 10%); }
+        &.is-info {
+            border-color: ctx-ink($o-info, 14%);
+            background: linear-gradient(to top, ctx-ink($o-info, 14%) 50%, transparent 50%);
+        }
+        &.is-warning { border-color: ctx-ink($o-warning, 30%); }
+        &.is-danger {
+            background: $o-danger;
+            border-color: ctx-ink($o-danger, 10%);
+
+            &::before, &::after {
+                content: "";
+                position: absolute;
+                left: 50%;
+                top: 15%;
+                height: 70%;
+                width: 2px;
+                background: $ctx-surface;
+                transform: translateX(-50%) rotate(45deg);
+            }
+
+            &::after { transform: translateX(-50%) rotate(-45deg); }
+        }
+        &.is-none { border: 1px dashed $o-gray-600; }
+    }
+
+    button.o_ctx_cell:hover { outline: 2px solid $ctx-ink; outline-offset: 1px; }
+    button.o_ctx_cell:active { outline-width: 3px; outline-offset: 0; }
+
+    // ponsel: 6 masa terakhir saja supaya tiap kolom grafik dan kotak SPT selebar target sentuh (44px); masa yang lebih
+    // lama tetap bisa dipilih lewat tombol Masa sebelumnya
+    @include media-breakpoint-down(sm) {
+        .o_ctx_bars {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+
+            > li:nth-child(-n+6) { display: none; }
+        }
+
+        .o_ctx_grid {
+            th:nth-child(n+2):nth-child(-n+7), td:nth-child(n+2):nth-child(-n+7) { display: none; }
+        }
+
+        .o_ctx_grid td .o_ctx_cell { max-width: none; height: 44px; }
+
+        // kolom jenis dan jarak dirapatkan supaya 6 kotak tetap selebar 44px di layar 390px
+        .o_ctx_compliance { padding-left: 12px; padding-right: 12px; }
+        .o_ctx_grid { border-spacing: 1px; }
+        .o_ctx_grid tr > :first-child { width: ctx-fs(4.7); padding-right: 2px; }
+    }
+
+    .o_ctx_legend.o_ctx_grid_legend {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        margin-top: 12px;
+
+        .o_ctx_cell { width: 14px; height: 14px; flex-shrink: 0; }
     }
 
     .o_ctx_legend {
@@ -531,6 +741,26 @@ $ctx-tones: (
             text-decoration: underline;
             text-underline-offset: 3px;
         }
+    }
+
+    // kolom utama cukup lebar untuk rel mendatar: simpul di atas, ruas menyambung ke simpul tahap berikutnya
+    @include media-breakpoint-up(md) {
+        .o_ctx_main .o_ctx_rail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+        .o_ctx_main .o_ctx_stop:not(:last-child)::after {
+            left: 22px;
+            right: 4px;
+            top: 11px;
+            bottom: auto;
+            width: auto;
+            height: 2px;
+        }
+
+        .o_ctx_main .o_ctx_stop_btn {
+            padding: 30px 12px 4px 0;
+        }
+
+        .o_ctx_main .o_ctx_stop_node { top: 4px; }
     }
 
     .o_ctx_stop_node {
@@ -758,6 +988,6 @@ $ctx-tones: (
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .o_ctx_row { transition: none; }
+        .o_ctx_row, .o_ctx_bar_group { transition: none; }
     }
 }
