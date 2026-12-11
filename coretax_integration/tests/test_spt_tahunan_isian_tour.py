@@ -23,7 +23,7 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
         company = self.connection.company_id
         self.env.ref("base.user_admin").write({
             "company_ids": [(4, company.id)], "company_id": company.id,
-            "group_ids": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
+            "groups_id": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
         uploaded = []
 
         def dokumen(_params, _body):

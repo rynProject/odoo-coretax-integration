@@ -1,11 +1,10 @@
 /** @odoo-module **/
-import { Component, onWillStart, proxy, useProps } from "@odoo/owl";
+import { Component, onWillStart, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { localization } from "@web/core/l10n/localization";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { useSetupAction } from "@web/search/action_hook";
-import { standardActionServiceProps } from "@web/webclient/actions/action_plugin";
 
 import { IsianDokumen } from "./isian_dokumen";
 import { IsianInduk } from "./isian_induk";
@@ -48,8 +47,7 @@ export function indeksFormulir(formulir) {
 export class CoretaxSptTahunanIsian extends Component {
     static template = "coretax_integration.SptTahunanIsian";
     static components = { IsianDokumen, IsianInduk, IsianLampiran };
-    // Owl 3 mengabaikan `static props` dan menolaknya; skema props lewat useProps.
-    props = useProps(standardActionServiceProps);
+    static props = ["*"];
 
     setup() {
         this.orm = useService("orm");
@@ -60,7 +58,7 @@ export class CoretaxSptTahunanIsian extends Component {
         this.fmt = { decimalPoint: localization.decimalPoint, thousandsSep: localization.thousandsSep };
         this.indeks = { defs: {}, defsInduk: {}, tabel: {} };
         this.urutBaru = 0;
-        this.state = proxy({
+        this.state = useState({
             memuat: true,
             galatMuat: "",
             menyimpan: false,
