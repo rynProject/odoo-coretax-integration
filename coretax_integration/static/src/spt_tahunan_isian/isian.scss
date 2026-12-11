@@ -177,14 +177,193 @@ $isi-muted: $o-gray-600;
         margin-top: 2px;
     }
 
+    .o_isi_kosong {
+        color: $isi-muted;
+        padding: 8px 16px;
+        margin: 0;
+    }
+
+    // ── Lampiran ──
+    .o_isi_lampiran {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+    }
+
+    .o_isi_lampiran_nav {
+        display: flex;
+        flex-direction: column;
+        background: $isi-surface;
+        border: 1px solid $isi-line;
+        border-radius: 4px;
+        position: sticky;
+        top: 0;
+    }
+
+    .o_isi_lampiran_item {
+        display: grid;
+        grid-template-columns: 3em minmax(0, 1fr);
+        gap: 0 8px;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid $isi-line;
+        padding: 8px 12px;
+        color: $o-main-text-color;
+
+        &:last-child {
+            border-bottom: 0;
+        }
+
+        &.is-active {
+            background: mix($primary, $isi-surface, 10%);
+            box-shadow: inset 3px 0 0 $primary;
+        }
+
+        &:focus-visible {
+            outline: 2px solid $primary;
+            outline-offset: -2px;
+        }
+
+        .o_isi_tanda {
+            grid-column: 2;
+            justify-self: start;
+        }
+    }
+
+    .o_isi_lampiran_no {
+        color: $isi-muted;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .o_isi_tanda {
+        font-size: calc(var(--isi-base) * 0.85);
+        color: $isi-muted;
+
+        &.is-dikirim {
+            color: $o-success;
+        }
+    }
+
+    .o_isi_lampiran_kepala {
+        font-size: calc(var(--isi-base) * 1.3);
+        margin: 0 0 8px;
+    }
+
+    .o_isi_pertanyaan {
+        color: $isi-muted;
+        padding-left: 18px;
+    }
+
+    .o_isi_tabel_kepala {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        border-bottom: 1px solid $isi-line;
+        padding-right: 12px;
+
+        .o_isi_bagian_judul {
+            border-bottom: 0;
+            flex: 1 1 auto;
+        }
+    }
+
+    .o_isi_tabel_aksi {
+        display: flex;
+        gap: 8px;
+    }
+
+    .o_isi_grid_wrap {
+        overflow-x: auto;
+    }
+
+    .o_isi_grid {
+        margin: 0;
+
+        th {
+            font-weight: 600;
+            color: $isi-muted;
+            white-space: nowrap;
+        }
+
+        td {
+            vertical-align: top;
+            min-width: 140px;
+        }
+
+        .o_isi_grid_no {
+            min-width: 4em;
+            width: 4em;
+            color: $isi-muted;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .o_isi_baris.is-dihapus td {
+            text-decoration: line-through;
+            color: $isi-muted;
+        }
+
+        .o_isi_baris.is-baru .o_isi_grid_no,
+        .o_isi_baris.is-diubah .o_isi_grid_no {
+            box-shadow: inset 3px 0 0 $o-warning;
+        }
+    }
+
+    .o_isi_status {
+        display: block;
+        font-size: calc(var(--isi-base) * 0.8);
+    }
+
+    .o_isi_baris_aksi {
+        white-space: nowrap;
+        min-width: 0;
+    }
+
+    // ── Dokumen pendukung ──
+    .o_isi_dok {
+        display: grid;
+        grid-template-columns: 3.5em minmax(0, 1fr) auto;
+        gap: 4px 12px;
+        padding: 10px 16px;
+        border-bottom: 1px solid $isi-line;
+
+        &:last-child {
+            border-bottom: 0;
+        }
+    }
+
+    .o_isi_berkas {
+        margin: 4px 0 0;
+        padding-left: 18px;
+    }
+
+    .o_isi_dok_aksi {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+
+        .o_isi_unggah:focus-within {
+            outline: 2px solid $primary;
+            outline-offset: 2px;
+        }
+    }
+
     @media (max-width: 767.98px) {
         .o_isi_wrap {
             padding: 12px;
         }
 
         .o_isi_butir,
-        .o_isi_butir.o_isi_butir_lain {
+        .o_isi_butir.o_isi_butir_lain,
+        .o_isi_lampiran,
+        .o_isi_dok {
             grid-template-columns: 1fr;
+        }
+
+        .o_isi_lampiran_nav {
+            position: static;
         }
     }
 }
