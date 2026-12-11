@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import AksaTaxError
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
+from .coretax_spt import SPT_JENIS, SPT_STAGES
 
 _logger = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ STATES = [
     ("replaced", "Diganti"),
     ("error", "Gagal - perlu tindakan"),
 ]
+# Kode transaksi e-Faktur yang PPN-nya tidak disetor penjual: 02/03 dipungut pemungut, 07 tidak dipungut, 08 dibebaskan.
+PPN_NOT_COLLECTED_CODES = ("02", "03", "07", "08")
 REMOTE_STATES = {
     "DRAFT": "draft", "PENDING_APPROVAL": "pending_approval", "VALIDATED": "validated",
     "SUBMITTED": "submitted", "PROCESSING": "processing", "APPROVED": "approved",
@@ -966,8 +969,64 @@ class CoretaxFaktur(models.Model):
                 "has_api_key": connection.has_api_key, "url": connection.base_url,
             }
         return {"company": company.name, "connection": conn, "counts": counts, "month": month, "recent": recent,
-                "features": self._dashboard_features(), "currency_id": self.env.ref("base.IDR").id,
+                "features": self._dashboard_features(), "periods": self._dashboard_periods(),
+                "spt_jenis": [{"key": key, "label": label} for key, label in SPT_JENIS],
+                "currency_id": self.env.ref("base.IDR").id,
                 "is_manager": self.env.user.has_group("coretax_integration.group_coretax_manager")}
+
+    @api.model
+    def _dashboard_periods(self):
+        """12 masa terakhir untuk Ringkasan, terlama dulu. Per masa: e-Faktur keluaran disetujui menurut tanggal faktur,
+        PPN masukan yang dikreditkan menurut masa kreditnya (tanpa masa kredit: masa pajaknya), `ppn_net` = PPN keluaran
+        yang dipungut sendiri dikurangi PPN masukan (positif kurang bayar, negatif lebih bayar; perkiraan, angka resmi
+        ada di SPT Masa PPN), dan tahap SPT Masa per jenis (`False` bila belum ada di Odoo). Perusahaan aktif saja."""
+        company = self.env.company
+        current = fields.Date.context_today(self).replace(day=1)
+        starts = [current - relativedelta(months=11 - index) for index in range(12)]
+        years = sorted({start.year for start in starts})
+        periods = {(start.year, start.month): {
+            "key": f"{start.year}-{start.month:02d}", "year": start.year, "month": start.month,
+            "start": fields.Date.to_string(start), "keluaran_count": 0, "keluaran_dpp": 0, "keluaran_ppn": 0,
+            "keluaran_ppn_pungut": 0, "masukan_count": 0, "masukan_ppn": 0, "ppn_net": 0,
+            "spt": {key: False for key, _label in SPT_JENIS},
+        } for start in starts}
+
+        # Odoo 16: _read_group lama (dict per grup); bulan dibaca dari __range karena label grupnya teks terjemahan.
+        keluaran = self.with_company(company)._read_group(
+            [("company_id", "=", company.id), ("state", "=", "approved"), ("invoice_date", ">=", starts[0]),
+             ("invoice_date", "<", current + relativedelta(months=1))],
+            ["total_dpp:sum", "total_ppn:sum"], ["invoice_date:month", "kd_jenis_transaksi"], lazy=False)
+        for row in keluaran:
+            month = fields.Date.to_date(row["__range"]["invoice_date:month"]["from"])
+            ppn = row["total_ppn"] or 0
+            period = periods[(month.year, month.month)]
+            period["keluaran_count"] += row["__count"]
+            period["keluaran_dpp"] += row["total_dpp"] or 0
+            period["keluaran_ppn"] += ppn
+            if (row["kd_jenis_transaksi"] or "").strip()[-2:] not in PPN_NOT_COLLECTED_CODES:
+                period["keluaran_ppn_pungut"] += ppn
+
+        masukan = self.env["coretax.faktur.masukan"]._read_group(
+            [("company_id", "=", company.id), ("state", "=", "dikreditkan"),
+             "|", ("tahun_kredit", "in", years), ("tahun_pajak", "in", years)],
+            ["nilai_ppn:sum"], ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], lazy=False)
+        for row in masukan:
+            credit = (row["tahun_kredit"], row["masa_kredit"])
+            period = periods.get(credit if all(credit) else (row["tahun_pajak"], row["masa_pajak"]))
+            if period:
+                period["masukan_count"] += row["__count"]
+                period["masukan_ppn"] += row["nilai_ppn"] or 0
+
+        stage_labels = dict(SPT_STAGES)
+        for spt in self.env["coretax.spt"].search([("company_id", "=", company.id), ("tahun", "in", years)]):
+            period = periods.get((spt.tahun, spt.masa))
+            if period:
+                period["spt"][spt.jenis] = {"id": spt.id, "stage": spt.stage, "label": stage_labels.get(spt.stage, spt.stage),
+                                            "nominal": spt.nominal or 0, "pembetulan": spt.pembetulan or 0}
+
+        for period in periods.values():
+            period["ppn_net"] = period["keluaran_ppn_pungut"] - period["masukan_ppn"]
+        return list(periods.values())
 
     @api.model
     def _dashboard_features(self):
