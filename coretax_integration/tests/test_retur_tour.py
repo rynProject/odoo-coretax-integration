@@ -24,7 +24,7 @@ class TestReturWizardTour(CoretaxTestCommon, HttpCase):
         company = self.connection.company_id
         self.env.ref("base.user_admin").write({
             "company_ids": [(4, company.id)], "company_id": company.id,
-            "group_ids": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
+            "groups_id": [(4, self.env.ref("coretax_integration.group_coretax_user").id)]})
         fake = FakeAksaTax(lookup_routes({
             ("POST", "/nota-retur"): (201, retur_body()),
             ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
@@ -37,8 +37,8 @@ class TestReturWizardTour(CoretaxTestCommon, HttpCase):
             return REAL_REQUEST(session, method, url, *args, **kwargs)
 
         with patch("requests.Session.request", new=route):
-            self.start_tour(f"/odoo/account.move/{credit.id}", "coretax_retur_wizard_tour", login="admin",
-                            timeout=120)
+            self.start_tour(f"/web#id={credit.id}&model=account.move&view_type=form", "coretax_retur_wizard_tour",
+                            login="admin", timeout=120)
         retur = self.env["coretax.retur"].search([("move_id", "=", credit.id)])
         self.assertEqual((retur.state, retur.faktur_masukan_id, retur.nomor_faktur), ("submitted", FM_ID, FM_NOMOR))
         sent = next(c["json"] for c in fake.calls if c["method"] == "POST" and c["path"] == "/nota-retur")

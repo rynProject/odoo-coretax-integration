@@ -29,7 +29,7 @@ function harus(syarat, pesan) {
 // Kolom pilihan berupa <select> berisi opsi dari definisi form (bukan kotak teks bebas).
 function adaOpsi(...kode) {
     return function () {
-        const ada = [...this.anchor.options].map((o) => o.value);
+        const ada = [...this.$anchor[0].options].map((o) => o.value);
         harus(kode.every((k) => ada.includes(k)), `opsi ${ada.join(",")} tidak memuat ${kode.join(",")}`);
     };
 }
@@ -311,6 +311,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Kolom pilihan di Rinci tampil sebagai daftar pilihan",
             trigger: ".modal [data-kunci='Kind'] select",
+            in_modal: false,
             run: adaOpsi("A", "B"),
         },
         {
@@ -338,6 +339,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Rinci nonaktif selama menyimpan",
             trigger: `${TABEL} .o_isi_baris.is-baru .o_isi_rinci:disabled`,
+            isCheck: true,
         },
         {
             content: "Baris baru tersimpan",
@@ -352,6 +354,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Teks tak terbaca ditandai",
             trigger: `${TABEL} .o_isi_baris[data-baris='7'] [data-kunci='Amount'].o_isi_galat`,
+            isCheck: true,
         },
         {
             // tanda galat baris yang dihapus ikut dibersihkan: Simpan tidak terkunci olehnya
@@ -436,6 +439,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Unggahan habis waktu: berkas mungkin sudah terunggah",
             trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_pesan:contains(mungkin sudah terunggah)",
+            isCheck: true,
         },
         {
             // daftar berkas dibaca ulang otomatis: unggahan yang habis waktu ternyata sampai
