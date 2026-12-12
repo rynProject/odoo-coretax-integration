@@ -1,3 +1,4 @@
+import math
 import re
 
 from odoo import _, api, fields, models
@@ -41,6 +42,9 @@ class CoretaxReturWizard(models.TransientModel):
     faktur_masukan_nomor = fields.Char(string="Nomor faktur masukan", readonly=True)
     faktur_masukan_info = fields.Char(string="Faktur masukan", readonly=True)
     lookup_message = fields.Text(string="Keterangan pencarian", readonly=True)
+    approval_missing = fields.Boolean(
+        string="Dokumen faktur asal belum ada", readonly=True,
+        help="Dokumen faktur asal (approvalSign) belum tersedia dari DJP: PajakMu menolak nota retur atas faktur ini.")
     is_creditable = fields.Boolean(string="Retur dapat dikreditkan", default=True,
                                    help="Centang bila PPN faktur masukan asal dikreditkan.")
     line_ids = fields.One2many("coretax.retur.wizard.line", "wizard_id", string="Barang/jasa")
@@ -74,7 +78,10 @@ class CoretaxReturWizard(models.TransientModel):
         })
         if move.move_type == "in_refund":
             res["nomor_faktur"] = move.reversed_entry_id.coretax_vendor_tax_number or False
-            if res["nomor_faktur"] and move.state == "posted":
+            # Cari hanya saat wizard dibuka (hasil pencarian diminta), bukan saat disimpan: create() memanggil
+            # default_get untuk field yang tidak dikirim layar, dan pencarian ulang memanggil PajakMu dua kali lagi.
+            wanted = {"faktur_masukan_id", "line_ids"} & set(fields_list)
+            if wanted and res["nomor_faktur"] and move.state == "posted":
                 res.update(self._lookup_values(move, res["nomor_faktur"]))
         return res
 
@@ -82,7 +89,7 @@ class CoretaxReturWizard(models.TransientModel):
     def _lookup_values(self, move, nomor_faktur):
         """Cari faktur masukan di PajakMu lalu muat barang/jasanya: dict nilai wizard."""
         empty = {"faktur_masukan_id": False, "faktur_masukan_nomor": False, "faktur_masukan_info": False,
-                 "line_ids": []}
+                 "approval_missing": False, "line_ids": []}
         connection = self.env["coretax.connection"]._for_company(move.company_id, raise_if_missing=False)
         if not connection:
             return dict(empty, lookup_message=_("Koneksi PajakMu untuk perusahaan ini belum diatur."))
@@ -101,12 +108,19 @@ class CoretaxReturWizard(models.TransientModel):
         self._prefill_from_credit_note(move, lines)
         info = " · ".join(part for part in (match.get("nomorFaktur"), match.get("namaPenjual"),
                                              (match.get("status") or "").replace("_", " ").title()) if part)
+        missing = not detail.get("approvalSign")
         return {
             "faktur_masukan_id": match["id"], "faktur_masukan_nomor": match.get("nomorFaktur") or False,
-            "faktur_masukan_info": info, "lookup_message": False,
+            "faktur_masukan_info": info, "approval_missing": missing,
+            "lookup_message": self._approval_missing_message(match.get("nomorFaktur") or nomor_faktur) if missing else False,
             "is_creditable": match.get("status") == "DIKREDITKAN",
             "line_ids": [(0, 0, line) for line in lines],
         }
+
+    @api.model
+    def _approval_missing_message(self, nomor_faktur):
+        return _("Dokumen faktur asal %s belum tersedia dari DJP (approvalSign kosong), jadi PajakMu menolak nota retur "
+                 "atas faktur ini. Tarik ulang faktur masukan ini dari DJP di PajakMu, lalu klik Cari ulang.", nomor_faktur)
 
     def _not_found_message(self, client, move, nomor_faktur):
         message = _("Faktur masukan %s tidak ditemukan di PajakMu atau sudah habis diretur. Pastikan faktur sudah "
@@ -169,8 +183,34 @@ class CoretaxReturWizard(models.TransientModel):
         credit = move._coretax_retur_amounts()["dpp"]
         ratio = min(1.0, credit / remaining) if remaining else 0
         for line in lines:
-            for field, _key, _origin in ITEM_VALUES:
-                line[field] = round(line[f"sisa_{field[6:]}"] * ratio, 2)
+            self._prefill_share(line, ratio)
+
+    @api.model
+    def _prefill_share(self, line, ratio):
+        """Bagian `ratio` dari sisa satu barang/jasa tanpa merusak harga x jumlah - diskon = DPP: diskon sebanding,
+        jumlah = (bagian DPP + diskon) / harga dibulatkan ke bawah per 0,01, DPP dihitung dari jumlah dan diskon (jadi
+        tidak melebihi bagian DPP-nya, juga bila retur lain sudah mengurangi DPP tanpa jumlah), lalu DPP nilai lain, PPN,
+        dan PPnBM sebanding DPP itu. Harga satuan dari nilai asal: (DPP + diskon) / jumlah."""
+        for field, _key, _origin in ITEM_VALUES:
+            line[field] = 0.0
+        if ratio <= 0 or line["sisa_dpp"] <= 0:
+            return
+        if line["asal_jumlah"] > 0:
+            harga = (line["asal_dpp"] + line["asal_diskon"]) / line["asal_jumlah"]
+            diskon = round(line["sisa_diskon"] * ratio, 2)
+            target = line["sisa_dpp"] * ratio
+            jumlah = min(math.floor((target + diskon) / harga * 100 + 1e-9) / 100 if harga > 0 else 0.0,
+                         line["sisa_jumlah"])
+            diskon = min(diskon, round(harga * jumlah, 2))
+            dpp = round(harga * jumlah - diskon, 2)
+        else:
+            jumlah, diskon, dpp = 0.0, round(line["sisa_diskon"] * ratio, 2), round(line["sisa_dpp"] * ratio, 2)
+        if dpp <= 0:
+            return
+        share = dpp / line["sisa_dpp"]
+        line.update(retur_jumlah=jumlah, retur_diskon=diskon, retur_dpp=dpp)
+        for part in ("dpp_lain", "ppn", "ppnbm"):
+            line[f"retur_{part}"] = min(round(line[f"sisa_{part}"] * share, 2), line[f"sisa_{part}"])
 
     def action_lookup(self):
         """Tombol Cari ulang: cari faktur masukan dengan nomor yang tertulis di wizard."""
@@ -201,6 +241,9 @@ class CoretaxReturWizard(models.TransientModel):
             raise UserError(self.lookup_message or _("Faktur masukan asal belum ditemukan di PajakMu. Isi Nomor "
                                                      "Faktur Pajak vendor lalu klik Cari ulang."))
         self._refresh_remainder()
+        if self.approval_missing:
+            # ditolak di sini, sebelum nota retur dibuat: PajakMu menolaknya (422) saat membuat
+            raise UserError(self._approval_missing_message(self.faktur_masukan_nomor or self.nomor_faktur))
         problems = []
         for line in self.line_ids:
             for field, _key, _origin in ITEM_VALUES:
@@ -228,6 +271,8 @@ class CoretaxReturWizard(models.TransientModel):
             detail = connection._client(self.move_id).retur_faktur_masukan_items(self.faktur_masukan_id)
         except AksaTaxError:
             return
+        # dokumen asal bisa sudah ditarik ulang di PajakMu sejak wizard dibuka
+        self.approval_missing = not detail.get("approvalSign")
         fresh = {line["index"]: line for line in self._lines_from_detail(detail)}
         for line in self.line_ids:
             vals = fresh.get(line.index)
