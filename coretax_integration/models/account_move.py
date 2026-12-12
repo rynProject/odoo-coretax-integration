@@ -199,6 +199,17 @@ class AccountMove(models.Model):
                 issues.append(("error", message))
         try:
             self._coretax_line_vals()
+            if code == "01":
+                # Kode 01 = DPP penuh. DJP menolak DPP nilai lain pada kode 01 ("CekDppLain should be False"), dan tanpa
+                # itu PPN e-Faktur (12% x DPP) berbeda dengan PPN non-mewah Odoo (12% x 11/12 DPP).
+                other = [line for line, val in self._coretax_efaktur_lines()
+                         if float(val["OtherTaxBase"]) != float(val["TaxBase"])]
+                if other:
+                    issues.append(("error", _(
+                        "Kode transaksi 01 memakai DPP penuh, tetapi %(n)s baris memakai PPN non-mewah (DPP nilai lain "
+                        "11/12) dan DJP menolaknya. Ganti kode transaksi faktur (dan pelanggan %(partner)s) ke 04 DPP "
+                        "Nilai Lain, atau pakai pajak PPN dengan DPP penuh.",
+                        n=len(other), partner=self.commercial_partner_id.display_name)))
         except (UserError, ValidationError) as exc:
             issues.append(("error", str(exc.args[0] if exc.args else exc)))
         if connection is not None and not connection:
@@ -269,9 +280,11 @@ class AccountMove(models.Model):
                 item["kodeSatuan"] = unit
             # DPP nilai lain Odoo (OtherTaxBase: 11/12 DPP untuk non-mewah) dikirim agar PPN PajakMu (12% x DPP nilai
             # lain) sama dengan PPN Odoo. Kode 04 selalu memakai DPP nilai lain di PajakMu (bawaan 11/12), jadi nilai
-            # Odoo juga dikirim untuk baris yang DPP nilai lainnya sama dengan DPP.
+            # Odoo juga dikirim untuk baris yang DPP nilai lainnya sama dengan DPP. Kode 01 tidak pernah: DJP menolak
+            # "CekDppLain should be False" (pemeriksaan menahan kode 01 dengan PPN non-mewah).
             other_base = float(val["OtherTaxBase"])
-            if other_base != float(val["TaxBase"]) or self.l10n_id_kode_transaksi == "04":
+            code = self.l10n_id_kode_transaksi
+            if code == "04" or (other_base != float(val["TaxBase"]) and code != "01"):
                 item.update(cekDppLain=True, dppNilaiLain=other_base)
             result.append(item)
         return result

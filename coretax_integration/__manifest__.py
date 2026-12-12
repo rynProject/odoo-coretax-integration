@@ -61,7 +61,9 @@ dan memakai satuan bawaan saat dikirim. Kode E-Faktur satuan yang diisi
 belakangan ikut ke baris faktur yang belum punya e-Faktur. Muat data terbaru
 sesudah simpan yang habis waktu tidak menggandakan baris tabel yang ternyata
 sudah tersimpan, dan daftar dokumen pendukung dibaca ulang sendiri sesudah
-unggah atau hapus yang gagal.
+unggah atau hapus yang gagal. Faktur berkode 01 dengan PPN non-mewah (DPP nilai
+lain 11/12) ditahan di pemeriksaan dengan saran kode 04: DJP menolak DPP nilai
+lain pada kode 01.
 
 Riwayat perubahan per versi ada di CHANGELOG.md di folder modul (terbaru di
 atas).
