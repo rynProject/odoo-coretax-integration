@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import re
@@ -57,6 +58,10 @@ def _event_sequence(event):
     return int(match.group(1)) if match else None
 
 
+# Cache definisi form SPT Tahunan: lampiran koneksi; tanpa versi dari PajakMu dipakai ulang paling lama sehari.
+SPT_FORMULIR_CACHE = "coretax_spt_tahunan_formulir.json"
+SPT_FORMULIR_TTL = timedelta(days=1)
+
 class CoretaxConnection(models.Model):
     """Koneksi ke PajakMu untuk satu perusahaan. API key per entitas mewakili
     satu wajib pajak (NPWP); API key tingkat grup melayani beberapa entitas dan
@@ -83,8 +88,6 @@ class CoretaxConnection(models.Model):
                                     "perusahaan ini di PajakMu. Kosongkan untuk API key per entitas.")
     has_api_key = fields.Boolean(string="API key terisi", compute="_compute_has_api_key")
     # Definisi form isian SPT Tahunan dari PajakMu (sama untuk semua SPT, ratusan KB): diambil ulang hanya bila versinya berubah.
-    spt_formulir_versi = fields.Char(string="Versi form SPT Tahunan", readonly=True, copy=False)
-    spt_formulir = fields.Text(string="Form SPT Tahunan", readonly=True, copy=False, prefetch=False)
     environment = fields.Selection([("production", "Produksi"), ("sandbox", "Sandbox (uji coba)"), ("unknown", "Belum diketahui")],
                                    string="Lingkungan", compute="_compute_environment", compute_sudo=True)
     state = fields.Selection([("draft", "Belum diuji"), ("ok", "Terhubung"), ("error", "Gagal terhubung")],
@@ -212,14 +215,38 @@ class CoretaxConnection(models.Model):
 
     # ── akses ─────────────────────────────────────────────────────────
     def _spt_formulir(self, versi, fetch):
-        """Definisi form isian SPT Tahunan untuk `versi`; `fetch()` mengambilnya dari PajakMu bila cache kosong atau beda versi."""
+        """Definisi form isian SPT Tahunan untuk `versi`; `fetch()` mengambilnya dari PajakMu bila cache kosong, beda
+        versi, atau (tanpa versi) sudah lebih dari sehari. Cache disimpan sebagai lampiran koneksi, bukan di baris
+        koneksi yang juga ditulis cron; isi yang sama tidak ditulis ulang."""
         self.ensure_one()
-        connection = self.sudo()
-        if versi and connection.spt_formulir_versi == versi and connection.spt_formulir:
-            return json.loads(connection.spt_formulir)
+        cache = self.env["ir.attachment"].sudo().search([
+            ("res_model", "=", self._name), ("res_id", "=", self.id), ("name", "=", SPT_FORMULIR_CACHE)], limit=1)
+        now = fields.Datetime.now()
+        try:
+            meta = json.loads(cache.description or "{}") if cache else {}
+        except ValueError:
+            meta = {}
+        if cache:
+            if versi:
+                fresh = meta.get("versi") == versi
+            else:
+                checked = fields.Datetime.to_datetime(meta.get("diperiksa") or None)
+                fresh = bool(checked) and now - checked < SPT_FORMULIR_TTL
+            if fresh:
+                try:
+                    return json.loads(bytes(cache.raw or b""))  # Odoo 20: BinaryValue
+                except (TypeError, ValueError):
+                    pass
         formulir = fetch()
-        connection.write({"spt_formulir": json.dumps(formulir, ensure_ascii=False),
-                          "spt_formulir_versi": formulir.get("versiFormulir") or False})
+        raw = json.dumps(formulir, ensure_ascii=False, sort_keys=True).encode()
+        description = json.dumps({"versi": formulir.get("versiFormulir") or None, "diperiksa": fields.Datetime.to_string(now)})
+        if not cache:
+            self.env["ir.attachment"].sudo().create({"name": SPT_FORMULIR_CACHE, "res_model": self._name, "res_id": self.id,
+                                                    "raw": raw, "mimetype": "application/json", "description": description})
+        elif cache.checksum == hashlib.sha1(raw).hexdigest():
+            cache.write({"description": description})
+        else:
+            cache.write({"raw": raw, "description": description})
         return formulir
 
     @api.model

@@ -33,8 +33,9 @@ SEND_TIMEOUT = 200
 # Dicoba ulang sekali bila PajakMu sibuk/batas laju (aman: POST ber-Idempotency-Key).
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_MAX_WAIT = 5
-# Simpan tabel SPT Tahunan tidak idempoten (baris baru): hanya batas laju (belum diproses) yang dicoba ulang.
-TABEL_RETRY_STATUSES = {429}
+# Simpan isian SPT Tahunan (induk dan tabel) tanpa kunci idempotensi: jawaban 502/503/504 bisa berarti PJAP sudah
+# menyimpan, jadi hanya batas laju (belum diproses) yang dicoba ulang.
+ISIAN_RETRY_STATUSES = {429}
 # Pesan NotFoundException NestJS untuk rute yang tidak ada ("Cannot POST /api/v1/public/…").
 # Simpan isian dan unggah dokumen SPT Tahunan: PajakMu memanggil PJAP 2–3 kali.
 SPT_ISIAN_TIMEOUT = 180
@@ -139,6 +140,15 @@ class AksaTaxError(Exception):
                 path = ".".join(str(p) for p in path)
             lines.append("• " + (f"{path}: {message}" if path and message else path or message))
         return "\n".join(lines)
+
+
+def _bagian(body, key, operation):
+    """`body[key]` jawaban PajakMu (objek); bila tidak ada, galat yang bisa dibaca pengguna, bukan KeyError."""
+    value = body.get(key) if isinstance(body, dict) else None
+    if not isinstance(value, dict):
+        raise AksaTaxError(f"Jawaban PajakMu untuk {operation.lower()} tidak lengkap (tanpa '{key}'). Coba lagi; bila "
+                           "berulang, hubungi pengelola PajakMu.", code="BAD_RESPONSE", technical=str(body)[:2000])
+    return value
 
 
 class AksaTaxClient:
@@ -401,16 +411,21 @@ class AksaTaxClient:
 
     def spt_tahunan_formulir(self):
         """Definisi form isian SPT Tahunan (sama untuk semua SPT)."""
-        return self.request("GET", "/spt-tahunan/formulir", operation="Definisi form SPT Tahunan", log_response=False)["formulir"]
+        operation = "Definisi form SPT Tahunan"
+        return _bagian(self.request("GET", "/spt-tahunan/formulir", operation=operation, log_response=False), "formulir",
+                       operation)
 
     def spt_tahunan_isian(self, spt_id):
-        return self.request("GET", f"/spt-tahunan/{spt_id}/isian", operation="Baca isian SPT Tahunan", log_response=False)["isian"]
+        operation = "Baca isian SPT Tahunan"
+        return _bagian(self.request("GET", f"/spt-tahunan/{spt_id}/isian", operation=operation, log_response=False), "isian",
+                       operation)
 
     def save_spt_tahunan_induk(self, spt_id, versi_spt, nilai):
         """Simpan isian induk (kunci yang berubah saja). Riwayat mencatat nama kuncinya, tidak pernah nilainya."""
         return self.request("PUT", f"/spt-tahunan/{spt_id}/induk", payload={"versiSpt": versi_spt, "nilai": nilai},
                             operation="Simpan isian induk SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT,
-                            log_payload={"versiSpt": versi_spt, "kunci": sorted(nilai)}, log_response=False)
+                            log_payload={"versiSpt": versi_spt, "kunci": sorted(nilai)}, log_response=False,
+                            retry=ISIAN_RETRY_STATUSES)
 
     def save_spt_tahunan_tabel(self, spt_id, versi_spt, bagian, baris, hapus):
         """Simpan satu tabel lampiran. Riwayat mencatat bagian dan jumlah baris, tidak pernah nilainya."""
@@ -418,11 +433,12 @@ class AksaTaxClient:
                             payload={"versiSpt": versi_spt, "bagian": bagian, "baris": baris, "hapus": hapus},
                             operation="Simpan tabel SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT,
                             log_payload={"versiSpt": versi_spt, "bagian": bagian, "baris": len(baris), "hapus": len(hapus)},
-                            log_response=False, retry=TABEL_RETRY_STATUSES)
+                            log_response=False, retry=ISIAN_RETRY_STATUSES)
 
     def spt_tahunan_dokumen_pendukung(self, spt_id):
-        return self.request("GET", f"/spt-tahunan/{spt_id}/dokumen-pendukung",
-                            operation="Daftar dokumen pendukung SPT Tahunan")["berkas"]
+        operation = "Daftar dokumen pendukung SPT Tahunan"
+        return _bagian(self.request("GET", f"/spt-tahunan/{spt_id}/dokumen-pendukung", operation=operation), "berkas",
+                       operation)
 
     def upload_spt_tahunan_dokumen(self, spt_id, jns, filename, content, mimetype, idempotency_key):
         return self.request("POST", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}", idempotency_key=idempotency_key,
@@ -431,7 +447,7 @@ class AksaTaxClient:
 
     def delete_spt_tahunan_dokumen(self, spt_id, jns):
         return self.request("DELETE", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}",
-                            operation="Kosongkan dokumen pendukung SPT Tahunan")
+                            operation="Kosongkan dokumen pendukung SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT)
 
     def import_spt_tahunan(self, spt_id, filename, content, versi_spt, idempotency_key):
         return self.request("POST", f"/spt-tahunan/{spt_id}/impor", idempotency_key=idempotency_key,
