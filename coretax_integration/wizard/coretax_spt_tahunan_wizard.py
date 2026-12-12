@@ -6,6 +6,7 @@ from odoo.exceptions import UserError
 from ..models.coretax_spt import BULAN
 from ..models.coretax_spt_tahunan import JNS_SPT, SEND_TIMEOUT_MESSAGE
 from ..tools.client import AksaTaxError
+from ..tools.kunci import db_uuid, ringkas
 
 MAX_BYTES = 10 * 1024 * 1024  # sama dengan batas unggah di PajakMu
 
@@ -83,11 +84,13 @@ class CoretaxSptTahunanImportWizard(models.TransientModel):
         if reason:
             raise UserError(_("Isian SPT ini belum bisa diubah: %s.", reason))
         raw = self._read_file()
+        # Kunci dari SPT, versi isian, dan isi berkas: impor ulang berkas yang sama sesudah waktu habis tidak diproses dua
+        # kali. Impor yang berhasil menaikkan versi isian, jadi berkas yang sama sesudahnya menjadi impor baru.
+        key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{spt.aksatax_id}-impor-v{spt.versi_spt or 0}-{ringkas(raw)}"
         result = spt._call(
-            "import_spt_tahunan", spt.aksatax_id, self.filename, raw, spt.versi_spt or 0,
-            f"odoo-spt-tahunan-impor-{uuid.uuid4().hex}",
-            timeout_message=_("PajakMu belum menjawab. Impor mungkin masih berjalan di PajakMu. Periksa isian SPT di "
-                              "PajakMu dulu: mengimpor ulang berkas yang sama menambah baris tabelnya dua kali."))
+            "import_spt_tahunan", spt.aksatax_id, self.filename, raw, spt.versi_spt or 0, key,
+            timeout_message=_("PajakMu belum menjawab. Impor mungkin masih berjalan di PajakMu. Tunggu sebentar, lalu "
+                              "segarkan SPT atau impor lagi berkas yang sama: PajakMu tidak memprosesnya dua kali."))
         # Versi isian berganti oleh impor: baca ulang supaya impor berikutnya tidak memakai versi usang.
         try:
             spt._apply_spt((spt._call("get_spt_tahunan", spt.aksatax_id) or {}).get("spt") or {})

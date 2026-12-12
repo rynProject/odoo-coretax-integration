@@ -6,6 +6,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
+from ..tools.kunci import db_uuid
 
 _logger = logging.getLogger(__name__)
 
@@ -131,7 +132,9 @@ class CoretaxSpt(models.Model):
         if self.aksatax_id:
             raise UserError(_("SPT ini sudah dibuat di PajakMu. Segarkan untuk memperbarui statusnya."))
         try:
-            result = self._client().create_spt(self.jenis, self.masa, self.tahun, f"odoo-spt-{self.jenis}-{uuid.uuid4().hex}")
+            # Satu konsep per perusahaan, jenis, dan masa: membuat ulang sesudah waktu habis tidak membuat konsep kedua.
+            key = f"odoo-{db_uuid(self.env)}-spt-{self.company_id.id}-{self.jenis}-{self.masa}-{self.tahun}"
+            result = self._client().create_spt(self.jenis, self.masa, self.tahun, key)
         except AksaTaxError as exc:
             if exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
                 raise UserError(_(SPT_OLD_PAJAKMU_MESSAGE)) from exc
