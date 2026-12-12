@@ -57,7 +57,7 @@
                         <group>
                             <field name="status_code"/>
                             <field name="request_id"/>
-                            <field name="idempotency_key" invisible="not idempotency_key"/>
+                            <field name="idempotency_key" attrs="{'invisible': [('idempotency_key', '=', False)]}"/>
                             <field name="duration_ms"/>
                         </group>
                     </group>
