@@ -61,8 +61,12 @@ yang ditolak memperbarui statusnya, kunci Pilih dasar dan Pakai cadangan tetap
 untuk percobaan ulang, unggahan yang diputar ulang setelah berkas dihapus di
 PajakMu diunggah lagi, SPT Tahunan yang sudah ada dibuka dari PajakMu, SPT Masa
 untuk masa yang belum berakhir ditolak lebih awal, dan Unduh SPT baru tampil
-setelah konsep dikirim. Riwayat Sinkronisasi mencatat Idempotency-Key. Butuh
-PajakMu terbaru untuk aturan Dokumen Lain ekspor TD.00313.
+setelah konsep dikirim. Riwayat Sinkronisasi mencatat Idempotency-Key. Draft
+e-Faktur di PajakMu dari faktur yang punya Referensi diperbarui sekali saat
+dikirim lagi (Referensi tidak lagi dikirim sebagai dokumen pendukung), jadi
+persetujuan internalnya di PajakMu diulang. Perbarui PajakMu lebih dulu (aturan
+Dokumen Lain, isCreditable nota retur, approvalSign barang/jasa faktur masukan),
+baru upgrade modul ini.
 
 Riwayat perubahan per versi ada di CHANGELOG.md di folder modul (terbaru di
 atas).
