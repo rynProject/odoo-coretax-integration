@@ -28,6 +28,8 @@ function harus(syarat, pesan) {
 
 const TABEL = ".o_isi_tabel[data-bagian='L7FormData.List']";
 const DIALOG_UBAHAN = ".modal:contains(Ada perubahan yang belum disimpan)";
+// Runner tour Odoo 17 mencari pemicu di dalam modal yang terbuka; langkah yang pemicunya diawali `.modal` memakai
+// `in_modal: false` agar dicari dari dokumen.
 
 registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
     test: true,
@@ -92,6 +94,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Tutup konfirmasi: tetap di tab Induk",
             trigger: `${DIALOG_UBAHAN} .modal-header .btn-close`,
+            in_modal: false,
             run: "click",
         },
         {
@@ -107,6 +110,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Tutup konfirmasi: layar tidak ditinggalkan",
             trigger: `${DIALOG_UBAHAN} .modal-header .btn-close`,
+            in_modal: false,
             run: "click",
         },
         {
@@ -188,6 +192,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Buang perubahan",
             trigger: `${DIALOG_UBAHAN} .modal-footer .btn-secondary`,
+            in_modal: false,
             run: "click",
         },
         {
@@ -282,16 +287,19 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Galat tampil di kolom Tanggal di Rinci",
             trigger: ".modal [data-kunci='Date'].o_isi_galat .o_isi_pesan:contains(Tanggal wajib untuk fasilitas)",
+            in_modal: false,
             isCheck: true,
         },
         {
             content: "Isi tanggal di Rinci",
             trigger: ".modal [data-kunci='Date'] input",
+            in_modal: false,
             run: isi("2025-03-01"),
         },
         {
             content: "Terapkan",
             trigger: ".modal .o_isi_terapkan:enabled",
+            in_modal: false,
             run: "click",
         },
         {
@@ -368,6 +376,7 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
         {
             content: "Konfirmasi hapus",
             trigger: ".modal:contains(Kosongkan Laporan keuangan) .modal-footer .btn-danger",
+            in_modal: false,
             run: "click",
         },
         {
