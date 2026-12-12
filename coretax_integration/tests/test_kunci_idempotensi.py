@@ -64,6 +64,12 @@ class TestKunciFakturMasukan(CoretaxTestCommon):
         self.assertNotEqual(self._send(self._wizard(rows, masa_kredit="11")), first)
         self.assertNotEqual(self._send(self._wizard(rows)), first)
 
+    def test_timeout_says_to_retry_from_this_window(self):
+        """Kunci hanya sama di jendela yang sama: pesan waktu habis menyuruh mengulang dari jendela ini."""
+        fake, patcher = self._patch({FM_KREDIT: _timeout, FM_LIST: page([fm_body(FM1), fm_body(FM2)])})
+        with patcher, self.assertRaisesRegex(UserError, "dari jendela ini"):
+            self._wizard(self._rows()).action_confirm()
+
     def test_changed_decision_in_same_wizard_gets_new_key(self):
         wizard = self._wizard(self._rows())
         first = self._send(wizard, answer=_timeout)
@@ -85,6 +91,21 @@ class TestKunciDokumenLainKredit(DokumenLainCommon):
             except UserError:
                 pass
         return _key(fake)
+
+    def test_timeout_says_to_retry_from_this_window(self):
+        doc = self._masukan()
+        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        fake, patcher = self._patch({DL_KREDIT: _timeout})
+        with patcher, self.assertRaisesRegex(UserError, "dari jendela ini"):
+            self._wizard(doc).action_confirm()
+
+    def test_changed_decision_in_same_wizard_gets_new_key(self):
+        doc = self._masukan()
+        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        wizard = self._wizard(doc)
+        first = self._send(wizard, _timeout)
+        wizard.masa_kredit = "12"
+        self.assertNotEqual(self._send(wizard, _timeout), first)
 
     def test_retry_in_same_wizard_reuses_key_new_wizard_gets_new_key(self):
         doc = self._masukan()
@@ -170,7 +191,7 @@ class TestKunciSptTahunan(IsianCommon):
         spt = self._spt()
         first, message = self._upload(spt, PDF)
         self.assertIn("mungkin sudah terunggah", message)
-        self.assertIn("muat ulang daftar dokumen", message.lower())
+        self.assertIn("daftar dokumen dibaca ulang", message.lower())
         self.assertIn(SPT_ID, first)
         # unggahan yang habis waktu ternyata tersimpan: daftar slot kini memuat berkasnya, kunci tetap
         self.assertEqual(self._upload(spt, PDF, existing=["lk.pdf"])[0], first)

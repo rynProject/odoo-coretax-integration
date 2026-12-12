@@ -54,7 +54,11 @@ class CoretaxDokumenLainCreditWizard(models.TransientModel):
             result = client.credit_dokumen_lain(doc.aksatax_id, payload,
                                                 f"{doc._idempotency_base()}-kredit-{self.id}-{ringkas(payload)}")
         except AksaTaxError as exc:
-            raise UserError(exc.full_message()) from exc
+            message = exc.full_message()
+            if exc.code == "TIMEOUT" or exc.status in (502, 503, 504):
+                message += " " + _("Keputusan mungkin sudah diterima PajakMu. Ulangi dengan tombol yang sama dari "
+                                   "jendela ini (bukan jendela baru), supaya tidak diproses dua kali.")
+            raise UserError(message) from exc
         doc._apply_remote(result)
         doc.message_post(body=_("Keputusan pengkreditan diajukan ke DJP: %s.", dict(self._fields["status"].selection)[self.status]))
         return {"type": "ir.actions.act_window_close"}

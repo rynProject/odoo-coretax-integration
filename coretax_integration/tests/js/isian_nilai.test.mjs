@@ -160,6 +160,9 @@ test("angka besar tidak berubah diam-diam; di luar batas aman ditolak", () => {
     assert.deepEqual(bacaTeks(angka, "-0,004", ID), { nilai: 0 });
     assert.deepEqual(bacaTeks(angka, "12,30", ID), { nilai: 12.3 });
     assert.match(bacaTeks(angka, 2 ** 60, ID).galat, /terlalu besar/);
+    // nilai raksasa dari PajakMu tetap tampil (tidak membuat layar galat)
+    assert.equal(teksNilai(angka, 1e21, ID), "1e+21");
+    assert.equal(teksNilai(angka, -2.5e22, ID), "-2.5e+22");
 });
 
 test("angka gaya Indonesia: Rp, ,-, kurung negatif, dan tanda minus tempelan", () => {
@@ -174,6 +177,9 @@ test("angka gaya Indonesia: Rp, ,-, kurung negatif, dan tanda minus tempelan", (
     assert.deepEqual(bacaTeks(angka, "\u20131.500", ID), { nilai: -1500 });
     assert.deepEqual(bacaTeks(angka, "\u00a01.500\u00a0", ID), { nilai: 1500 });
     assert.ok(bacaTeks(angka, "(1.500", ID).galat);
+    // minus di dalam kurung: makna ganda, ditolak alih-alih dibalik diam-diam
+    assert.ok(bacaTeks(angka, "(-1.500)", ID).galat);
+    assert.ok(bacaTeks(angka, "(Rp -1.500)", ID).galat);
     assert.ok(bacaTeks(angka, "--1.500", ID).galat);
     assert.ok(bacaTeks(angka, "Rp", ID).galat);
 });
