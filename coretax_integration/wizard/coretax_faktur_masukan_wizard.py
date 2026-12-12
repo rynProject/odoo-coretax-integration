@@ -1,9 +1,8 @@
-import uuid
-
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
+from ..tools.kunci import db_uuid, ringkas
 from .coretax_faktur_masukan_sync_wizard import BULAN
 
 # Sama dengan FM_ALASAN_INVALID di paket shared PajakMu (efaktur-ext.ts).
@@ -85,8 +84,17 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
                                           masa=self.masa_kredit, tahun=self.tahun_kredit, count=len(problems))]
                                        + problems))
 
-    def _post(self, client, ids):
-        key = f"odoo-faktur-masukan-{self.mode}-{uuid.uuid4().hex}"
+    def _key(self, rows):
+        """Kunci dari keputusan dan status faktur sebelum keputusan: kirim ulang sesudah waktu habis memakai kunci yang
+        sama, keputusan baru sesudah statusnya berubah mendapat kunci baru."""
+        decision = [self.mode, self.masa_kredit or "", self.tahun_kredit or 0, (self.alasan or "").strip(),
+                    self.alasan_invalid or "", (self.keterangan or "").strip()]
+        state = [(rec.aksatax_id, rec.state) for rec in rows]
+        return f"odoo-{db_uuid(self.env)}-faktur-masukan-{self.mode}-{ringkas(decision, state)}"
+
+    def _post(self, client, rows):
+        ids = rows.mapped("aksatax_id")
+        key = self._key(rows)
         if self.mode == "kredit":
             return client.credit_faktur_masukan(ids, int(self.masa_kredit), self.tahun_kredit, key)
         if self.mode == "tidak":
@@ -107,10 +115,9 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
         updated, skipped, pembetulan, notes, sent = 0, [], [], [], []
         for connection, company_rows in batches:
             client = connection._client()
-            ids = company_rows.mapped("aksatax_id")
-            for start in range(0, len(ids), CHUNK):
+            for start in range(0, len(company_rows), CHUNK):
                 try:
-                    result = self._post(client, ids[start:start + CHUNK])
+                    result = self._post(client, company_rows[start:start + CHUNK])
                 except AksaTaxError as exc:
                     message = exc.full_message()
                     if len(batches) > 1:
