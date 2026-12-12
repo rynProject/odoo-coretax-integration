@@ -1,4 +1,6 @@
-from odoo.exceptions import AccessError
+from lxml import etree
+
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 
 from ..tools.client import mask_personal
@@ -120,6 +122,25 @@ class TestLawanTransaksi(CoretaxTestCommon):
         results = {line.partner_id: line.result for line in wizard.line_ids}
         self.assertEqual(results, {self.partner_a: "created", incomplete: "skipped"})
         self.assertEqual(len(fake.calls), 1, "kontak yang datanya belum lengkap tidak dikirim")
+
+    def test_register_wizard_all_linked_says_so_and_hides_button(self):
+        """A20: semua kontak sudah tertaut: tombol Daftarkan disembunyikan, pesannya bukan "lengkapi data"."""
+        self.partner_a.with_company(self.env.company).coretax_counterparty_id = CP_ID
+        wizard = self.env["coretax.partner.register.wizard"].with_context(
+            default_partner_ids=[(6, 0, self.partner_a.ids)]).create({})
+        self.assertEqual(wizard.line_ids.level, "matched")
+        with self.assertRaisesRegex(UserError, "sudah tertaut"):
+            wizard.action_register()
+        arch = self.env["coretax.partner.register.wizard"].get_view(
+            self.env.ref("coretax_integration.view_coretax_partner_register_wizard_form").id)["arch"]
+        button = etree.fromstring(arch).xpath("//button[@name='action_register']")[0]
+        self.assertIn("ready_count", button.get("invisible"))
+        incomplete = self.env["res.partner"].create({"name": "CV Tanpa Data", "is_company": True,
+                                                     "country_id": self.env.ref("base.id").id})
+        wizard = self.env["coretax.partner.register.wizard"].with_context(
+            default_partner_ids=[(6, 0, incomplete.ids)]).create({})
+        with self.assertRaisesRegex(UserError, "Lengkapi dulu datanya"):
+            wizard.action_register()
 
     # ── otomatis saat mengirim e-Faktur ───────────────────────────────
     def test_send_registers_unknown_customer_when_enabled(self):

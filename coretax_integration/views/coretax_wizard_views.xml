@@ -175,6 +175,9 @@
                 <div invisible="step != 'check'">
                     <p class="text-muted">Kontak yang datanya lengkap didaftarkan sebagai <b>Lawan Transaksi</b> di PajakMu.
                         NPWP yang ternyata sudah terdaftar langsung ditautkan ke data yang ada.</p>
+                    <div class="alert alert-info" role="status" invisible="ready_count or blocked_count or not matched_count">
+                        Semua kontak sudah tertaut ke PajakMu; tidak ada yang perlu didaftarkan.
+                    </div>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <span class="badge rounded-pill text-bg-success fs-6" invisible="not ready_count">
                             <i title="Siap" class="fa fa-check"/> <field name="ready_count" class="d-inline"/> siap
@@ -217,7 +220,7 @@
 
                 <footer>
                     <button name="action_register" type="object" string="Daftarkan sekarang" class="btn-primary"
-                            icon="fa-user-plus" invisible="step != 'check'"/>
+                            icon="fa-user-plus" invisible="step != 'check' or not ready_count"/>
                     <button special="cancel" string="Batal" invisible="step != 'check'"/>
                     <button special="cancel" string="Tutup" invisible="step != 'done'"/>
                 </footer>
