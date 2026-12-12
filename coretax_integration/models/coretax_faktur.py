@@ -8,6 +8,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import AksaTaxError
+from .coretax_dokumen_lain import DL_KD_BY_DETAIL
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
 from .coretax_spt import SPT_JENIS, SPT_STAGES
 
@@ -974,42 +975,91 @@ class CoretaxFaktur(models.Model):
 
     @api.model
     def _dashboard_periods(self):
-        """12 masa terakhir untuk Ringkasan, terlama dulu. Per masa: e-Faktur keluaran disetujui menurut tanggal faktur,
-        PPN masukan yang dikreditkan menurut masa kreditnya (tanpa masa kredit: masa pajaknya), `ppn_net` = PPN keluaran
-        yang dipungut sendiri dikurangi PPN masukan (positif kurang bayar, negatif lebih bayar; perkiraan, angka resmi
-        ada di SPT Masa PPN), dan tahap SPT Masa per jenis (`False` bila belum ada di Odoo). Perusahaan aktif saja."""
+        """12 masa terakhir untuk Ringkasan, terlama dulu, perusahaan aktif saja. Per masa:
+
+        - keluaran: e-Faktur disetujui menurut tanggal faktur (`keluaran_*`), Dokumen Lain keluaran disetujui menurut
+          masa pajaknya tanpa ekspor yang PPN-nya 0 (`dl_keluaran_*`), dikurangi Nota Retur keluaran disetujui menurut
+          masa returnya (`retur_keluaran_*`). `*_pungut`: bagian yang dipungut sendiri (bukan kode 02, 03, 07, 08).
+        - masukan: faktur masukan (`masukan_*`) dan Dokumen Lain masukan (`dl_masukan_*`) yang dikreditkan menurut masa
+          kreditnya (tanpa masa kredit: masa pajaknya), dikurangi Nota Retur masukan disetujui menurut masa returnya
+          (`retur_masukan_*`).
+        - `keluaran_total` dan `masukan_total` setelah retur; `ppn_net` = keluaran yang dipungut sendiri dikurangi
+          `masukan_total` (positif kurang bayar, negatif lebih bayar; perkiraan, angka resmi ada di SPT Masa PPN).
+        - tahap SPT Masa per jenis (`False` bila belum ada di Odoo)."""
         company = self.env.company
         current = fields.Date.context_today(self).replace(day=1)
         starts = [current - relativedelta(months=11 - index) for index in range(12)]
+        end = current + relativedelta(months=1)
         years = sorted({start.year for start in starts})
+        amounts = ("keluaran_count", "keluaran_dpp", "keluaran_ppn", "keluaran_ppn_pungut",
+                   "dl_keluaran_count", "dl_keluaran_ppn", "dl_keluaran_ppn_pungut",
+                   "retur_keluaran_count", "retur_keluaran_ppn", "retur_keluaran_ppn_pungut",
+                   "masukan_count", "masukan_ppn", "dl_masukan_count", "dl_masukan_ppn",
+                   "retur_masukan_count", "retur_masukan_ppn", "keluaran_total", "masukan_total", "ppn_net")
         periods = {(start.year, start.month): {
             "key": f"{start.year}-{start.month:02d}", "year": start.year, "month": start.month,
-            "start": fields.Date.to_string(start), "keluaran_count": 0, "keluaran_dpp": 0, "keluaran_ppn": 0,
-            "keluaran_ppn_pungut": 0, "masukan_count": 0, "masukan_ppn": 0, "ppn_net": 0,
+            "start": fields.Date.to_string(start), **dict.fromkeys(amounts, 0),
             "spt": {key: False for key, _label in SPT_JENIS},
         } for start in starts}
 
+        def collected(kode):
+            return (kode or "").strip()[-2:] not in PPN_NOT_COLLECTED_CODES
+
         keluaran = self.with_company(company)._read_group(
             [("company_id", "=", company.id), ("state", "=", "approved"), ("invoice_date", ">=", starts[0]),
-             ("invoice_date", "<", current + relativedelta(months=1))],
+             ("invoice_date", "<", end)],
             ["invoice_date:month", "kd_jenis_transaksi"], ["__count", "total_dpp:sum", "total_ppn:sum"])
         for month, kode, count, dpp, ppn in keluaran:
             period = periods[(month.year, month.month)]
             period["keluaran_count"] += count
             period["keluaran_dpp"] += dpp
             period["keluaran_ppn"] += ppn
-            if (kode or "").strip()[-2:] not in PPN_NOT_COLLECTED_CODES:
+            if collected(kode):
                 period["keluaran_ppn_pungut"] += ppn
+
+        # Dokumen Lain keluaran: penyerahan saja; ekspor (TD.00311-TD.00313) PPN-nya 0%. Kode detail TD.003xx memakai
+        # nomor yang sama dengan kode faktur (TD.00302/03 pemungut, 07 tidak dipungut, 08 dibebaskan).
+        export = tuple(code for code, kd in DL_KD_BY_DETAIL.items() if kd == "EXPORT")
+        DokumenLain = self.env["coretax.dokumen.lain"]
+        dl_keluaran = DokumenLain._read_group(
+            [("company_id", "=", company.id), ("sisi", "=", "keluaran"), ("state", "=", "approved"),
+             ("detail_transaksi", "not in", export), ("tahun_pajak", "in", years)],
+            ["tahun_pajak", "masa_pajak", "detail_transaksi"], ["__count", "jumlah_ppn:sum"])
+        for tahun, masa, detail, count, ppn in dl_keluaran:
+            period = periods.get((tahun, masa))
+            if period:
+                period["dl_keluaran_count"] += count
+                period["dl_keluaran_ppn"] += ppn
+                if collected(detail):
+                    period["dl_keluaran_ppn_pungut"] += ppn
 
         masukan = self.env["coretax.faktur.masukan"]._read_group(
             [("company_id", "=", company.id), ("state", "=", "dikreditkan"),
              "|", ("tahun_kredit", "in", years), ("tahun_pajak", "in", years)],
             ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], ["__count", "nilai_ppn:sum"])
-        for tahun_kredit, masa_kredit, tahun_pajak, masa_pajak, count, ppn in masukan:
-            period = periods.get((tahun_kredit, masa_kredit) if tahun_kredit and masa_kredit else (tahun_pajak, masa_pajak))
-            if period:
-                period["masukan_count"] += count
-                period["masukan_ppn"] += ppn
+        dl_masukan = DokumenLain._read_group(
+            [("company_id", "=", company.id), ("sisi", "=", "masukan"), ("status_kredit", "=", "CREDITED"),
+             "|", ("tahun_kredit", "in", years), ("tahun_pajak", "in", years)],
+            ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], ["__count", "jumlah_ppn:sum"])
+        for prefix, rows in (("masukan", masukan), ("dl_masukan", dl_masukan)):
+            for tahun_kredit, masa_kredit, tahun_pajak, masa_pajak, count, ppn in rows:
+                period = periods.get((tahun_kredit, masa_kredit) if tahun_kredit and masa_kredit
+                                     else (tahun_pajak, masa_pajak))
+                if period:
+                    period[f"{prefix}_count"] += count
+                    period[f"{prefix}_ppn"] += ppn
+
+        # Nota Retur keluaran atas e-Faktur yang PPN-nya tidak dipungut sendiri tidak mengurangi kurang bayar.
+        returs = self.env["coretax.retur"].search(
+            [("company_id", "=", company.id), ("state", "=", "approved"), ("tahun", "in", years)])
+        for retur in returs:
+            period = periods.get((retur.tahun, retur.masa))
+            if not period:
+                continue
+            period[f"retur_{retur.sisi}_count"] += 1
+            period[f"retur_{retur.sisi}_ppn"] += retur.nilai_ppn
+            if retur.sisi == "keluaran" and collected(retur.faktur_id.kd_jenis_transaksi):
+                period["retur_keluaran_ppn_pungut"] += retur.nilai_ppn
 
         stage_labels = dict(SPT_STAGES)
         for spt in self.env["coretax.spt"].search([("company_id", "=", company.id), ("tahun", "in", years)]):
@@ -1019,7 +1069,10 @@ class CoretaxFaktur(models.Model):
                                             "nominal": spt.nominal or 0, "pembetulan": spt.pembetulan or 0}
 
         for period in periods.values():
-            period["ppn_net"] = period["keluaran_ppn_pungut"] - period["masukan_ppn"]
+            period["keluaran_total"] = period["keluaran_ppn"] + period["dl_keluaran_ppn"] - period["retur_keluaran_ppn"]
+            period["masukan_total"] = period["masukan_ppn"] + period["dl_masukan_ppn"] - period["retur_masukan_ppn"]
+            pungut = period["keluaran_ppn_pungut"] + period["dl_keluaran_ppn_pungut"] - period["retur_keluaran_ppn_pungut"]
+            period["ppn_net"] = pungut - period["masukan_total"]
         return list(periods.values())
 
     @api.model

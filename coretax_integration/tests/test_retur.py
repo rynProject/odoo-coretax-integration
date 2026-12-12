@@ -399,6 +399,85 @@ class TestRetur(CoretaxTestCommon):
         with self.assertRaisesRegex(UserError, "product_a: PPN retur melebihi sisa faktur asal"):
             wizard.action_confirm()
 
+    def test_wizard_from_form_keeps_lookup_and_sends(self):
+        """Seperti di browser: isian readonly (ID faktur masukan, sisa) tidak dikirim klien tanpa force_save, lalu
+        Kirim gagal dengan "Faktur masukan asal belum ditemukan" atau "melebihi sisa"."""
+        from odoo.tests import Form
+
+        credit = self._in_credit()
+        fake, patcher = self._patch(lookup_routes({
+            ("POST", "/nota-retur"): (201, retur_body()),
+            ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
+        }))
+        with patcher:
+            form = Form(self.env["coretax.retur.wizard"].with_context(active_model="account.move", active_id=credit.id))
+            wizard = form.save()
+            self.assertEqual((wizard.faktur_masukan_id, wizard.faktur_masukan_nomor), (FM_ID, FM_NOMOR))
+            first, second = wizard.line_ids.sorted("index")
+            self.assertEqual((first.nama, first.sisa_dpp, first.sisa_ppn, second.sisa_dpp), ("product_a", 100000, 11000, 50000))
+            action = wizard.action_confirm()
+        retur = self.env["coretax.retur"].browse(action["res_id"])
+        self.assertEqual((retur.state, retur.faktur_masukan_id, retur.nomor_faktur), ("submitted", FM_ID, FM_NOMOR))
+        sent = next(c["json"] for c in fake.calls if c["method"] == "POST" and c["path"] == "/nota-retur")
+        self.assertEqual([item["index"] for item in sent["items"]], [0])
+
+    def test_wizard_rereads_remainder_on_send(self):
+        """Sisa dibaca ulang dari PajakMu saat Kirim: retur lain yang terkirim sejak wizard dibuka ikut dihitung."""
+        credit = self._in_credit()
+        _fake, patcher = self._patch(lookup_routes())
+        with patcher:
+            wizard = self._wizard(credit)
+        full = {"returJmlBrgJasa": 1, "returDiskon": 0, "returDpp": 100000, "returDppLain": 91666.67,
+                "returPpn": 11000, "returPpnbm": 0}
+        zero = dict(full, returJmlBrgJasa=0, returDpp=0, returDppLain=0, returPpn=0)
+        fake, patcher = self._patch(lookup_routes(items=fm_items(done=[full, zero])))
+        with patcher, self.assertRaisesRegex(UserError, "product_a: DPP retur melebihi sisa faktur asal"):
+            wizard.action_confirm()
+        self.assertIn(("GET", f"/nota-retur/faktur-masukan/{FM_ID}/items"), [(c["method"], c["path"]) for c in fake.calls])
+        # dihentikan wizard sebelum nota retur dibuat di Odoo
+        self.assertFalse(self.env["coretax.retur"].search([("move_id", "=", credit.id)]))
+
+    def test_wizard_remainder_freed_since_opening_is_usable(self):
+        """Retur lain dibatalkan sejak wizard dibuka: sisa di layar (80.000) lebih kecil dari sisa PajakMu (100.000);
+        Kirim memakai sisa terbaru, tidak menolak."""
+        credit = self._in_credit()
+        half = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 20000, "returDppLain": 18333.33,
+                "returPpn": 2200, "returPpnbm": 0}
+        zero = dict(half, returDpp=0, returDppLain=0, returPpn=0)
+        _fake, patcher = self._patch(lookup_routes(items=fm_items(done=[half, zero])))
+        with patcher:
+            wizard = self._wizard(credit)
+        first = wizard.line_ids.sorted("index")[0]
+        self.assertEqual(first.sisa_dpp, 80000)
+        first.write({"retur_jumlah": 1, "retur_dpp": 100000, "retur_dpp_lain": 91666.67, "retur_ppn": 11000})
+        fake, patcher = self._patch(lookup_routes({
+            ("POST", "/nota-retur"): (201, retur_body()),
+            ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
+        }))
+        with patcher:
+            wizard.action_confirm()
+        self.assertEqual(first.sisa_dpp, 100000)
+        sent = next(c["json"] for c in fake.calls if c["method"] == "POST" and c["path"] == "/nota-retur")
+        self.assertEqual(sent["items"][0]["returDpp"], 100000)
+
+    def test_wizard_send_uses_screen_remainder_when_unreadable(self):
+        """Sisa tidak terbaca saat Kirim: wizard memakai sisa di layar (disimpan klien lewat force_save) dan PajakMu
+        memeriksa sisa sendiri saat membuat nota retur, sama dengan pengiriman ulang dari form nota retur."""
+        credit = self._in_credit()
+        _fake, patcher = self._patch(lookup_routes())
+        with patcher:
+            wizard = self._wizard(credit)
+        fake, patcher = self._patch({
+            ("GET", f"/nota-retur/faktur-masukan/{FM_ID}/items"): (503, {"message": "sibuk"}),
+            ("POST", "/nota-retur"): (201, retur_body()),
+            ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            wizard.action_confirm()
+        self.assertIn(("POST", "/nota-retur"), [(c["method"], c["path"]) for c in fake.calls])
+        first = wizard.line_ids.sorted("index")[0]
+        self.assertEqual((first.nama, first.sisa_dpp), ("product_a", 100000))
+
     def test_wizard_rejects_more_than_credit_note(self):
         credit = self._in_credit()
         _fake, patcher = self._patch(lookup_routes())
