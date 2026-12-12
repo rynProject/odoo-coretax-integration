@@ -1,6 +1,8 @@
 import base64
 import json
 
+from freezegun import freeze_time
+
 import requests
 from unittest.mock import patch
 from lxml import etree
@@ -62,6 +64,30 @@ class TestSptTahunanIsianClient(CoretaxTestCommon):
         with patcher, self.assertRaises(AksaTaxError):
             self.connection._client().save_spt_tahunan_tabel(SPT_ID, 3, "L7FormData.List", [{"nilai": {"Name": "A"}}], [])
         self.assertEqual(len(fake.calls), 1)
+
+    def test_save_induk_is_not_retried_on_502_503_504(self):
+        """Simpan induk bisa sudah diproses PJAP walau jawabannya 5xx: tidak diulang otomatis, sama dengan simpan tabel."""
+        for status in (502, 503, 504):
+            with self.subTest(status=status):
+                answer = FakeResponse(status, {"error": {"code": "PJAP_TIMEOUT", "message": "Mitra PJAP tidak merespons"}})
+                fake, patcher = self._patch({("PUT", f"{BASE}/induk"): answer})
+                with patcher, patch("time.sleep"), self.assertRaises(AksaTaxError):
+                    self.connection._client().save_spt_tahunan_induk(SPT_ID, 3, {"MainForm.TaxRate": "B"})
+                self.assertEqual(len(fake.calls), 1)
+
+    def test_delete_dokumen_uses_upload_timeout(self):
+        fake, _result = self._run({("DELETE", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": None})},
+                                  "delete_spt_tahunan_dokumen", SPT_ID, "IA1")
+        self.assertEqual(fake.calls[-1]["timeout"], 180)
+
+    def test_incomplete_answers_are_readable_errors(self):
+        for path, method, args in (("/spt-tahunan/formulir", "spt_tahunan_formulir", ()),
+                                   (f"{BASE}/isian", "spt_tahunan_isian", (SPT_ID,)),
+                                   (f"{BASE}/dokumen-pendukung", "spt_tahunan_dokumen_pendukung", (SPT_ID,))):
+            with self.subTest(method=method):
+                fake, patcher = self._patch({("GET", path): (200, {"lain": 1})})
+                with patcher, self.assertRaisesRegex(AksaTaxError, "tidak lengkap"):
+                    getattr(self.connection._client(), method)(*args)
 
     def test_dokumen_slot_is_quoted_in_path(self):
         fake, _result = self._run({("DELETE", f"{BASE}/dokumen-pendukung/..%2Fx"): (200, {"kolom": "x", "nama": None})},
@@ -160,9 +186,43 @@ class TestSptTahunanIsian(IsianCommon):
         fake, patcher = self._patch(self._routes(isian=spt_isian(versi_formulir="f2"), formulir=spt_formulir("f2")))
         with patcher:
             result = spt.isian_buka()
+            again = spt.isian_buka()
         self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
-        self.assertEqual(self.connection.spt_formulir_versi, "f2")
         self.assertEqual(result["formulir"]["versiFormulir"], "f2")
+        self.assertEqual(again["formulir"]["versiFormulir"], "f2")
+
+    def _count_writes(self, model):
+        writes = []
+        cls = type(self.env[model])
+        original = cls.write
+
+        def spy(records, vals):
+            if records._name == model:
+                writes.append(dict(vals))
+            return original(records, vals)
+        return writes, patch.object(cls, "write", spy)
+
+    def test_form_without_version_is_cached_a_day_and_not_rewritten(self):
+        """Tanpa versiFormulir: cache berlaku sehari; isi yang sama tidak ditulis ulang, dan koneksi tidak pernah ditulis
+        (cron per menit menulis koneksi; tulisan di sini bisa bentrok)."""
+        spt = self._spt()
+        isian = spt_isian(versi_formulir=None)
+        formulir = spt_formulir()
+        formulir.pop("versiFormulir")
+        connection_writes, connection_spy = self._count_writes("coretax.connection")
+        attachment_writes, attachment_spy = self._count_writes("ir.attachment")
+        fake, patcher = self._patch(self._routes(isian=isian, formulir=formulir))
+        with patcher, connection_spy, attachment_spy:
+            with freeze_time("2026-12-12 08:00:00"):
+                spt.isian_buka()
+                spt.isian_buka()
+            self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
+            with freeze_time("2026-12-13 09:00:00"):
+                result = spt.isian_buka()
+        self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 2)
+        self.assertEqual(result["formulir"]["induk"], formulir["induk"])
+        self.assertEqual(connection_writes, [])
+        self.assertFalse([vals for vals in attachment_writes if {"raw", "datas"} & vals.keys()])
 
     def test_old_pajakmu_shows_upgrade_message(self):
         spt = self._spt()
@@ -424,3 +484,106 @@ class TestSptTahunanIsianKoneksi(IsianCommon):
 
         self.assertTrue(is_model(Connection._for_company))
         self.assertFalse(is_model(Connection._spt_formulir))
+
+
+@tagged("post_install", "-at_install")
+class TestSptTahunanIsianPenjagaan(IsianCommon):
+    """Penjagaan server layar Isi SPT: status SPT, kunci baris SPT, input abnormal, dan jawaban PajakMu tak lengkap."""
+
+    WRITES = (("isian_simpan_induk", (3, {"MainForm.TaxRate": "B"})),
+              ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Name": "PT B"}}], [])),
+              ("isian_unggah_dokumen", ("IA1", "lk.pdf", base64.b64encode(PDF).decode())),
+              ("isian_hapus_dokumen", ("IA1",)))
+
+    def test_locked_or_concept_spt_is_refused_before_calling_pajakmu(self):
+        spt = self._spt()
+        for stage, pattern in (("TERKIRIM", "sudah dikirim"), ("BAYAR", "sudah dikirim"), ("LAPOR", "sudah dikirim"),
+                               ("KONSEP_PROSES", "konsep belum siap")):
+            spt.stage = stage
+            for method, args in self.WRITES:
+                with self.subTest(stage=stage, method=method):
+                    fake, patcher = self._patch(self._routes())
+                    with patcher, self.assertRaisesRegex(UserError, pattern):
+                        getattr(spt, method)(*args)
+                    self.assertEqual(fake.calls, [])
+
+    def test_save_locks_spt_row_before_calling_pajakmu(self):
+        spt = self._spt()
+        events = []
+        cursor = type(self.env.cr)
+        execute = cursor.execute
+
+        def spy(cr, query, *args, **kwargs):
+            text = str(getattr(query, "code", query))
+            if "FOR UPDATE" in text.upper() and spt._table in text:
+                events.append("lock")
+            return execute(cr, query, *args, **kwargs)
+
+        def answer(_params, _body):
+            events.append("PUT")
+            return (200, simpan())
+        with patch.object(cursor, "execute", spy):
+            self._call({("PUT", f"{BASE}/induk"): answer}, spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+        self.assertEqual(events[:2], ["lock", "PUT"])
+
+    def test_save_writes_only_changed_header_and_no_last_sync(self):
+        spt = self._spt(versi_spt=4, last_sync="2026-01-01 00:00:00")
+        writes = []
+        cls = type(self.Spt)
+        original = cls.write
+
+        def spy(records, vals):
+            if records._name == spt._name:
+                writes.append(dict(vals))
+            return original(records, vals)
+        with patch.object(cls, "write", spy):
+            self._call({("PUT", f"{BASE}/induk"): (200, simpan(versi_spt=4))}, spt, "isian_simpan_induk", 4,
+                       {"MainForm.TaxRate": "B"})
+            self.assertEqual(writes, [])
+            self._call({("PUT", f"{BASE}/induk"): (200, simpan(versi_spt=5))}, spt, "isian_simpan_induk", 4,
+                       {"MainForm.TaxRate": "C"})
+        self.assertEqual(writes, [{"versi_spt": 5}])
+        self.assertEqual(str(spt.last_sync), "2026-01-01 00:00:00")
+
+    def test_abnormal_input_is_refused_before_calling_pajakmu(self):
+        spt = self._spt()
+        pdf = base64.b64encode(PDF).decode()
+        cases = [
+            ("isian_simpan_induk", (3, {"MainForm.Amount": float("nan")})),
+            ("isian_simpan_induk", (3, {"MainForm.Amount": float("inf")})),
+            ("isian_simpan_induk", (3, {"MainForm.Amount": 2 ** 53})),
+            ("isian_simpan_induk", (3, {"MainForm.Amount": -1e300})),
+            ("isian_simpan_induk", (3, {f"MainForm.K{i}": 1 for i in range(2001)})),
+            ("isian_simpan_induk", (3, {"K" * 201: 1})),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Amount": float("-inf")}}], [])),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Amount": -(2 ** 53)}}], [])),
+            ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {f"K{i}": 1 for i in range(2001)}}], [])),
+            ("isian_unggah_dokumen", ("IA1", ["lk.pdf"], pdf)),
+            ("isian_unggah_dokumen", ("IA1", "lk.pdf", 123)),
+            ("isian_unggah_dokumen", (["IA1"], "lk.pdf", pdf)),
+            ("isian_unggah_dokumen", ("IA1", "x" * 252 + ".pdf", pdf)),
+            ("isian_hapus_dokumen", (None,)),
+        ]
+        for method, args in cases:
+            with self.subTest(method=method, args=str(args)[:60]):
+                fake, patcher = self._patch(self._routes())
+                with patcher, self.assertRaises(UserError):
+                    getattr(spt, method)(*args)
+                self.assertEqual([c for c in fake.calls if c["method"] != "GET"], [])
+
+    def test_oversized_base64_is_refused_before_decoding(self):
+        spt = self._spt()
+        big = "A" * (10 * 1024 * 1024 * 4 // 3 + 8)
+        fake, patcher = self._patch(self._routes())
+        with patcher, patch("base64.b64decode") as decode, self.assertRaisesRegex(UserError, "10 MB"):
+            spt.isian_unggah_dokumen("IA1", "lk.pdf", big)
+        decode.assert_not_called()
+
+    def test_save_answer_without_isian_reloads_isian(self):
+        spt = self._spt()
+        routes = self._routes(isian=spt_isian(versi_spt=6))
+        routes[("PUT", f"{BASE}/induk")] = (200, {"catatanSimpan": {}})
+        fake, result = self._call(routes, spt, "isian_simpan_induk", 3, {"MainForm.TaxRate": "B"})
+        self.assertEqual([c["method"] for c in fake.calls], ["PUT", "GET"])
+        self.assertEqual(result["isian"]["versiSpt"], 6)
+        self.assertEqual(spt.versi_spt, 6)

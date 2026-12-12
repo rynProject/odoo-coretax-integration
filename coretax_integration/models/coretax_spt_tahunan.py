@@ -1,8 +1,11 @@
 import base64
 import binascii
 import logging
+import math
 import re
 import uuid
+
+from psycopg2 import errors as pg_errors
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -37,12 +40,17 @@ USER_GROUP = "coretax_integration.group_coretax_user"
 # Batas isian yang sama dengan PajakMu (indukSptTahunanSchema / tabelSptTahunanSchema).
 ISIAN_TEKS_MAX = 2000
 ISIAN_BARIS_MAX = 500
+# Batas tambahan sebelum memanggil PajakMu: jumlah dan panjang kunci per simpan, dan angka yang masih tepat di JavaScript.
+ISIAN_KUNCI_MAX = 2000
+ISIAN_KUNCI_PANJANG_MAX = 200
+ISIAN_ANGKA_MAX = 2 ** 53 - 1
 # Galat simpan yang dikembalikan ke layar sebagai data (versi berubah, terkunci, validasi per kolom).
 ISIAN_GALAT_STATUS = (409, 422)
 # Jawaban simpan isian yang hasilnya tidak pasti: PajakMu/PJAP mungkin sudah menyimpannya.
 ISIAN_TAK_PASTI_STATUS = (502, 503, 504)
 # Dokumen pendukung: batas PajakMu per berkas, dan jenis berkas per ekstensi.
 DOKUMEN_MAX_BYTES = 10 * 1024 * 1024
+DOKUMEN_NAMA_MAX = 255
 DOKUMEN_MIME = {"pdf": "application/pdf", "xlsx": XLSX_MIME, "csv": "text/csv",
                 "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
@@ -134,7 +142,20 @@ class CoretaxSptTahunan(models.Model):
     def _apply_spt(self, row):
         """Isi dari objek `spt` (daftar atau detail) PajakMu; bidang yang tidak ada dibiarkan."""
         self.ensure_one()
-        vals = {"last_sync": fields.Datetime.now()}
+        self.sudo().write({"last_sync": fields.Datetime.now(), **self._spt_vals(row)})
+        # Hanya detail yang membawa daftar ini (daftar SPT tidak): tanpa kuncinya baris yang ada dibiarkan.
+        if "penandatangan" in row:
+            self._sync_lines("signer_ids", row["penandatangan"], lambda r: {
+                "name": " – ".join(part for part in (r.get("nama"), r.get("jabatan")) if part) or r["id"],
+                "bawaan": bool(r.get("bawaan"))})
+        if "billing" in row:
+            self._sync_lines("billing_ids", row["billing"], lambda r: {
+                "kode_billing": r.get("kodeBilling") or False, "jumlah": r.get("jumlah") or 0,
+                "status": r.get("status") or False, "kedaluwarsa_pada": _parse_dt(r.get("kedaluwarsaPada"))})
+
+    def _spt_vals(self, row):
+        """Nilai bidang SPT dari objek `spt` PajakMu (tanpa waktu baca dan baris anak)."""
+        vals = {}
         plain = {"jnsSpt": "jns_spt", "masaPajak": "masa_pajak", "tahunPajak": "tahun_pajak", "bulanAwal": "bulan_awal",
                  "tahunMulai": "tahun_mulai", "fgBut": "fg_but", "pembetulan": "pembetulan", "statusSpt": "status_spt",
                  "versiSpt": "versi_spt", "bolehEdit": "boleh_edit", "alasanBacaSaja": "alasan_baca_saja",
@@ -163,16 +184,7 @@ class CoretaxSptTahunan(models.Model):
         for key, name in (("submittedAt", "submitted_at"), ("reportedAt", "reported_at"), ("updatedAt", "remote_updated_at")):
             if key in row:
                 vals[name] = _timestamp(row[key]) if row.get(key) else False
-        self.sudo().write(vals)
-        # Hanya detail yang membawa daftar ini (daftar SPT tidak): tanpa kuncinya baris yang ada dibiarkan.
-        if "penandatangan" in row:
-            self._sync_lines("signer_ids", row["penandatangan"], lambda r: {
-                "name": " – ".join(part for part in (r.get("nama"), r.get("jabatan")) if part) or r["id"],
-                "bawaan": bool(r.get("bawaan"))})
-        if "billing" in row:
-            self._sync_lines("billing_ids", row["billing"], lambda r: {
-                "kode_billing": r.get("kodeBilling") or False, "jumlah": r.get("jumlah") or 0,
-                "status": r.get("status") or False, "kedaluwarsa_pada": _parse_dt(r.get("kedaluwarsaPada"))})
+        return vals
 
     def _sync_lines(self, field_name, rows, make_vals):
         """Samakan baris anak dengan daftar dari PajakMu (per ID PajakMu): ubah yang ada, tambah yang baru, hapus yang
@@ -402,7 +414,31 @@ class CoretaxSptTahunan(models.Model):
         self.check_access_rule("read")
 
     def _apply_isian(self, isian):
-        self._apply_spt({key: isian[key] for key in ISIAN_HEADER_KEYS if key in isian})
+        """Kepala SPT dari isian: hanya bidang yang berubah yang ditulis, tanpa waktu baca, supaya layar Isi SPT tidak
+        menulis baris SPT tanpa perlu (tulisan yang bentrok membuat Odoo mengulang seluruh permintaan)."""
+        self.ensure_one()
+        vals = self._spt_vals({key: isian[key] for key in ISIAN_HEADER_KEYS if key in isian})
+        changed = {name: value for name, value in vals.items() if self[name] != value}
+        if changed:
+            self.sudo().write(changed)
+
+    def _isian_tulis_check(self):
+        """Tulis isian/dokumen hanya bila SPT masih bisa diubah (bukan konsep, terkirim, dibayar, atau dilaporkan)."""
+        self._isian_check()
+        reason = self._read_only_reason()
+        if reason:
+            raise UserError(_("Isian SPT ini tidak bisa diubah: %s. Muat ulang layar Isi SPT.", reason))
+
+    def _isian_kunci(self):
+        """Kunci baris SPT sebelum memanggil PajakMu. Bila baris ini bentrok dengan tulisan lain, Odoo mengulang seluruh
+        permintaan; dengan kunci di awal, pengulangan itu terjadi sebelum isian terkirim, bukan sesudahnya (terkirim dua
+        kali)."""
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute(f'SELECT id FROM "{self._table}" WHERE id = %s FOR UPDATE NOWAIT', [self.id])
+        except pg_errors.LockNotAvailable as exc:
+            raise UserError(_("SPT ini sedang diperbarui proses lain (mis. simpanan lain yang belum selesai). Tunggu "
+                              "sebentar, lalu simpan lagi.")) from exc
 
     def _isian_kepala(self):
         self.ensure_one()
@@ -415,8 +451,14 @@ class CoretaxSptTahunan(models.Model):
         def scalar(value):
             if isinstance(value, str):
                 return len(value) <= ISIAN_TEKS_MAX
-            return value is None or isinstance(value, (bool, int, float))
-        return isinstance(nilai, dict) and all(isinstance(k, str) and k for k in nilai) and all(map(scalar, nilai.values()))
+            if isinstance(value, bool) or value is None:
+                return True
+            if isinstance(value, float) and not math.isfinite(value):
+                return False  # NaN/Infinity: JSON-RPC Odoo menerimanya, PajakMu tidak
+            return isinstance(value, (int, float)) and abs(value) <= ISIAN_ANGKA_MAX
+        return (isinstance(nilai, dict) and len(nilai) <= ISIAN_KUNCI_MAX
+                and all(isinstance(k, str) and 0 < len(k) <= ISIAN_KUNCI_PANJANG_MAX for k in nilai)
+                and all(map(scalar, nilai.values())))
 
     @staticmethod
     def _isian_versi(versi_spt):
@@ -426,6 +468,7 @@ class CoretaxSptTahunan(models.Model):
     def _isian_simpan(self, method, *args):
         """Simpan ke PajakMu. Galat 409/422 dikembalikan sebagai `galat` supaya layar menyimpan perubahan lokal dan menandai
         kolomnya; galat lain menjadi pesan biasa."""
+        self._isian_kunci()
         try:
             result = getattr(self._client(), method)(*args)
         except AksaTaxError as exc:
@@ -435,13 +478,22 @@ class CoretaxSptTahunan(models.Model):
                 raise UserError(_("PajakMu belum memastikan simpanan ini (waktu tunggu habis atau layanan sedang sibuk); "
                                   "isian mungkin sudah tersimpan. Muat ulang layar Isi SPT dulu sebelum menyimpan lagi.")) from exc
             raise UserError(self._friendly(exc)) from exc
-        isian = result.get("isian") or {}
+        result = result if isinstance(result, dict) else {}
+        isian = result.get("isian")
+        if not isinstance(isian, dict):
+            # Jawaban simpan tanpa isian: baca ulang supaya layar tidak memakai versi lama.
+            try:
+                isian = self._call("spt_tahunan_isian", self.aksatax_id)
+            except UserError as exc:
+                raise UserError(_("Isian tersimpan di PajakMu, tetapi isian terbarunya belum terbaca. Muat ulang layar "
+                                  "Isi SPT sebelum menyimpan lagi.")) from exc
         self._apply_isian(isian)
-        return {"isian": isian, "catatan": result.get("catatanSimpan") or {}, "spt": self._isian_kepala()}
+        catatan = result.get("catatanSimpan")
+        return {"isian": isian, "catatan": catatan if isinstance(catatan, dict) else {}, "spt": self._isian_kepala()}
 
     def isian_simpan_induk(self, versi_spt, nilai):
         """Simpan isian induk dan isian lampiran di luar tabel (kunci yang berubah saja)."""
-        self._isian_check()
+        self._isian_tulis_check()
         self._isian_versi(versi_spt)
         if not nilai:
             raise UserError(_("Tidak ada isian yang berubah."))
@@ -452,7 +504,7 @@ class CoretaxSptTahunan(models.Model):
 
     def isian_simpan_tabel(self, versi_spt, bagian, baris, hapus):
         """Simpan satu tabel lampiran: baris baru tanpa id, baris berubah dengan id + versi, dan baris yang dihapus."""
-        self._isian_check()
+        self._isian_tulis_check()
         self._isian_versi(versi_spt)
         if not isinstance(bagian, str) or not bagian:
             raise UserError(_("Tabel lampiran tidak dikenal."))
@@ -475,7 +527,7 @@ class CoretaxSptTahunan(models.Model):
     def _isian_formulir(self):
         """Definisi form yang tersimpan di koneksi (diambil dari PajakMu bila belum ada)."""
         connection = self.env["coretax.connection"]._for_company(self.company_id)
-        return connection._spt_formulir(connection.sudo().spt_formulir_versi, lambda: self._call("spt_tahunan_formulir"))
+        return connection._spt_formulir(None, lambda: self._call("spt_tahunan_formulir"))
 
     def _isian_dokumen_galat(self, method, *args, timeout_message=None):
         """Unggah/kosongkan dokumen lalu baca ulang daftarnya; galat 409/422 dikembalikan sebagai data."""
@@ -497,12 +549,19 @@ class CoretaxSptTahunan(models.Model):
 
     def isian_unggah_dokumen(self, jns, nama, isi_base64):
         """Unggah satu berkas ke slot `jns`. Slot dan ekstensinya dari definisi form; berkas kosong atau > 10 MB ditolak."""
-        self._isian_check()
+        self._isian_tulis_check()
+        if not (isinstance(jns, str) and isinstance(nama, str) and isinstance(isi_base64, str)):
+            raise UserError(_("Data unggahan tidak valid. Muat ulang layar Isi SPT, lalu pilih berkasnya lagi."))
+        nama = nama.strip()
+        if len(nama) > DOKUMEN_NAMA_MAX:
+            raise UserError(_("Nama berkas paling panjang %s huruf. Ganti nama berkasnya, lalu unggah lagi.", DOKUMEN_NAMA_MAX))
+        # Perkiraan ukuran dari panjang base64 sebelum didekode: berkas raksasa tidak dimuat ke memori dua kali.
+        if len(isi_base64.rstrip("=")) * 3 // 4 > DOKUMEN_MAX_BYTES:
+            raise UserError(_("Berkas %s lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.", nama))
         slot = next((d for d in self._isian_formulir().get("dokumen") or [] if d.get("jns") == jns), None)
         if not slot:
             raise UserError(_("Slot dokumen %s tidak dikenal. Muat ulang layar Isi SPT.", jns))
         allowed = [ext.lower() for ext in slot.get("ekstensi") or []]
-        nama = (nama or "").strip()
         ext = nama.rsplit(".", 1)[1].lower() if "." in nama else ""
         if ext not in allowed:
             raise UserError(_("Berkas %s tidak bisa diunggah ke slot ini. Jenis berkas yang diterima: %s.",
@@ -517,6 +576,7 @@ class CoretaxSptTahunan(models.Model):
             raise UserError(_("Berkas %s lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.", nama))
         # Kunci dari SPT, slot, isi berkas, dan berkas yang sudah ada di slot: unggah ulang sesudah waktu habis tidak
         # menggandakan berkas; berkas yang sama sesudah isi slotnya berubah menjadi unggahan baru.
+        self._isian_kunci()
         existing = sorted((self._call("spt_tahunan_dokumen_pendukung", self.aksatax_id) or {}).get(jns) or [])
         key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{ringkas(jns, content, existing)}"
         return self._isian_dokumen_galat(
@@ -527,11 +587,15 @@ class CoretaxSptTahunan(models.Model):
 
     def isian_hapus_dokumen(self, jns):
         """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""
-        self._isian_check()
+        self._isian_tulis_check()
         slot = isinstance(jns, str) and any(d.get("jns") == jns for d in self._isian_formulir().get("dokumen") or [])
         if not slot:
             raise UserError(_("Slot dokumen %s tidak dikenal. Muat ulang layar Isi SPT.", jns))
-        return self._isian_dokumen_galat("delete_spt_tahunan_dokumen", self.aksatax_id, jns)
+        self._isian_kunci()
+        return self._isian_dokumen_galat(
+            "delete_spt_tahunan_dokumen", self.aksatax_id, jns,
+            timeout_message=_("PajakMu belum memastikan penghapusan ini; berkasnya mungkin sudah terhapus. Muat ulang "
+                              "daftar dokumen dulu."))
 
     def isian_buka(self):
         """Isian dan definisi form untuk layar Isi SPT. Isian tidak disimpan di Odoo; kepala SPT diperbarui."""
