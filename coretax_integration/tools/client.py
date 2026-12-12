@@ -163,6 +163,8 @@ class AksaTaxClient:
         self.logger = logger
         self.session = session or requests.Session()
         self.timeout = timeout
+        # Jawaban terakhir adalah putar ulang PajakMu untuk Idempotency-Key yang sama (header Idempotent-Replayed)
+        self.replayed = False
 
     # ── inti ──────────────────────────────────────────────────────────
     def request(self, method, path, params=None, payload=None, idempotency_key=None, operation="", raw=False,
@@ -192,6 +194,7 @@ class AksaTaxClient:
         idem = headers.get("Idempotency-Key", "")
         started = time.monotonic()
         response = None
+        self.replayed = False
         try:
             response = self._send(method, url, params, payload, headers, files, form, timeout, retry)
         except requests.Timeout as exc:
@@ -206,6 +209,7 @@ class AksaTaxClient:
             raise error from exc
 
         request_id = response.headers.get("X-Request-Id")
+        self.replayed = str(response.headers.get("Idempotent-Replayed") or "").lower() == "true"
         if raw and response.status_code < 400:
             content = response.content or b""
             self._log(method, path, operation, response, started, payload=logged,
