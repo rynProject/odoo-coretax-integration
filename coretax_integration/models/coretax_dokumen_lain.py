@@ -7,6 +7,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import TRANSIENT_CODES, AksaTaxError
+from ..tools.konkurensi import DB_CONCURRENCY_ERRORS
 from ..tools.counts import SyncCount
 
 _logger = logging.getLogger(__name__)
@@ -55,9 +56,9 @@ DL_KD_KELUARAN = [("EXPORT", "Ekspor"), ("DELIVERY", "Penyerahan")]
 DL_DETAIL_EKSPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "EXPORT"]
 DL_DETAIL_PENYERAHAN = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "DELIVERY"]
 DL_DETAIL_IMPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "IMPORT"]
-# OSD.00701 ikut di pilihan ekspor karena wajib untuk TD.00313 (DL_ATURAN_DETAIL); detail ekspor lain tetap OSD.00704/705.
-DL_KODE_EKSPOR = [(code, label) for code, label in DL_KODE_DOKUMEN
-                  if code in DL_KODE_BY_KD["EXPORT"] or code == DL_ATURAN_DETAIL["TD.00313"]["kode_dokumen"]]
+# Pilihan kode dokumen ekspor: OSD.00704/705. TD.00313 memakai kode tetap dari DL_ATURAN_DETAIL (OSD.00701, tampil
+# baca-saja), jadi OSD.00701 tidak ditawarkan untuk detail ekspor lain.
+DL_KODE_EKSPOR = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["EXPORT"]]
 DL_KODE_PENYERAHAN = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["DELIVERY"]]
 # Pilihan awal tiap jenis transaksi (sama dengan PajakMu); penyerahan boleh tanpa kode dokumen dan itu bawaannya.
 DL_DETAIL_AWAL = {"EXPORT": "TD.00311", "DELIVERY": "TD.00301", "IMPORT": "TD.00314"}
@@ -354,10 +355,13 @@ class CoretaxDokumenLain(models.Model):
 
     def _apply_jenis(self, kd):
         """Ganti jenis transaksi: detail dan kode dokumen kembali ke pilihan awalnya (seperti PajakMu), barang/jasa dan
-        keterangan tambahan dikosongkan, PPN ekspor 0."""
+        keterangan tambahan dikosongkan, PPN ekspor 0. Kode bawaan aturan DJP detail lama (mis. OSD.00605 TD.00313) tidak
+        terbawa ke detail baru."""
+        previous = DL_ATURAN_DETAIL.get(self.detail_transaksi, {})
         self.kd_transaksi = kd
         self.detail_transaksi = DL_DETAIL_AWAL[kd]
         self.kode_dokumen = DL_KODE_AWAL.get(kd, False)
+        self._apply_detail_codes(previous)
         self.keterangan_tambahan = False
         self.objek_ids = [fields.Command.clear()]
         if kd == "EXPORT":
@@ -412,6 +416,8 @@ class CoretaxDokumenLain(models.Model):
 
     @api.onchange("kode_dokumen_ekspor", "kode_dokumen_penyerahan")
     def _onchange_kode_dokumen_form(self):
+        if "kode_dokumen" in DL_ATURAN_DETAIL.get(self.detail_transaksi, {}):
+            return  # kode tetap aturan DJP detail ini (mis. OSD.00701 untuk TD.00313)
         if self.kd_transaksi == "EXPORT":
             self.kode_dokumen = self.kode_dokumen_ekspor or False
         elif self.kd_transaksi == "DELIVERY":
@@ -695,6 +701,10 @@ class CoretaxDokumenLain(models.Model):
             elif doc.state == "draft":
                 try:
                     status, message = doc._send_quietly()
+                except DB_CONCURRENCY_ERRORS:
+                    # bentrok database: Odoo mengulang seluruh job; kunci idempotensi yang sama membuat PajakMu memutar
+                    # ulang jawabannya, jadi dokumen yang mungkin sudah di DJP tetap tertaut (tidak ditelan sebagai gagal)
+                    raise
                 except Exception as exc:  # noqa: BLE001 - satu dokumen bermasalah tidak boleh menahan antrean
                     _logger.exception("Mengirim dokumen lain %s dari antrean gagal", doc.id)
                     status, message = "failed", _("Galat tak terduga: %s", exc)
