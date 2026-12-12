@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+import psycopg2
 from lxml import etree
 
 from odoo.exceptions import AccessError, UserError
@@ -129,6 +132,15 @@ class TestLawanTransaksi(CoretaxTestCommon):
         results = {line.partner_id: line.result for line in wizard.line_ids}
         self.assertEqual(results, {self.partner_a: "created", incomplete: "skipped"})
         self.assertEqual(len(fake.calls), 1, "kontak yang datanya belum lengkap tidak dikirim")
+
+    def test_register_wizard_does_not_swallow_db_conflicts(self):
+        """Galat konkurensi database tidak dicatat sebagai gagal per kontak: dilempar ulang supaya Odoo mengulang."""
+        wizard = self.env["coretax.partner.register.wizard"].with_context(
+            default_partner_ids=[(6, 0, self.partner_a.ids)]).create({})
+        conflict = psycopg2.errors.SerializationFailure("could not serialize access due to concurrent update")
+        with patch.object(type(self.partner_a), "_coretax_register", side_effect=conflict), \
+                self.assertRaises(psycopg2.errors.SerializationFailure):
+            wizard.action_register()
 
     def test_register_wizard_all_linked_says_so_and_hides_button(self):
         """A20: semua kontak sudah tertaut: tombol Daftarkan disembunyikan, pesannya bukan "lengkapi data"."""

@@ -4,6 +4,8 @@ import sys
 from datetime import date, datetime
 from unittest.mock import patch
 
+import psycopg2
+
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
@@ -376,6 +378,19 @@ class TestDokumenLainImport(DokumenLainCommon):
         with patch.object(type(self.env["ir.cron"]), "_commit_progress", return_value=commit_time) as commit:
             self.env["coretax.dokumen.lain"]._cron_send_queued()
         return commit
+
+    def test_queue_does_not_swallow_db_conflicts(self):
+        """Galat konkurensi database saat mengirim dari antrean dilempar ulang (Odoo mengulang dengan kunci idempotensi
+        yang sama), bukan dicatat sebagai "Galat tak terduga" sementara dokumennya mungkin sudah di DJP."""
+        fake, patcher = self._patch({})
+        with patcher:
+            self._run(csv_bytes([EKSPOR]), send_after=True)
+        doc = self._find("PEB-1")
+        self.assertTrue(doc.send_queued)
+        conflict = psycopg2.errors.SerializationFailure("could not serialize access due to concurrent update")
+        with patch.object(type(doc), "_send_quietly", side_effect=conflict), \
+                self.assertRaises(psycopg2.errors.SerializationFailure):
+            self._send_cron()
 
     def test_send_after_only_queues_inside_import(self):
         cron = self.env.ref("coretax_integration.ir_cron_coretax_dokumen_lain_send")

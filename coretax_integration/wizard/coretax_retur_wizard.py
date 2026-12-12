@@ -170,14 +170,11 @@ class CoretaxReturWizard(models.TransientModel):
                 break
             matched.append((free.pop(hit), aml))
         if matched:
+            # bagian sisa sebesar DPP baris nota kredit, dengan aturan yang sama dengan jalur sebanding: harga x jumlah -
+            # diskon = DPP tetap terpenuhi (jumlah dari nota kredit + DPP dari saldonya bisa tidak cocok dengan harga DJP)
             for line, aml in matched:
-                dpp = min(abs(aml.balance), line["sisa_dpp"])
-                ratio = dpp / line["asal_dpp"] if line["asal_dpp"] else 0
-                for field, _key, _origin in ITEM_VALUES:
-                    part = field[6:]
-                    line[field] = min(round(line[f"asal_{part}"] * ratio, 2), line[f"sisa_{part}"])
-                line["retur_dpp"] = round(dpp, 2)
-                line["retur_jumlah"] = min(abs(aml.quantity), line["sisa_jumlah"])
+                sisa = line["sisa_dpp"]
+                self._prefill_share(line, min(abs(aml.balance), sisa) / sisa if sisa > 0 else 0)
             return
         remaining = sum(line["sisa_dpp"] for line in lines)
         credit = move._coretax_retur_amounts()["dpp"]
