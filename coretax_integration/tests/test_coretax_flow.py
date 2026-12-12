@@ -423,15 +423,16 @@ class TestCoretaxFlow(CoretaxTestCommon):
         return {("POST", "/faktur"): (201, faktur_body()),
                 ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})}
 
-    def _nowait_busy(self, table):
-        """Kunci NOWAIT pada tabel `table` sedang dipegang transaksi lain."""
+    def _nowait_busy(self, table, error=psycopg2.errors.LockNotAvailable):
+        """Kunci NOWAIT pada tabel `table` sedang dipegang transaksi lain (`error`: LockNotAvailable; SerializationFailure
+        bila barisnya sudah diubah transaksi lain sejak transaksi ini dimulai)."""
         cursor = type(self.env.cr)
         execute = cursor.execute
 
         def locked(cr, query, *args, **kwargs):
             text = str(getattr(query, "code", query))
             if "NOWAIT" in text.upper() and f"FROM {table} " in text:
-                raise psycopg2.errors.LockNotAvailable("could not obtain lock on row")
+                raise error("could not obtain lock on row")
             return execute(cr, query, *args, **kwargs)
         return patch.object(cursor, "execute", locked)
 
@@ -483,6 +484,43 @@ class TestCoretaxFlow(CoretaxTestCommon):
                 self.assertEqual(wizard.line_ids.result, "failed")
                 self.assertIn("sedang diproses proses lain", wizard.line_ids.result_message)
 
+    def test_conflict_raised_by_the_lock_itself_waits_instead_of_retrying_the_batch(self):
+        """Baris faktur/e-Faktur sudah diubah transaksi lain sejak permintaan dimulai: SerializationFailure dari kunci
+        (sebelum ada panggilan keluar) ditangani seperti kunci yang sedang dipegang, bukan diulang seluruh permintaan
+        (yang memutar ulang semua kiriman faktur sebelumnya dalam satu batch)."""
+        for table in ("account_move", "coretax_faktur"):
+            with self.subTest(table=table):
+                move = self._invoice()
+                self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+                wizard = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+                fake, patcher = self._patch(self._send_routes())
+                with patcher, self._nowait_busy(table, psycopg2.errors.SerializationFailure):
+                    wizard.action_send()
+                self.assertEqual(fake.calls, [])
+                self.assertEqual(wizard.line_ids.result, "failed")
+                self.assertIn("sedang diproses proses lain", wizard.line_ids.result_message)
+
+    def test_resend_after_aborted_attempt_follows_efaktur_already_sent(self):
+        """Percobaan sebelumnya sudah memperbarui dan mengirim draft ke DJP lalu dibatalkan Odoo (bentrok): percobaan
+        ulang mendapat 409 NOT_EDITABLE dari PUT. e-Faktur mengikuti status PajakMu dan dianggap terkirim, tanpa galat,
+        tanpa catatan "Gagal mengirim", dan tanpa kirim kedua."""
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        faktur = self.env["coretax.faktur"].create({"move_id": move.id, "state": "draft", "aksatax_id": FAKTUR_ID,
+                                                    "send_mode": "send", "payload_hash": "isi-lama"})
+        not_editable = FakeResponse(409, {"error": {"code": "NOT_EDITABLE",
+                                                    "message": "Faktur berstatus SUBMITTED tidak dapat diubah"}})
+        fake, patcher = self._patch({("PUT", f"/faktur/{FAKTUR_ID}"): not_editable,
+                                     ("GET", f"/faktur/{FAKTUR_ID}"): (200, faktur_body("SUBMITTED"))})
+        with patcher:
+            result = move._coretax_create_faktur(mode="send", connection=self.connection)
+        self.assertEqual(result, faktur)
+        self.assertEqual(faktur.state, "submitted")
+        self.assertFalse(faktur.last_error)
+        self.assertFalse(faktur.error_code)
+        self.assertFalse([c for c in fake.calls if c["path"].endswith("/kirim")])
+        self.assertNotIn("Gagal mengirim", " ".join(faktur.message_ids.mapped("body")))
+
     def test_queue_does_not_swallow_database_conflict(self):
         self.connection.auto_mode = "send"
         with patch.object(type(self.env["ir.cron"]), "_trigger"):
@@ -525,16 +563,64 @@ class TestCoretaxFlow(CoretaxTestCommon):
         self.assertTrue(kept.active)
 
     def test_dashboard_ignores_failed_efaktur_of_cancelled_invoice(self):
-        """Data lama (dibatalkan sebelum versi ini): e-Faktur gagal dari faktur yang dibatalkan tidak dihitung."""
+        """Data lama (dibatalkan sebelum versi ini): migrasi 1.21.0 menghitung ulang Perlu tindakan, jadi e-Faktur gagal
+        dari faktur yang dibatalkan tidak dihitung."""
         move = self._invoice()
         Faktur = self.env["coretax.faktur"]
         before = Faktur.get_dashboard_data()["counts"]
-        self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "last_error": "galat"})
+        self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "last_error": "galat",
+                                           "error_code": "TIMEOUT"})
         self.env.flush_all()
         self.env.cr.execute("UPDATE account_move SET state = 'cancel' WHERE id = %s", [move.id])
         self.env.invalidate_all()
+        self._migrate_1210()
         after = Faktur.get_dashboard_data()["counts"]
         self.assertEqual((after["attention"], after["failed"]), (before["attention"], before["failed"]))
+
+    def _migrate_1210(self):
+        import glob
+        import importlib.util
+        import os
+        [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.21.0", "post-migration.py"))
+        spec = importlib.util.spec_from_file_location("coretax_integration_migration_1210_flow", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.env.flush_all()
+        module.migrate(self.env.cr, "20.0.1.20.0")
+        self.env.invalidate_all()
+
+    def test_rejected_efaktur_of_cancelled_invoice_needs_no_action_everywhere(self):
+        """e-Faktur ditolak DJP (punya ID PajakMu) dari faktur yang dibatalkan: tidak Perlu tindakan di mana pun, jadi
+        angka Ringkasan sama dengan daftar Perlu tindakan yang dibukanya."""
+        move = self._invoice()
+        faktur = self.env["coretax.faktur"].create({"move_id": move.id, "state": "rejected", "aksatax_id": FAKTUR_ID,
+                                                    "nomor_faktur": "0400260000000001"})
+        Faktur = self.env["coretax.faktur"]
+        self.assertTrue(faktur.attention)
+        move.button_cancel()
+        self.assertTrue(faktur.active, "punya ID PajakMu: tetap tercatat")
+        self.assertFalse(faktur.attention)
+        counts = Faktur.get_dashboard_data()["counts"]
+        self.assertEqual(counts["attention"], Faktur.search_count([("attention", "=", True)]))
+        self.assertEqual(counts["rejected"], Faktur.search_count([("attention", "=", True), ("state", "=", "rejected")]))
+        # filter faktur "e-Faktur: perlu tindakan" memakai syarat yang sama
+        from lxml import etree
+        from odoo.tools.safe_eval import safe_eval
+        arch = etree.fromstring(self.env.ref("coretax_integration.view_account_invoice_filter_coretax").arch)
+        [node] = arch.xpath("//filter[@name='coretax_attention']")
+        self.assertNotIn(move, self.env["account.move"].search(safe_eval(node.get("domain"))))
+
+    def test_cancelling_invoice_keeps_efaktur_whose_creation_may_have_reached_pajakmu(self):
+        """Gagal sementara (waktu habis, koneksi, PajakMu sibuk) tanpa ID PajakMu: draft mungkin sudah dibuat di PajakMu,
+        jadi e-Faktur tidak diarsipkan diam-diam; tetap tidak Perlu tindakan karena fakturnya dibatalkan."""
+        for code in ("TIMEOUT", "CONNECTION", "UNAVAILABLE"):
+            with self.subTest(code=code):
+                move = self._invoice()
+                faktur = self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "error_code": code,
+                                                            "last_error": "PajakMu tidak menjawab tepat waktu."})
+                move.button_cancel()
+                self.assertTrue(faktur.active)
+                self.assertFalse(faktur.attention)
 
     def test_sync_log_records_idempotency_key(self):
         move = self._invoice()
