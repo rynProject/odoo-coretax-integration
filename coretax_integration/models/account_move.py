@@ -10,6 +10,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_repr
 
+from ..tools.konkurensi import DB_CONCURRENCY_ERRORS
 from ..tools.client import TRANSIENT_CODES, AksaTaxError
 from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES, CoretaxAlreadySent
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
@@ -32,10 +33,6 @@ ID_TZ = "Asia/Jakarta"
 AUTO_SEND_MIN_TIME = 60
 
 
-# Galat konkurensi database yang diulang Odoo untuk seluruh permintaan (odoo.sql_db.PG_CONCURRENCY_EXCEPTIONS_TO_RETRY):
-# tidak boleh ditelan per faktur. Kunci idempotensi yang sama membuat PajakMu memutar ulang jawabannya, jadi tidak ganda.
-DB_CONCURRENCY_ERRORS = (psycopg2.errors.SerializationFailure, psycopg2.errors.DeadlockDetected,
-                         psycopg2.errors.LockNotAvailable)  # sama dengan PG_CONCURRENCY_EXCEPTIONS_TO_RETRY Odoo
 # Dokumen pendukung (refDoc) wajib untuk kode 07/08 dengan keterangan tambahan ini (KETERANGAN_WAJIB_DOKUMEN PajakMu);
 # keterangan lain menolak dokumen pendukung ("[ERR_CUSTOM_DOCUMENT_NOT_ALLOWED] - RefDoc must be empty").
 REF_DOC_REQUIRED = {"07": {1, 8, 9, 11, 12, 21, 25, 26}, "08": {5, 8, 9, 10}}
