@@ -89,6 +89,38 @@ class TestSptMasa(CoretaxTestCommon):
         self.assertTrue(fake.calls[0]["headers"].get("Idempotency-Key"))
         self.assertEqual((spt.stage, spt.aksatax_id), ("DRAFT", SPT_ID))
 
+    @freeze_time("2026-12-12 10:00:00")
+    def test_create_waits_until_the_masa_has_ended(self):
+        """DJP menolak konsep untuk masa yang belum berakhir ("Tidak dapat membuat SPT dengan kode periode ... hubungi
+        admin"): ditolak di Odoo sebelum memanggil PajakMu."""
+        spt = self._spt()
+        spt.write({"masa": 12})
+        fake, patcher = self._patch({})
+        with patcher, self.assertRaisesRegex(UserError, "setelah masa pajaknya berakhir"):
+            spt.action_create()
+        self.assertEqual(fake.calls, [])
+
+    @freeze_time("2026-12-31 18:00:00")  # 1 Januari 2027 di Asia/Jakarta: masa Desember 2026 sudah berakhir
+    def test_create_allowed_once_the_masa_ended_in_jakarta(self):
+        spt = self._spt()
+        spt.write({"masa": 12})
+        fake, patcher = self._patch({("POST", "/spt/ppn/buat"): (201, {"spt": spt_row(stage="DRAFT", masa=12)})})
+        with patcher:
+            spt.action_create()
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_create_translates_the_generic_djp_refusal(self):
+        spt = self._spt()
+        refusal = (422, {"error": {"code": "PJAP_VALIDATION", "message": "Tidak dapat membuat SPT dengan kode periode = "
+                                                                          "10102026, jenis SPT = VAT_VATR. Silakan hubungi admin."}})
+        _fake, patcher = self._patch({("POST", "/spt/ppn/buat"): refusal})
+        with patcher, self.assertRaises(UserError) as caught:
+            spt.action_create()
+        message = str(caught.exception)
+        self.assertIn("masa sebelumnya", message)
+        self.assertNotIn("hubungi admin", message.split("Pesan DJP")[0])
+        self.assertIn("Pesan DJP", message)
+
     def test_create_refuses_when_already_created(self):
         spt = self._spt(stage="POSTED", aksatax_id=SPT_ID)
         with self.assertRaisesRegex(UserError, "sudah dibuat"):
@@ -124,8 +156,19 @@ class TestSptMasa(CoretaxTestCommon):
         self.assertEqual(bytes(attachment.raw), b"%PDF-1.4 bpe")
         self.assertTrue(attachment.name.startswith("BPE"))
 
-    def test_download_spt_rejects_non_pdf(self):
+    def test_spt_document_is_not_offered_before_it_is_signed(self):
+        """Konsep siap (POSTED): DJP belum menyediakan dokumen SPT ("Dokumen SPT belum tersedia dari DJP", sandbox 12 Des
+        2026), jadi Unduh SPT belum ditawarkan."""
         spt = self._spt(stage="POSTED", aksatax_id=SPT_ID)
+        fake, patcher = self._patch({})
+        with patcher, self.assertRaisesRegex(UserError, "Dokumen SPT"):
+            spt.action_download_spt()
+        self.assertEqual(fake.calls, [])
+        arch = self.env["coretax.spt"].get_view(view_type="form")["arch"]
+        self.assertIn("stage not in ('SIGNED', 'SUBMITTED', 'REPORTED')", arch)
+
+    def test_download_spt_rejects_non_pdf(self):
+        spt = self._spt(stage="SIGNED", aksatax_id=SPT_ID)
         html = FakeResponse(200, raw=b"<html>error</html>", headers={"Content-Type": "text/html"})
         _fake, patcher = self._patch({("GET", f"/spt/ppn/{SPT_ID}/dokumen/spt"): html})
         with patcher, self.assertRaisesRegex(UserError, "bukan PDF"):
