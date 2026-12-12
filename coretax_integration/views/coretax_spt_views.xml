@@ -31,7 +31,7 @@
                             invisible="aksatax_id"/>
                     <button name="action_refresh" type="object" string="Segarkan" icon="fa-refresh"/>
                     <button name="action_download_spt" type="object" string="Unduh SPT" icon="fa-download"
-                            invisible="stage not in ('POSTED', 'SIGNED', 'SUBMITTED', 'REPORTED')"/>
+                            invisible="stage not in ('SIGNED', 'SUBMITTED', 'REPORTED')"/>
                     <button name="action_download_bpe" type="object" string="Unduh BPE" icon="fa-download"
                             invisible="stage != 'REPORTED'"/>
                     <field name="stage" widget="statusbar" statusbar_visible="BELUM,DRAFT,POSTED,SUBMITTED,REPORTED"/>

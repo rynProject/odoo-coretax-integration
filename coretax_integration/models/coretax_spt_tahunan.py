@@ -293,8 +293,11 @@ class CoretaxSptTahunan(models.Model):
         self._check_manager()
         if not self.perlu_keputusan_dasar:
             raise UserError(_("Data DJP tidak sedang menunggu keputusan. Segarkan statusnya dulu."))
+        # Kunci dari SPT, pilihan, dan versi isian: klik ulang sesudah waktu habis diputar ulang PajakMu, bukan diproses dua
+        # kali; keputusan sesudah versi isian berubah mendapat kunci baru.
+        key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dasar-{choice}-v{self.versi_spt or 0}"
         result = self._call(
-            "decide_spt_tahunan_base", self.aksatax_id, choice, f"odoo-spt-tahunan-dasar-{uuid.uuid4().hex}",
+            "decide_spt_tahunan_base", self.aksatax_id, choice, key,
             timeout_message=_("PajakMu belum menjawab. Keputusan mungkin masih berjalan di PajakMu: segarkan statusnya "
                               "dulu sebelum memilih lagi."))
         self._apply_spt(result.get("spt") or {})
@@ -322,8 +325,9 @@ class CoretaxSptTahunan(models.Model):
         self._check_manager()
         if not self.cadangan_ada:
             raise UserError(_("Tidak ada isian cadangan untuk dipakai lagi."))
+        key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-cadangan-v{self.versi_spt or 0}"
         result = self._call(
-            "apply_spt_tahunan_backup", self.aksatax_id, f"odoo-spt-tahunan-cadangan-{uuid.uuid4().hex}",
+            "apply_spt_tahunan_backup", self.aksatax_id, key,
             timeout_message=_("PajakMu belum menjawab. Periksa isian SPT dulu sebelum mencoba lagi."))
         self._apply_spt(result.get("spt") or {})
         done = result.get("hasil") or {}
@@ -539,10 +543,11 @@ class CoretaxSptTahunan(models.Model):
         connection = self.env["coretax.connection"]._for_company(self.company_id)
         return connection._spt_formulir(None, lambda: self._call("spt_tahunan_formulir"))
 
-    def _isian_dokumen_galat(self, method, *args, timeout_message=None):
-        """Unggah/kosongkan dokumen lalu baca ulang daftarnya; galat 409/422 dikembalikan sebagai data."""
+    def _isian_dokumen_galat(self, method, *args, timeout_message=None, client=None):
+        """Unggah/kosongkan dokumen lalu baca ulang daftarnya; galat 409/422 dikembalikan sebagai data. `client` boleh
+        diberikan supaya pemanggil bisa membaca `client.replayed` sesudahnya."""
         try:
-            getattr(self._client(), method)(*args)
+            getattr(client or self._client(), method)(*args)
         except AksaTaxError as exc:
             if exc.status in ISIAN_GALAT_STATUS:
                 # Dokumen tidak punya kolom untuk ditandai: alasan penolakan (details) ikut di pesannya.
@@ -595,13 +600,21 @@ class CoretaxSptTahunan(models.Model):
         # menggandakan berkas (urutan baru naik sesudah unggah/kosongkan yang berhasil); berkas yang sama sesudah slotnya
         # diubah dari Odoo menjadi unggahan baru. Isi berkas ikut kunci karena PajakMu tidak memasukkannya ke sidik jari.
         self._isian_kunci()
-        key = (f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{jns}-{self.dokumen_seq}-"
-               f"{ringkas(content)}")
-        return self._isian_dokumen_galat(
-            "upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
-            DOKUMEN_MIME.get(ext, "application/octet-stream"), key,
-            timeout_message=_("PajakMu belum memastikan unggahan ini; berkas mungkin sudah terunggah. Daftar dokumen "
-                              "dibaca ulang: periksa dulu sebelum mengunggah lagi."))
+        for _attempt in range(2):
+            key = (f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{jns}-{self.dokumen_seq}-"
+                   f"{ringkas(content)}")
+            client = self._client()
+            result = self._isian_dokumen_galat(
+                "upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
+                DOKUMEN_MIME.get(ext, "application/octet-stream"), key, client=client,
+                timeout_message=_("PajakMu belum memastikan unggahan ini; berkas mungkin sudah terunggah. Daftar dokumen "
+                                  "dibaca ulang: periksa dulu sebelum mengunggah lagi."))
+            # Jawaban putar ulang (kunci yang sama pernah berhasil) padahal berkasnya tidak ada lagi di slot: berkas itu
+            # dihapus langsung di PajakMu sesudahnya. Urutan dokumen sudah naik, jadi unggah sekali lagi dengan kunci baru.
+            gone = client.replayed and "berkas" in result and nama not in ((result.get("berkas") or {}).get(jns) or [])
+            if not gone:
+                return result
+        return result
 
     def isian_hapus_dokumen(self, jns):
         """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""

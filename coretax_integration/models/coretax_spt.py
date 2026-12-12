@@ -17,10 +17,17 @@ SPT_STAGES = [
     ("SIGNED", "Siap kirim"), ("SUBMITTED", "Diproses DJP"), ("REPORTED", "Dilaporkan"), ("FAILED", "Gagal diproses DJP"),
 ]
 SPT_OLD_PAJAKMU_MESSAGE = "SPT Masa butuh PajakMu versi terbaru. Hubungi pengelola PajakMu atau perbarui PajakMu lebih dulu."
-# Dokumen SPT (PDF cetak PJAP) ada sejak konsep siap; BPE hanya setelah SPT dilaporkan.
-SPT_PDF_STAGES = ("POSTED", "SIGNED", "SUBMITTED", "REPORTED")
+# Dokumen SPT (PDF cetak PJAP) baru tersedia sesudah konsep siap kirim: pada konsep siap (POSTED) DJP menjawab "Dokumen
+# SPT belum tersedia dari DJP" (sandbox, 12 Des 2026). BPE hanya setelah SPT dilaporkan.
+SPT_PDF_STAGES = ("SIGNED", "SUBMITTED", "REPORTED")
+ID_TZ = "Asia/Jakarta"
 BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober",
          "November", "Desember"]
+
+
+def _next_masa_label(masa, tahun):
+    masa, tahun = (1, tahun + 1) if masa == 12 else (masa + 1, tahun)
+    return f"{BULAN[masa - 1]} {tahun}"
 
 
 def _timestamp(text):
@@ -126,11 +133,26 @@ class CoretaxSpt(models.Model):
         self.ensure_one()
         return self.env["coretax.connection"]._for_company(self.company_id)._client(self)
 
+    def _djp_create_message(self, message):
+        """Pesan DJP umum saat membuat konsep SPT Masa ("Tidak dapat membuat SPT dengan kode periode = ... Silakan hubungi
+        admin.") diterjemahkan; pesan aslinya tetap disertakan."""
+        text = message or ""
+        if "tidak dapat membuat spt" in text.lower() or "hubungi admin" in text.lower():
+            return _("DJP belum bisa membuat konsep SPT Masa ini. Biasanya karena masa pajaknya belum berakhir atau SPT "
+                     "masa sebelumnya masih konsep/belum dilaporkan; laporkan masa sebelumnya dulu lalu coba lagi. "
+                     "Pesan DJP: %s", text)
+        return text
+
     def action_create(self):
         """Buat konsep SPT di PajakMu (DJP menyiapkan konsepnya secara asinkron; segarkan sampai siap)."""
         self.ensure_one()
         if self.aksatax_id:
             raise UserError(_("SPT ini sudah dibuat di PajakMu. Segarkan untuk memperbarui statusnya."))
+        # DJP menolak konsep untuk masa yang belum berakhir ("Tidak dapat membuat SPT dengan kode periode ...").
+        today = fields.Date.context_today(self.with_context(tz=ID_TZ))
+        if (self.tahun, self.masa) >= (today.year, today.month):
+            raise UserError(_("SPT Masa baru bisa dibuat setelah masa pajaknya berakhir. %s bisa dibuat mulai 1 %s.",
+                              self.name, _next_masa_label(self.masa, self.tahun)))
         try:
             # Kunci per SPT Odoo: membuat ulang sesudah waktu habis tidak membuat konsep kedua; SPT yang dihapus lalu dibuat
             # lagi di Odoo mendapat konsep baru, bukan jawaban lama (konsep yang mungkin sudah dihapus) yang diputar ulang.
@@ -139,7 +161,7 @@ class CoretaxSpt(models.Model):
         except AksaTaxError as exc:
             if exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
                 raise UserError(_(SPT_OLD_PAJAKMU_MESSAGE)) from exc
-            raise UserError(exc.full_message()) from exc
+            raise UserError(self._djp_create_message(exc.full_message())) from exc
         self._apply_spt(result.get("spt") or {})
         return self._notify(_("Konsep %s dibuat di PajakMu. Segarkan sampai tahapnya siap dikirim.", self.name))
 
@@ -161,7 +183,7 @@ class CoretaxSpt(models.Model):
         if kind == "bpe" and self.stage != "REPORTED":
             raise UserError(_("BPE baru tersedia setelah SPT dilaporkan ke DJP. Segarkan statusnya dulu."))
         if kind == "spt" and (self.stage not in SPT_PDF_STAGES or not self.aksatax_id):
-            raise UserError(_("Dokumen SPT baru tersedia setelah konsep siap. Buat konsep lalu segarkan statusnya."))
+            raise UserError(_("Dokumen SPT baru tersedia dari DJP setelah konsep siap kirim. Segarkan statusnya dulu."))
         try:
             content = self._client().spt_document(self.jenis, self.aksatax_id, kind)
         except AksaTaxError as exc:
