@@ -194,6 +194,57 @@ class TestBarangJasa(CoretaxTestCommon):
         self.assertEqual(unsent.coretax_uom_code_id.code, "UM.0033")
         self.assertFalse(sent.coretax_uom_code_id)
 
+    def test_upgrade_backfill_matches_the_unit_that_would_be_sent(self):
+        """Migrasi SQL mengisi satuan yang sama dengan logika baris (_coretax_default_uom_code): barang/jasa, kode satuan
+        kosong (Unit), satuan khusus jasa pada barang dan satuan barang pada jasa (Lainnya), jenis kosong ikut produk."""
+        hours = self.env.ref("uom.product_uom_hour")
+        hours.l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        unit = self.env.ref("uom.product_uom_unit")
+        unit.l10n_id_uom_code = False
+        goods_unit = self._line(self._invoice())
+        service_unit = self._line(self._service_invoice())
+        service_hours = self._line(self._service_invoice())
+        service_hours.product_uom_id = hours
+        goods_hours = self._line(self._invoice())
+        goods_hours.product_uom_id = hours
+        follows_product = self._line(self._service_invoice())
+        follows_product.coretax_item_type = False
+        lines = goods_unit | service_unit | service_hours | goods_hours | follows_product
+        expected = {line.id: line._coretax_default_uom_code().code for line in lines}
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET coretax_uom_code_id = NULL WHERE id IN %s", [tuple(lines.ids)])
+        self.env.invalidate_all()
+        self._migrate_1210()
+        self.assertEqual({line.id: line.coretax_uom_code_id.code for line in lines}, expected)
+        self.assertEqual(expected[goods_unit.id], "UM.0018")
+        self.assertEqual(expected[service_unit.id], "UM.0033")
+        self.assertEqual(expected[service_hours.id], "UM.0027")
+        self.assertEqual(expected[goods_hours.id], "UM.0033")
+
+    def test_upgrade_leaves_lines_of_non_indonesian_company_empty(self):
+        """Baris faktur perusahaan di luar Indonesia tidak disentuh migrasi (tidak memakai e-Faktur)."""
+        line = self._line(self._invoice())
+        company = line.company_id
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET coretax_uom_code_id = NULL WHERE id = %s", [line.id])
+        self.env.cr.execute("UPDATE res_partner SET country_id = %s WHERE id = %s",
+                            [self.env.ref("base.us").id, company.partner_id.id])
+        self.env.invalidate_all()
+        self._migrate_1210()
+        self.assertFalse(line.coretax_uom_code_id)
+
+    def test_upgrade_keeps_failed_efaktur_whose_creation_may_have_reached_pajakmu(self):
+        """Data lama: e-Faktur dengan galat sementara (mis. waktu habis) dari faktur dibatalkan tidak diarsipkan."""
+        move = self._invoice()
+        timeout = self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "error_code": "TIMEOUT",
+                                                     "last_error": "PajakMu tidak menjawab tepat waktu."})
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move SET state = 'cancel' WHERE id = %s", [move.id])
+        self.env.invalidate_all()
+        self._migrate_1210()
+        self.assertTrue(timeout.active)
+        self.assertFalse(timeout.attention)
+
     def test_upgrade_archives_failed_efaktur_of_cancelled_invoices(self):
         """Data lama: e-Faktur gagal tanpa ID PajakMu dari faktur yang sudah dibatalkan diarsipkan."""
         move = self._invoice()
