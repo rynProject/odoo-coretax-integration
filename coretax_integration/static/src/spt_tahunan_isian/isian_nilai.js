@@ -25,6 +25,9 @@ function grupRibuan(digits, sep) {
 }
 
 function formatAngka(x, fmt) {
+    if (Math.abs(x) >= 1e21) {
+        return String(x); // toFixed menulis notasi eksponen: tampilkan apa adanya alih-alih galat
+    }
     const s = Math.abs(x).toFixed(2);
     const [int, frac] = s.split(".");
     const desimal = frac.replace(/0+$/, "");
@@ -61,11 +64,17 @@ function bacaAngka(teks, fmt) {
         s = kurung[1];
     }
     if (s.startsWith("-")) {
-        tanda = -tanda;
+        if (kurung) {
+            return null; // "(-1.500)": negatif dua kali, maknanya tidak jelas
+        }
+        tanda = -1;
         s = s.slice(1);
     }
     s = s.replace(/^(rp|idr)\.?/i, "");
-    if (s.startsWith("-") && tanda === 1 && !kurung) {
+    if (s.startsWith("-")) {
+        if (kurung || tanda === -1) {
+            return null;
+        }
         tanda = -1;
         s = s.slice(1);
     }
@@ -434,8 +443,10 @@ const samaPersis = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON
 /** Isian terbaru dari PajakMu sesudah VERSI_BERUBAH, tanpa membuang perubahan lokal. Perubahan di baris tabel yang
  * versinya berubah (atau sudah dihapus) di tempat lain dibuang (`dibuang`); kunci induk yang diubah lokal dan juga
  * berubah di PajakMu ditandai (`bentrok`: nilai PajakMu sekarang). Isian induk yang nilainya sama dengan nilai tersimpan
- * lama (mis. diketik ulang) bukan perubahan dan dibuang dari `lokalInduk` (`defs`: definisi per kunci). */
-export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel, defs = {}) {
+ * lama (mis. diketik ulang) bukan perubahan dan dibuang dari `lokalInduk` (`defs`: definisi per kunci). Baris baru lokal
+ * yang isinya sama dengan baris yang baru muncul di PajakMu (simpan sebelumnya habis waktu tetapi tersimpan) tidak
+ * ditambahkan lagi (`sudahAda`; `tabelDefs`: definisi tabel per bagian). */
+export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel, defs = {}, tabelDefs = {}) {
     const bentrok = {};
     const induk = {};
     for (const [kunci, nilai] of Object.entries(lokalInduk || {})) {
@@ -450,6 +461,7 @@ export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel, defs = {}) {
         }
     }
     const dibuang = [];
+    const sudahAda = [];
     const hasilTabel = {};
     for (const [bagian, lokal] of Object.entries(lokalTabel || {})) {
         const versi = (isian) => Object.fromEntries((((isian.tabel || {})[bagian] || {}).baris || []).map(
@@ -473,7 +485,23 @@ export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel, defs = {}) {
                 dibuang.push({ bagian, baris: id });
             }
         }
-        hasilTabel[bagian] = { baru: lokal.baru || [], ubah, hapus };
+        const tabel = tabelDefs[bagian];
+        // baris PajakMu yang belum ada saat isian lama dibaca; masing-masing hanya cocok untuk satu baris lokal
+        const muncul = tabel ? (((baru.tabel || {})[bagian] || {}).baris || []).filter((row) => !(String(row.id) in versiLama)) : [];
+        const kolom = tabel ? Object.fromEntries(tabel.kolom.map((k) => [k.kunci, k])) : {};
+        const barisBaru = [];
+        for (const row of lokal.baru || []) {
+            const isi = Object.entries(row.nilai || {}).filter(([k, v]) => kolom[k] && bisaDikirim(kolom[k], null) && !kosong(v));
+            const sama = isi.length && muncul.findIndex(
+                (server) => isi.every(([k, v]) => samaNilai(kolom[k], (server.nilai || {})[k], v)));
+            if (isi.length && sama >= 0) {
+                muncul.splice(sama, 1);
+                sudahAda.push({ bagian, kunci: row.kunci });
+            } else {
+                barisBaru.push(row);
+            }
+        }
+        hasilTabel[bagian] = { baru: barisBaru, ubah, hapus };
     }
-    return { lokalInduk: induk, lokalTabel: hasilTabel, dibuang, bentrok };
+    return { lokalInduk: induk, lokalTabel: hasilTabel, dibuang, bentrok, sudahAda };
 }

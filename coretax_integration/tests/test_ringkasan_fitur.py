@@ -249,6 +249,14 @@ class TestRingkasanMasa(DokumenLainCommon):
             "npwp_lawan": "0" * 16, "nama_lawan": "Lawan", "jumlah_dpp": ppn * 100 // 12, "jumlah_ppn": ppn,
             "state": state, **vals})
 
+    def test_replacement_reusing_the_replaced_number_counts_once(self):
+        """Dokumen pengganti boleh memakai nomor dokumen yang diganti: hanya yang diganti yang disingkirkan."""
+        self._dl("keluaran", 10000, "TD.00301", nomor_dokumen="DL-SAMA")
+        self._dl("keluaran", 12000, "TD.00301", nomor_dokumen="DL-SAMA", fg_pengganti="TD.00401",
+                 nomor_dokumen_diganti="DL-SAMA", tanggal_dokumen_diganti="2026-10-05")
+        period = self._periods()["2026-10"]
+        self.assertEqual((period["dl_keluaran_count"], period["dl_keluaran_ppn"]), (1, 12000))
+
     def _nota_retur(self, sisi, state, ppn, tanggal="2026-10-05", faktur=None, **vals):
         count = self.env["coretax.retur"].search_count([])
         return self.env["coretax.retur"].create({

@@ -85,10 +85,10 @@ class CoretaxSptTahunanImportWizard(models.TransientModel):
         if reason:
             raise UserError(_("Isian SPT ini belum bisa diubah: %s.", reason))
         raw = self._read_file()
-        # Kunci dari SPT, urutan impor, dan isi berkas (bukan versi isian: versi berubah oleh Segarkan): impor ulang berkas
-        # yang sama sesudah waktu habis tidak diproses dua kali, juga sesudah Segarkan (isi permintaan berbeda: PajakMu
-        # menolak dengan IDEMPOTENCY_CONFLICT). Impor yang berhasil menaikkan urutan, jadi berkas yang sama sesudahnya
-        # menjadi impor baru.
+        # Kunci dari SPT, urutan impor, dan isi berkas (bukan versi isian: versi berubah oleh Segarkan). Impor ulang berkas
+        # yang sama sesudah waktu habis memakai kunci yang sama, juga sesudah Segarkan: PajakMu memutar ulang jawaban
+        # impor pertama (body multipart, termasuk versiSpt, tidak ikut sidik jari kuncinya), tidak mengimpor dua kali.
+        # Impor yang berhasil menaikkan urutan, jadi berkas yang sama sesudahnya menjadi impor baru.
         key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{spt.aksatax_id}-impor-{spt.impor_seq}-{ringkas(raw)}"
         result = spt._call(
             "import_spt_tahunan", spt.aksatax_id, self.filename, raw, spt.versi_spt or 0, key,

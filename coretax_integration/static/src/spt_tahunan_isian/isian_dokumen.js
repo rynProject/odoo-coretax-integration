@@ -64,6 +64,10 @@ export class IsianDokumen extends Component {
     terima(jns, hasil) {
         if (hasil.galat) {
             this.state.galat[jns] = hasil.galat.message || hasil.galat.code;
+        } else if (hasil.catatan) {
+            // tersimpan, tetapi daftar berkas belum terbaca sesudahnya: coba baca lagi
+            this.state.galat[jns] = hasil.catatan;
+            this.muat();
         } else {
             this.state.berkas = hasil.berkas || {};
         }
@@ -96,6 +100,8 @@ export class IsianDokumen extends Component {
             this.terima(jns, await this.orm.call(MODEL, "isian_unggah_dokumen", [[this.props.sptId], jns, file.name, isi]));
         } catch (error) {
             this.state.galat[jns] = pesanGalat(error);
+            // hasil tidak pasti (mis. habis waktu): daftar dibaca ulang supaya terlihat apakah berkasnya sampai
+            await this.muat();
         } finally {
             this.sibuk("");
         }
@@ -115,6 +121,7 @@ export class IsianDokumen extends Component {
                     this.terima(slot.jns, await this.orm.call(MODEL, "isian_hapus_dokumen", [[this.props.sptId], slot.jns]));
                 } catch (error) {
                     this.state.galat[slot.jns] = pesanGalat(error);
+                    await this.muat();
                 } finally {
                     this.sibuk("");
                 }

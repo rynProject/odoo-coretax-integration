@@ -26,6 +26,14 @@ function harus(syarat, pesan) {
     }
 }
 
+// Kolom pilihan berupa <select> berisi opsi dari definisi form (bukan kotak teks bebas).
+function adaOpsi(...kode) {
+    return function () {
+        const ada = [...this.anchor.options].map((o) => o.value);
+        harus(kode.every((k) => ada.includes(k)), `opsi ${ada.join(",")} tidak memuat ${kode.join(",")}`);
+    };
+}
+
 const TABEL = ".o_isi_tabel[data-bagian='L7FormData.List']";
 const DIALOG_UBAHAN = ".modal:contains(Ada perubahan yang belum disimpan)";
 // Runner tour Odoo 17 mencari pemicu di dalam modal yang terbuka; langkah yang pemicunya diawali `.modal` memakai
@@ -206,6 +214,16 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             run: "click",
         },
         {
+            content: "Isian pilihan di lampiran tampil sebagai daftar pilihan",
+            trigger: ".o_coretax_isian [data-kunci='L7FormData.Kind'] select",
+            run: adaOpsi("A", "B"),
+        },
+        {
+            content: "Kolom pilihan di grid tabel tampil sebagai daftar pilihan",
+            trigger: `${TABEL} .o_isi_baris[data-baris='7'] [data-kunci='Kind'] select`,
+            run: adaOpsi("A", "B"),
+        },
+        {
             content: "Kolom wajib bertanda * di kepala grid",
             trigger: `${TABEL} th:contains(Nama) .text-danger`,
             isCheck: true,
@@ -291,6 +309,11 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             isCheck: true,
         },
         {
+            content: "Kolom pilihan di Rinci tampil sebagai daftar pilihan",
+            trigger: ".modal [data-kunci='Kind'] select",
+            run: adaOpsi("A", "B"),
+        },
+        {
             content: "Isi tanggal di Rinci",
             trigger: ".modal [data-kunci='Date'] input",
             in_modal: false,
@@ -313,11 +336,25 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             run: "click",
         },
         {
+            content: "Rinci nonaktif selama menyimpan",
+            trigger: `${TABEL} .o_isi_baris.is-baru .o_isi_rinci:disabled`,
+        },
+        {
             content: "Baris baru tersimpan",
             trigger: ".o_isi_meta:contains(Versi isian 8)",
             isCheck: true,
         },
         {
+            content: "Ketik jumlah tak terbaca di baris tersimpan",
+            trigger: `${TABEL} .o_isi_baris[data-baris='7'] [data-kunci='Amount'] input`,
+            run: isi("abc"),
+        },
+        {
+            content: "Teks tak terbaca ditandai",
+            trigger: `${TABEL} .o_isi_baris[data-baris='7'] [data-kunci='Amount'].o_isi_galat`,
+        },
+        {
+            // tanda galat baris yang dihapus ikut dibersihkan: Simpan tidak terkunci olehnya
             content: "Tandai baris tersimpan dihapus",
             trigger: `${TABEL} .o_isi_baris[data-baris='7'] .o_isi_hapus:enabled`,
             run: "click",
@@ -331,6 +368,28 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             content: "Penghapusan tersimpan",
             trigger: ".o_isi_meta:contains(Versi isian 9)",
             isCheck: true,
+        },
+        {
+            content: "Tambah baris lalu biarkan kosong",
+            trigger: `${TABEL} .o_isi_tambah`,
+            run: "click",
+        },
+        {
+            content: "Ubah catatan lampiran lagi",
+            trigger: ".o_isi_lampiran_panel[data-lampiran='L7'] [data-kunci='L7FormData.Note'] input",
+            run: isi("Catatan baru"),
+        },
+        {
+            content: "Simpan di kepala layar",
+            trigger: ".o_isi_simpan:enabled",
+            run: "click",
+        },
+        {
+            content: "Baris kosong dibuang saat menyimpan",
+            trigger: ".o_isi_meta:contains(Versi isian 10)",
+            run() {
+                harus(!document.querySelector(`${TABEL} .o_isi_baris.is-baru`), "baris baru kosong masih tertinggal");
+            },
         },
         // ── dokumen pendukung ──
         {
@@ -364,6 +423,22 @@ registry.category("web_tour.tours").add("coretax_spt_tahunan_isian_tour", {
             run: pilihBerkas("lk.pdf", "%PDF-1.4 laporan", "application/pdf"),
         },
         {
+            content: "Menutup tab browser selama unggahan berjalan meminta konfirmasi",
+            trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_unggah:contains(Memproses)",
+            run() {
+                const ev = new Event("beforeunload", { cancelable: true });
+                for (const fn of window.__isiBeforeUnload || []) {
+                    fn.call(window, ev);
+                }
+                harus(ev.defaultPrevented, "beforeunload tidak dicegah padahal unggahan masih berjalan");
+            },
+        },
+        {
+            content: "Unggahan habis waktu: berkas mungkin sudah terunggah",
+            trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_pesan:contains(mungkin sudah terunggah)",
+        },
+        {
+            // daftar berkas dibaca ulang otomatis: unggahan yang habis waktu ternyata sampai
             content: "Nama berkas tampil di slotnya",
             trigger: ".o_isi_dok[data-jns='IA1'] .o_isi_berkas:contains(lk.pdf)",
             isCheck: true,
