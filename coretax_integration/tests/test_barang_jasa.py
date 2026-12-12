@@ -1,3 +1,4 @@
+import glob
 import importlib.util
 import os
 
@@ -166,9 +167,10 @@ class TestBarangJasa(CoretaxTestCommon):
         self.assertFalse(line.coretax_uom_code_id)
         self.assertEqual(line.move_id._coretax_line_vals()[0]["kodeSatuan"], "UM.0033")
 
-    # ── migrasi 20.0.1.21.0 (temuan A17, A13) ─────────────────────────
+    # ── migrasi x.0.1.21.0 (temuan A17, A13) ─────────────────────────
     def _migrate_1210(self):
-        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "20.0.1.21.0", "post-migration.py")
+        # folder migrasi berawalan seri Odoo (20.0.1.21.0, 19.0.1.21.0, ...)
+        [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.21.0", "post-migration.py"))
         spec = importlib.util.spec_from_file_location("coretax_integration_migration_1210", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
