@@ -288,8 +288,13 @@ class TestRetur(CoretaxTestCommon):
         self.assertEqual((first.sisa_dpp, first.sisa_ppn), (80000, 8800))
         credit_dpp = credit._coretax_retur_amounts()["dpp"]
         ratio = min(1.0, credit_dpp / 130000)
-        self.assertEqual(first.retur_dpp, round(80000 * ratio, 2))
-        self.assertEqual(second.retur_dpp, round(50000 * ratio, 2))
+        # bagian sebanding sisa DPP, tetapi DPP = harga x jumlah - diskon (jumlah dibulatkan ke bawah per 0,01), jadi
+        # tidak melebihi bagiannya: barang pertama sudah diretur 20.000 tanpa jumlah, harga tetap 100.000
+        self.assertEqual((first.retur_jumlah, first.retur_dpp), (0.61, 61000))
+        self.assertEqual((second.retur_jumlah, second.retur_dpp), (1.53, 38250))
+        self.assertLessEqual(first.retur_dpp, round(80000 * ratio, 2))
+        self.assertLessEqual(second.retur_dpp, round(50000 * ratio, 2))
+        self.assertLessEqual(first.retur_dpp + second.retur_dpp, credit_dpp)
 
     def test_wizard_masukan_sends(self):
         credit = self._in_credit()
@@ -420,6 +425,67 @@ class TestRetur(CoretaxTestCommon):
         self.assertEqual((retur.state, retur.faktur_masukan_id, retur.nomor_faktur), ("submitted", FM_ID, FM_NOMOR))
         sent = next(c["json"] for c in fake.calls if c["method"] == "POST" and c["path"] == "/nota-retur")
         self.assertEqual([item["index"] for item in sent["items"]], [0])
+
+    def test_saving_wizard_does_not_look_up_again(self):
+        """Pencarian faktur masukan berjalan saat wizard dibuka, bukan lagi saat disimpan (create memanggil default_get
+        untuk field yang tidak dikirim layar)."""
+        from odoo.tests import Form
+
+        credit = self._in_credit()
+        fake, patcher = self._patch(lookup_routes())
+        with patcher:
+            form = Form(self.env["coretax.retur.wizard"].with_context(active_model="account.move", active_id=credit.id))
+            opened = len([c for c in fake.calls if c["path"].startswith("/nota-retur/faktur-masukan")])
+            wizard = form.save()
+        self.assertEqual(opened, 2)  # cari + barang/jasa
+        self.assertEqual(len([c for c in fake.calls if c["path"].startswith("/nota-retur/faktur-masukan")]), opened)
+        self.assertEqual((wizard.faktur_masukan_id, len(wizard.line_ids)), (FM_ID, 2))
+
+    def test_wizard_without_original_document_warns_and_refuses(self):
+        """Dokumen faktur asal (approvalSign) belum ada dari DJP: wizard memperingatkan, tombol Kirim disembunyikan, dan
+        Kirim ditolak sebelum nota retur dibuat (PajakMu menolaknya 422 saat membuat)."""
+        credit = self._in_credit()
+        items = dict(fm_items(), approvalSign=None)
+        fake, patcher = self._patch(lookup_routes(items=items))
+        with patcher:
+            wizard = self._wizard(credit)
+        self.assertEqual(wizard.faktur_masukan_id, FM_ID)
+        self.assertTrue(wizard.approval_missing)
+        self.assertIn("belum tersedia dari DJP", wizard.lookup_message)
+        self.assertIn("Tarik ulang", wizard.lookup_message)
+        fake, patcher = self._patch(lookup_routes(items=items))
+        with patcher, self.assertRaisesRegex(UserError, "belum tersedia dari DJP"):
+            wizard.action_confirm()
+        self.assertFalse([c for c in fake.calls if c["method"] == "POST"])
+        self.assertFalse(self.env["coretax.retur"].search([("move_id", "=", credit.id)]))
+        # sudah ditarik ulang di PajakMu: Kirim berjalan
+        fake, patcher = self._patch(lookup_routes({
+            ("POST", "/nota-retur"): (201, retur_body()),
+            ("POST", f"/nota-retur/{RETUR_ID}/kirim"): (202, {"id": RETUR_ID, "status": "SUBMITTED"}),
+        }))
+        with patcher:
+            wizard.action_confirm()
+        self.assertFalse(wizard.approval_missing)
+        self.assertEqual(self.env["coretax.retur"].search([("move_id", "=", credit.id)]).state, "submitted")
+
+    def test_proportional_prefill_keeps_price_identity(self):
+        """Nama baris nota kredit tidak cocok: nilai dibagi sebanding DPP nota kredit tanpa merusak harga x jumlah -
+        diskon = DPP (jumlah dibulatkan ke bawah, DPP dihitung dari jumlah dan diskon), dan DPP tidak melebihi nota kredit."""
+        credit = self._in_credit()  # DPP nota kredit 100.000
+        item = {"brgJasa": "A", "kdBrgJasa": "000000", "namaBrgJasa": "Barang DJP", "satuanBrgJasa": "UM.0018",
+                "hargaSatuan": 104100, "jmlBrgJasa": 3, "totalHarga": 312300, "diskon": 12345, "dpp": 299955,
+                "dppLain": 274958.75, "tarifPpn": 12, "ppn": 32995.05, "tarifPpnbm": 0, "ppnbm": 0, "cekDppLain": True}
+        zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}
+        fake, patcher = self._patch(lookup_routes(items={"approvalSign": "sig", "items": [item], "sudahDiretur": [zero]}))
+        with patcher:
+            wizard = self._wizard(credit)
+        line = wizard.line_ids
+        self.assertGreater(line.retur_dpp, 0)
+        self.assertLessEqual(line.retur_dpp, 100000)
+        self.assertAlmostEqual(104100 * line.retur_jumlah - line.retur_diskon, line.retur_dpp, places=2)
+        self.assertEqual(line.retur_jumlah, round(line.retur_jumlah, 2))
+        self.assertAlmostEqual(line.retur_dpp_lain, round(274958.75 * line.retur_dpp / 299955, 2), places=2)
+        self.assertAlmostEqual(line.retur_ppn, round(32995.05 * line.retur_dpp / 299955, 2), places=2)
 
     def test_wizard_rereads_remainder_on_send(self):
         """Sisa dibaca ulang dari PajakMu saat Kirim: retur lain yang terkirim sejak wizard dibuka ikut dihitung."""
@@ -592,6 +658,23 @@ class TestRetur(CoretaxTestCommon):
         key = fake.calls[0]["headers"]["Idempotency-Key"]
         self.assertTrue(key.startswith(retur._idempotency_base() + "-batal-1-"))
         self.assertEqual(fake.calls[0]["json"], {"alasan": "Salah nilai"})
+
+    def test_cancel_wizard_failure_keeps_reason_and_notifies(self):
+        """Penolakan pembatalan dari PajakMu: keterangan galat tersimpan di nota retur (tidak ikut batal oleh raise) dan
+        pengguna mendapat notifikasi merah."""
+        retur = self._out_retur(state="approved", aksatax_id=RETUR_ID)
+        wizard = self.env["coretax.retur.cancel.wizard"].create({"retur_id": retur.id, "alasan": "Salah nilai"})
+        fake, patcher = self._patch({
+            ("POST", f"/nota-retur/{RETUR_ID}/batal"): FakeResponse(422, {"error": {
+                "code": "PJAP_VALIDATION", "message": "Nota retur sudah dilaporkan di SPT"}}),
+        })
+        with patcher:
+            action = wizard.action_confirm()
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual((action["params"]["type"], action["params"]["sticky"]), ("danger", True))
+        self.assertIn("sudah dilaporkan di SPT", action["params"]["message"])
+        self.assertIn("sudah dilaporkan di SPT", retur.last_error)
+        self.assertEqual((retur.state, retur.cancel_attempt), ("approved", 0))
 
     def test_cancel_wizard_short_reason(self):
         retur = self._out_retur(state="approved", aksatax_id=RETUR_ID)
