@@ -43,27 +43,26 @@ Modul ini mengikuti Public API PajakMu terbaru (retur faktur masukan per
 barang/jasa, API key grup, webhook ``X-PajakMu-*``). Perbarui PajakMu lebih dulu,
 baru upgrade modul ini.
 
-Versi 16.0.1.20.0: perbaikan hasil tinjauan. Baris faktur punya Satuan
-(Coretax): terisi dari satuan baris, dan baris jasa bersatuan barang (mis.
-Units) otomatis memakai Lainnya (UM.0033); dapat diganti di baris faktur atau
-lewat Atur barang/jasa. Perkiraan kurang atau lebih bayar di Ringkasan ikut
-menghitung Dokumen Lain dan Nota Retur, dengan rincian per sumber. Kirim nota
-retur tidak lagi kehilangan faktur masukan dan sisanya, dan sisa dibaca ulang
-dari PajakMu saat Kirim. Keputusan faktur masukan, pengkreditan Dokumen Lain,
-buat SPT Masa, impor isian, dan unggah dokumen SPT Tahunan memakai kunci
-idempotensi yang tetap untuk percobaan ulang, jadi kiriman ulang sesudah waktu
-habis tidak diproses dua kali. Layar Isi SPT Tahunan: status dicek di server,
-SPT dikunci saat menyimpan, galat kolom yang tidak tampil di tabel ikut
-terdaftar, konflik versi tanpa membuang isian, kosong berbeda dengan 0, kolom
-pilihan di lampiran, angka besar, dan jawaban PajakMu yang tidak lengkap. Tidak
-butuh PajakMu yang lebih baru. Kolom Satuan (Coretax) baris lama dibuat kosong
-dan memakai satuan bawaan saat dikirim. Kode E-Faktur satuan yang diisi
-belakangan ikut ke baris faktur yang belum punya e-Faktur. Muat data terbaru
-sesudah simpan yang habis waktu tidak menggandakan baris tabel yang ternyata
-sudah tersimpan, dan daftar dokumen pendukung dibaca ulang sendiri sesudah
-unggah atau hapus yang gagal. Faktur berkode 01 dengan PPN non-mewah (DPP nilai
-lain 11/12) ditahan di pemeriksaan dengan saran kode 04: DJP menolak DPP nilai
-lain pada kode 01.
+Versi 16.0.1.21.0: perbaikan hasil uji end-to-end di staging. e-Faktur: galat
+bentrok database tidak lagi ditelan (Odoo mengulang permintaan dengan kunci yang
+sama), faktur dan e-Faktur dikunci sebelum PajakMu dipanggil; dokumen pendukung
+kode 07/08 diambil dari Custom Documentation hanya untuk keterangan yang
+mewajibkannya; PDF dicoba ulang untuk galat sementara dan pengguna diberi tahu
+bila tetap gagal; e-Faktur tanpa ID PajakMu dari faktur yang dibatalkan
+diarsipkan; Satuan (Coretax) baris lama diisi saat upgrade dan pilihan satuan
+yang masih cocok dipertahankan saat jenis diganti. Dokumen Lain: referensi hanya
+untuk ekspor, kode dokumen dan dokumen transaksi mengikuti aturan DJP per detail
+(TD.00301, TD.00313), dan jumlah harus rupiah bulat. Bukti potong yang sudah di
+PajakMu tidak bisa diubah atau dihapus dari Odoo, dan peringatan pembetulan
+selalu memakai angka terbaru. Nota retur: Kirim ditahan bila dokumen faktur asal
+belum tersedia dari DJP, pencarian faktur masukan hanya sekali, isi awal
+sebanding konsisten, dan alasan galat batal tersimpan. SPT: kiriman SPT Tahunan
+yang ditolak memperbarui statusnya, kunci Pilih dasar dan Pakai cadangan tetap
+untuk percobaan ulang, unggahan yang diputar ulang setelah berkas dihapus di
+PajakMu diunggah lagi, SPT Tahunan yang sudah ada dibuka dari PajakMu, SPT Masa
+untuk masa yang belum berakhir ditolak lebih awal, dan Unduh SPT baru tampil
+setelah konsep dikirim. Riwayat Sinkronisasi mencatat Idempotency-Key. Butuh
+PajakMu terbaru untuk aturan Dokumen Lain ekspor TD.00313.
 
 Riwayat perubahan per versi ada di CHANGELOG.md di folder modul (terbaru di
 atas).
@@ -71,7 +70,7 @@ atas).
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "16.0.1.20.0",
+    "version": "16.0.1.21.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
