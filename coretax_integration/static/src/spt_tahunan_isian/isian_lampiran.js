@@ -7,6 +7,19 @@ import { bisaDikirim, bodyTabel, samaNilai } from "./isian_nilai";
 
 const LOKAL_KOSONG = { baru: [], ubah: {}, hapus: [] };
 const LABEL_STATUS = { baru: "baru", diubah: "diubah", dihapus: "dihapus" };
+const TANPA_PILIHAN = [];
+const TANPA_GALAT = {};
+
+/** Daftar opsi isian berpilihan dari definisi form (`formulir.pilihan[def.pilihan]`), atau larik kosong tetap. */
+export function opsiPilihan(def, pilihan) {
+    return (def && def.pilihan && pilihan && pilihan[def.pilihan]) || TANPA_PILIHAN;
+}
+
+/** Kolom ringkas (paling banyak 6) di grid tabel; tanpa kolom ringkas, 6 kolom pertama. */
+export function kolomGrid(tabel) {
+    const ringkas = tabel.kolom.filter((k) => k.ringkas);
+    return (ringkas.length ? ringkas : tabel.kolom).slice(0, 6);
+}
 
 /** Isian/tabel Lampiran I per sektor: tampil hanya untuk sektor usaha yang tersimpan. */
 export function sektorCocok(item, sektor) {
@@ -62,6 +75,14 @@ export class BarisDialog extends Component {
         return Object.keys(this.galatLokal).length > 0;
     }
 
+    pilihan(def) {
+        return opsiPilihan(def, this.props.pilihan);
+    }
+
+    galat(kunci) {
+        return (this.props.galat || TANPA_GALAT)[kunci];
+    }
+
     idKolom(kunci) {
         return "o_isi_dlg_" + kunci.replace(/[^A-Za-z0-9_-]/g, "_");
     }
@@ -84,6 +105,11 @@ export class TabelLampiran extends Component {
     static components = { IsianField };
     props = useProps();
 
+    setup() {
+        // Alamat sel dibuat sekali per sel: objek baru setiap render membuat semua kolom isian ikut dirender ulang.
+        this.alamatSel = new Map();
+    }
+
     get tabel() {
         return this.props.tabel;
     }
@@ -92,10 +118,12 @@ export class TabelLampiran extends Component {
         return Object.fromEntries(this.tabel.kolom.map((k) => [k.kunci, k]));
     }
 
-    /** Kolom ringkas (paling banyak 6) di grid; tanpa kolom ringkas, 6 kolom pertama. */
     get kolomGrid() {
-        const ringkas = this.tabel.kolom.filter((k) => k.ringkas);
-        return (ringkas.length ? ringkas : this.tabel.kolom).slice(0, 6);
+        return kolomGrid(this.tabel);
+    }
+
+    pilihan(def) {
+        return opsiPilihan(def, this.props.pilihan);
     }
 
     get adaKolomLain() {
@@ -139,7 +167,18 @@ export class TabelLampiran extends Component {
     }
 
     alamat(baris, kolom) {
-        return { bagian: this.tabel.bagian, baris, kolom };
+        const kunci = `${baris}\u0001${kolom}`;
+        let alamat = this.alamatSel.get(kunci);
+        if (!alamat) {
+            alamat = { bagian: this.tabel.bagian, baris, kolom };
+            this.alamatSel.set(kunci, alamat);
+        }
+        return alamat;
+    }
+
+    /** Baris dengan galat dari PajakMu (termasuk di kolom yang hanya ada di Rinci) ditandai merah. */
+    adaGalatBaris(baris) {
+        return Object.keys(this.props.galat || TANPA_GALAT).some((alamat) => alamat.startsWith(`${baris}:`));
     }
 
     idKolom(baris, kolom) {
@@ -204,6 +243,10 @@ export class IsianLampiran extends Component {
     nilai(kunci) {
         const lokal = this.props.lokalInduk;
         return kunci in lokal ? lokal[kunci] : this.props.isian.induk[kunci];
+    }
+
+    pilihan(def) {
+        return opsiPilihan(def, this.props.formulir.pilihan);
     }
 
     idKolom(kunci) {

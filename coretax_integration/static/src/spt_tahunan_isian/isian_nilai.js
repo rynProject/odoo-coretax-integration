@@ -3,6 +3,13 @@
 // node --test coretax_integration/tests/js/*.test.mjs
 
 export const TEKS_MAX = 2000;
+export const PESAN_VERSI_BERUBAH = "Isian diubah di tempat lain. Muat data terbaru: perubahan yang belum disimpan tetap " +
+    "ada, kecuali di baris tabel yang juga diubah di tempat lain.";
+const ANGKA_MAKS = Number.MAX_SAFE_INTEGER;
+const GALAT_BESAR = "Angka terlalu besar: paling banyak 9.007.199.254.740.991.";
+const GALAT_TEPAT = "Angka terlalu panjang untuk disimpan tepat sampai sen. Kurangi angka di belakang koma.";
+// Tanda minus tempelan dari Word/PDF/Excel: minus matematika, en/em dash, tanda hubung, minus lebar penuh.
+const MINUS = /[\u2212\u2010\u2011\u2012\u2013\u2014\uFE63\uFF0D]/g;
 
 const kosong = (v) => v === null || v === undefined || (typeof v === "string" && v.trim() === "");
 const objek = (v) => v !== null && typeof v === "object";
@@ -25,15 +32,44 @@ function formatAngka(x, fmt) {
     return tanda + grupRibuan(int, fmt.thousandsSep || "") + (desimal ? (fmt.decimalPoint || ".") + desimal : "");
 }
 
-// Angka menurut format bahasa pengguna. Pemisah ribuan hanya sah per 3 digit, supaya "1500.5" pada bahasa
-// Indonesia ditolak alih-alih dibaca 15005.
+/** Bulatkan teks desimal ke 2 angka di belakang koma dengan aritmetika teks (setengah ke atas), supaya angka besar
+ * tidak berubah oleh pembulatan biner. Hasil [bulat, pecahan] tanpa nol di belakang. */
+function bulatkanTeks(digits, frac) {
+    let int = digits.replace(/^0+(?=\d)/, "");
+    let pecahan = frac;
+    if (pecahan.length > 2) {
+        let n = BigInt(int + pecahan.slice(0, 2));
+        if (pecahan[2] >= "5") {
+            n += 1n;
+        }
+        const t = n.toString().padStart(3, "0");
+        int = t.slice(0, -2);
+        pecahan = t.slice(-2);
+    }
+    return [int, pecahan.replace(/0+$/, "")];
+}
+
+/** Angka menurut format bahasa pengguna: `{nilai}`, `{galat}`, atau null bila bukan angka. Pemisah ribuan hanya sah per
+ * 3 digit, supaya "1500.5" pada bahasa Indonesia ditolak alih-alih dibaca 15005. Bentuk tulisan Rupiah diterima:
+ * "Rp 1.000.000", "1.000.000,-", negatif dalam kurung "(1.500)", dan tanda minus tempelan. */
 function bacaAngka(teks, fmt) {
-    let s = String(teks).replace(/[\s  ]/g, "");
+    let s = String(teks).replace(/[\s\u00a0\u202f]/g, "").replace(MINUS, "-");
     let tanda = 1;
+    const kurung = /^\((.*)\)$/.exec(s);
+    if (kurung) {
+        tanda = -1;
+        s = kurung[1];
+    }
     if (s.startsWith("-")) {
+        tanda = -tanda;
+        s = s.slice(1);
+    }
+    s = s.replace(/^(rp|idr)\.?/i, "");
+    if (s.startsWith("-") && tanda === 1 && !kurung) {
         tanda = -1;
         s = s.slice(1);
     }
+    s = s.replace(/[.,]-$/, "");
     const dec = fmt.decimalPoint || ".";
     const sep = fmt.thousandsSep || "";
     const bagian = s.split(dec);
@@ -55,7 +91,16 @@ function bacaAngka(teks, fmt) {
     if (!/^\d+$/.test(digits)) {
         return null;
     }
-    return tanda * bulat2(Number(digits + (frac ? "." + frac : "")));
+    const [bulat, pecahan] = bulatkanTeks(digits, frac);
+    const teksKanonik = bulat + (pecahan ? "." + pecahan : "");
+    const x = Number(teksKanonik);
+    if (BigInt(bulat) > BigInt(ANGKA_MAKS)) {
+        return { galat: GALAT_BESAR };
+    }
+    if (x.toFixed(pecahan.length) !== teksKanonik) {
+        return { galat: GALAT_TEPAT };
+    }
+    return { nilai: x === 0 ? 0 : tanda * x };
 }
 
 function tanggalSah(y, m, d) {
@@ -106,8 +151,13 @@ export function bacaTeks(def, teks, fmt) {
     const s = typeof teks === "string" ? teks.trim() : teks;
     switch (def.jenis) {
         case "angka": {
-            const x = typeof s === "number" ? bulat2(s) : bacaAngka(s, fmt);
-            return x === null || !Number.isFinite(x) ? { galat: "Bukan angka yang sah." } : { nilai: x };
+            if (typeof s === "number") {
+                if (!Number.isFinite(s)) {
+                    return { galat: "Bukan angka yang sah." };
+                }
+                return Math.abs(s) > ANGKA_MAKS ? { galat: GALAT_BESAR } : { nilai: bulat2(s) };
+            }
+            return bacaAngka(s, fmt) || { galat: "Bukan angka yang sah." };
         }
         case "tanggal": {
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
@@ -142,11 +192,15 @@ export function bacaTeks(def, teks, fmt) {
     }
 }
 
-/** Dua nilai bermakna sama: kosong = kosong, angka kosong = 0, ya/tidak menurut makna. */
+/** Dua nilai bermakna sama: kosong = kosong (kosong bukan 0: 0 di kolom kosong adalah perubahan), ya/tidak menurut
+ * makna. */
 export function samaNilai(def, a, b) {
     if (def.jenis === "angka") {
-        const x = kosong(a) ? 0 : Number(a);
-        const y = kosong(b) ? 0 : Number(b);
+        if (kosong(a) || kosong(b)) {
+            return kosong(a) && kosong(b);
+        }
+        const x = Number(a);
+        const y = Number(b);
         return Number.isFinite(x) && Number.isFinite(y) ? Math.abs(x - y) < 0.005 : String(a) === String(b);
     }
     if (def.jenis === "yaTidak") {
@@ -251,4 +305,166 @@ export function galatKolom(details) {
 /** Pesan galat RPC Odoo (UserError) atau galat lain untuk ditampilkan di layar. */
 export function pesanGalat(error) {
     return (error && error.data && error.data.message) || (error && error.message) || String(error);
+}
+
+// ── formulir, galat, kolom wajib, konflik versi (dipakai layar Isi SPT; murni supaya bisa diuji node) ──
+
+/** Isian non-tabel per kunci (induk dan lampiran), kunci yang tampil di tab Induk, tabel per bagian, dan lokasi tiap
+ * kunci ("tab Induk" atau "Lampiran <no>") untuk pesan galat di luar tampilan. */
+export function indeksFormulir(formulir) {
+    const defs = {};
+    const defsInduk = {};
+    const lokasi = {};
+    const induk = (def) => {
+        defs[def.kunci] = defsInduk[def.kunci] = def;
+        lokasi[def.kunci] = "tab Induk";
+    };
+    for (const bagian of formulir.induk.bagian) {
+        for (const butir of bagian.butir) {
+            butir.isian.forEach(induk);
+        }
+    }
+    formulir.induk.lainnya.forEach(induk);
+    const tabel = {};
+    for (const lampiran of formulir.lampiran) {
+        for (const def of lampiran.isian) {
+            defs[def.kunci] = defs[def.kunci] || def;
+            lokasi[def.kunci] = lokasi[def.kunci] || `Lampiran ${lampiran.no}`;
+        }
+        for (const t of lampiran.tabel) {
+            tabel[t.bagian] = t;
+        }
+    }
+    return { defs, defsInduk, tabel, lokasi };
+}
+
+/** Galat simpan PajakMu untuk layar. Simpan isian: `konteks = {indeks, tampil}` (kunci yang tampil di panel terbuka);
+ * kunci lain masuk pesan umum dengan label dan lokasinya. Simpan tabel: `konteks = {indeks, tabel: {bagian, kunci},
+ * nomor, grid}`; `baris.<n>` menunjuk baris lokal `kunci[n]`, dan sel di luar kolom grid masuk pesan umum dengan nomor
+ * barisnya supaya tidak tersembunyi. */
+export function susunGalat(galat, konteks) {
+    const peta = galatKolom(galat.details);
+    const hasil = {
+        kode: galat.code || "",
+        pesan: galat.code === "VERSI_BERUBAH" ? PESAN_VERSI_BERUBAH : galat.message || "",
+        kolom: {},
+        umum: peta.umum,
+        tabel: {},
+    };
+    const { indeks } = konteks;
+    if (konteks.tabel) {
+        const { bagian, kunci } = konteks.tabel;
+        const def = indeks.tabel[bagian] || { judul: bagian, kolom: [] };
+        const label = Object.fromEntries(def.kolom.map((k) => [k.kunci, k.label]));
+        const grid = new Set(konteks.grid || []);
+        const sel = {};
+        for (const [alamat, pesan] of Object.entries(peta.kolom)) {
+            const m = /^(\d+):(.+)$/.exec(alamat);
+            const baris = m ? kunci[Number(m[1])] : undefined;
+            if (baris === undefined) {
+                hasil.umum.push(`${alamat}: ${pesan}`);
+                continue;
+            }
+            sel[`${baris}:${m[2]}`] = pesan;
+            if (!grid.has(m[2])) {
+                const nomor = (konteks.nomor || {})[baris];
+                hasil.umum.push(`${def.judul} baris ${nomor || "baru"}, ${label[m[2]] || m[2]}: ${pesan}`);
+            }
+        }
+        hasil.tabel[bagian] = sel;
+        return hasil;
+    }
+    const tampil = new Set(konteks.tampil || []);
+    for (const [kunci, pesan] of Object.entries(peta.kolom)) {
+        hasil.kolom[kunci] = pesan;
+        const def = indeks.defs[kunci];
+        if (!def) {
+            hasil.umum.push(`${kunci}: ${pesan}`);
+        } else if (!tampil.has(kunci)) {
+            hasil.umum.push(`${def.label} (${indeks.lokasi[kunci] || "tab lain"}): ${pesan}`);
+        }
+    }
+    return hasil;
+}
+
+const bisaDiisi = (kolom) => bisaDikirim(kolom, null);
+
+/** Kolom wajib yang kosong di baris yang akan dikirim: baris baru yang terisi, dan baris tersimpan yang diubah
+ * (bukan yang dihapus). Kolom hitung/terkunci dilewati. Hasil `[{baris, kolom}]`. */
+export function kolomWajibKosong(tabel, barisTersimpan, lokal) {
+    const wajib = tabel.kolom.filter((k) => k.wajib && bisaDiisi(k));
+    const hasil = [];
+    if (!wajib.length || tabel.bacaSaja) {
+        return hasil;
+    }
+    if (!tabel.tetap) {
+        for (const row of lokal.baru || []) {
+            const nilai = row.nilai || {};
+            if (Object.entries(nilai).some(([k, v]) => !kosong(v) && tabel.kolom.some((c) => c.kunci === k))) {
+                wajib.filter((k) => kosong(nilai[k.kunci])).forEach((k) => hasil.push({ baris: row.kunci, kolom: k.kunci }));
+            }
+        }
+    }
+    const dihapus = new Set((lokal.hapus || []).map(String));
+    for (const row of barisTersimpan) {
+        const id = String(row.id);
+        const ubah = (lokal.ubah || {})[id];
+        if (!ubah || dihapus.has(id)) {
+            continue;
+        }
+        const nilai = { ...(row.nilai || {}), ...ubah };
+        wajib.filter((k) => kosong(nilai[k.kunci])).forEach((k) => hasil.push({ baris: id, kolom: k.kunci }));
+    }
+    return hasil;
+}
+
+/** Perubahan lokal tanpa baris baru yang belum diisi apa pun. */
+export function tanpaBarisKosong(tabel, lokal) {
+    const kolom = new Set(tabel.kolom.map((k) => k.kunci));
+    return {
+        ...lokal,
+        baru: (lokal.baru || []).filter((row) =>
+            Object.entries(row.nilai || {}).some(([k, v]) => kolom.has(k) && !kosong(v))),
+    };
+}
+
+const samaPersis = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+
+/** Isian terbaru dari PajakMu sesudah VERSI_BERUBAH, tanpa membuang perubahan lokal. Perubahan di baris tabel yang
+ * versinya berubah (atau sudah dihapus) di tempat lain dibuang (`dibuang`); kunci induk yang diubah lokal dan juga
+ * berubah di PajakMu ditandai (`bentrok`: nilai PajakMu sekarang). */
+export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel) {
+    const bentrok = {};
+    for (const kunci of Object.keys(lokalInduk || {})) {
+        if (!samaPersis((lama.induk || {})[kunci], (baru.induk || {})[kunci])) {
+            bentrok[kunci] = (baru.induk || {})[kunci] ?? null;
+        }
+    }
+    const dibuang = [];
+    const hasilTabel = {};
+    for (const [bagian, lokal] of Object.entries(lokalTabel || {})) {
+        const versi = (isian) => Object.fromEntries((((isian.tabel || {})[bagian] || {}).baris || []).map(
+            (row) => [String(row.id), row.versi]));
+        const versiLama = versi(lama);
+        const versiBaru = versi(baru);
+        const tetap = (id) => id in versiBaru && versiBaru[id] === versiLama[id];
+        const ubah = {};
+        for (const [id, nilai] of Object.entries(lokal.ubah || {})) {
+            if (tetap(id)) {
+                ubah[id] = nilai;
+            } else {
+                dibuang.push({ bagian, baris: id });
+            }
+        }
+        const hapus = [];
+        for (const id of (lokal.hapus || []).map(String)) {
+            if (tetap(id)) {
+                hapus.push(id);
+            } else if (!dibuang.some((d) => d.bagian === bagian && d.baris === id)) {
+                dibuang.push({ bagian, baris: id });
+            }
+        }
+        hasilTabel[bagian] = { baru: lokal.baru || [], ubah, hapus };
+    }
+    return { lokalTabel: hasilTabel, dibuang, bentrok };
 }
