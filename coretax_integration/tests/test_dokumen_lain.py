@@ -20,10 +20,10 @@ class DokumenLainCommon(CoretaxTestCommon):
                        "satuan_id": self.uom.id, "harga_satuan": 500000, "jumlah": 2, **vals})
 
     def _doc(self, **vals):
-        """Dokumen keluaran ekspor JKP (TD.00313) lengkap dengan satu objek."""
+        """Dokumen keluaran ekspor JKP (TD.00313) lengkap dengan satu objek; kode yang diterima DJP untuk TD.00313."""
         defaults = {
-            "sisi": "keluaran", "detail_transaksi": "TD.00313", "kode_dokumen": "OSD.00704",
-            "dokumen_transaksi": "OSD.00601", "nomor_dokumen": "PEB-1", "tanggal_dokumen": "2026-10-05",
+            "sisi": "keluaran", "detail_transaksi": "TD.00313", "kode_dokumen": "OSD.00701",
+            "dokumen_transaksi": "OSD.00605", "nomor_dokumen": "PEB-1", "tanggal_dokumen": "2026-10-05",
             "npwp_lawan": "0000000000000000", "nama_lawan": "Google Inc", "alamat_lawan": "Mountain View",
             "objek_ids": [self._objek()],
         }
@@ -57,10 +57,10 @@ class TestDokumenLain(DokumenLainCommon):
     def test_payload_keluaran_export_jasa(self):
         doc = self._doc()
         self.assertEqual(doc._payload(), {
-            "sisi": "KELUARAN", "kdTransaksi": "EXPORT", "detailTransaksi": "TD.00313", "kodeDokumen": "OSD.00704",
-            "dokumenTransaksi": "OSD.00601", "fgPengganti": "TD.00400", "nomorDokumen": "PEB-1",
+            "sisi": "KELUARAN", "kdTransaksi": "EXPORT", "detailTransaksi": "TD.00313", "kodeDokumen": "OSD.00701",
+            "dokumenTransaksi": "OSD.00605", "fgPengganti": "TD.00400", "nomorDokumen": "PEB-1",
             "tanggalDokumen": "2026-10-05", "masaPajak": 10, "tahunPajak": 2026,
-            "referensi": f"odoo-dokumen-lain-{doc.id}", "npwpLawan": "0000000000000000", "namaLawan": "Google Inc",
+            "npwpLawan": "0000000000000000", "namaLawan": "Google Inc",
             "alamatLawan": "Mountain View", "jumlahDpp": 1000000, "jumlahPpn": 0, "jumlahPpnbm": 0,
             "objekFaktur": [{
                 "brgJasa": "SERVICES", "kdBrgJasa": "010101", "namaBrgJasa": "Jasa pemrograman",
@@ -73,9 +73,49 @@ class TestDokumenLain(DokumenLainCommon):
         self.assertEqual(doc._payload(), {
             "sisi": "MASUKAN", "kdTransaksi": "IMPORT", "detailTransaksi": "TD.00314", "fgPengganti": "TD.00400",
             "nomorDokumen": "PIB-1", "tanggalDokumen": "2026-10-05", "masaPajak": 10, "tahunPajak": 2026,
-            "referensi": "REF-9", "refDoc": "BL-77", "npwpLawan": "0000000000000000", "namaLawan": "Foreign Co",
+            "refDoc": "BL-77", "npwpLawan": "0000000000000000", "namaLawan": "Foreign Co",
             "jumlahDpp": 2000000, "jumlahPpn": 240000, "jumlahPpnbm": 0,
         })
+
+    def test_referensi_is_sent_only_for_export_when_filled(self):
+        """DJP menolak referensi pada penyerahan dan impor ("Referensi harus kosong."); tidak pernah diisi otomatis."""
+        self.assertEqual(self._doc(referensi="INV-1")._payload()["referensi"], "INV-1")
+        self.assertNotIn("referensi", self._doc(nomor_dokumen="PEB-2")._payload())
+        delivery = self._doc(nomor_dokumen="D-R", detail_transaksi="TD.00301", kode_dokumen=False, objek_ids=False,
+                             jumlah_dpp=1000, referensi="INV-2")
+        self.assertNotIn("referensi", delivery._payload())
+        self.assertNotIn("referensi", self._masukan(nomor_dokumen="PIB-R", referensi="REF-9")._payload())
+
+    def test_detail_code_rules_follow_djp(self):
+        """TD.00313: dokumen transaksi OSD.00605 dan kode dokumen OSD.00701; TD.00301: kode dokumen kosong."""
+        doc = self._doc(nomor_dokumen="M1", dokumen_transaksi="OSD.00601")
+        self.assertTrue(any("TD.00313" in m and "OSD.00605" in m for m in self._errors(doc)), self._errors(doc))
+        doc = self._doc(nomor_dokumen="M2", kode_dokumen="OSD.00704")
+        self.assertTrue(any("TD.00313" in m and "OSD.00701" in m for m in self._errors(doc)), self._errors(doc))
+        delivery = self._doc(nomor_dokumen="M3", detail_transaksi="TD.00301", kode_dokumen="OSD.00701", objek_ids=False,
+                             jumlah_dpp=1000)
+        self.assertTrue(any("TD.00301" in m and "kosong" in m for m in self._errors(delivery)), self._errors(delivery))
+        other = self._doc(nomor_dokumen="M4", detail_transaksi="TD.00302", kode_dokumen="OSD.00701", objek_ids=False,
+                          jumlah_dpp=1000)
+        self.assertEqual(self._errors(other), [])
+        peb = self._doc(nomor_dokumen="M5", detail_transaksi="TD.00311", kode_dokumen="OSD.00701", objek_ids=False,
+                        jumlah_dpp=1000, dokumen_transaksi="OSD.00601")
+        self.assertTrue(any("OSD.00701" in m for m in self._errors(peb)), self._errors(peb))
+
+    def test_codes_default_from_detail(self):
+        """Tanpa kode: TD.00313 memakai OSD.00605 dan OSD.00701; penyerahan tanpa kode dokumen."""
+        doc = self.env["coretax.dokumen.lain"].create({
+            "sisi": "keluaran", "detail_transaksi": "TD.00313", "nomor_dokumen": "DEF-1", "tanggal_dokumen": "2026-10-05",
+            "npwp_lawan": "0" * 16, "nama_lawan": "X", "alamat_lawan": "Y", "objek_ids": [self._objek()]})
+        self.assertEqual((doc.dokumen_transaksi, doc.kode_dokumen), ("OSD.00605", "OSD.00701"))
+        self.assertEqual(self._errors(doc), [])
+
+    def test_amounts_must_be_whole_rupiah(self):
+        """DJP: "JumlahDpp tidak boleh memiliki angka di belakang koma atau titik"."""
+        for field in ("jumlah_dpp", "jumlah_ppn", "jumlah_ppnbm"):
+            doc = self._masukan(nomor_dokumen=f"PIB-{field}", **{field: 1000.5})
+            self.assertTrue(any("bulat" in m for m in self._errors(doc)), (field, self._errors(doc)))
+        self.assertEqual(self._errors(self._masukan(nomor_dokumen="PIB-OK", jumlah_dpp=1000, jumlah_ppn=120)), [])
 
     def test_payload_pengganti_includes_replaced_document(self):
         doc = self._masukan(fg_pengganti="TD.00401", nomor_dokumen_diganti="PIB-0", tanggal_dokumen_diganti="2026-09-30")
@@ -678,7 +718,8 @@ class TestDokumenLainAdopsi(DokumenLainCommon):
         }
 
     def _orphan(self, doc, **extra):
-        return (200, {"data": [dl_body("DRAFT", nomorDokumen=doc.nomor_dokumen, referensi=doc._payload()["referensi"], **extra)],
+        return (200, {"data": [dl_body("DRAFT", nomorDokumen=doc.nomor_dokumen,
+                                       referensi=doc._payload().get("referensi"), **extra)],
                       "total": 1, "page": 1, "limit": 200})
 
     def test_duplicate_number_adopts_orphan_draft_then_updates_and_sends(self):
@@ -721,6 +762,37 @@ class TestDokumenLainAdopsi(DokumenLainCommon):
         foreign = (200, {"data": [dl_body("DRAFT", nomorDokumen=doc.nomor_dokumen, referensi="dibuat-di-pajakmu")], "total": 1,
                          "page": 1, "limit": 200})
         _fake, patcher = self._patch(self._routes(duplicate, foreign))
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))
+
+    def test_orphan_without_referensi_is_adopted_by_number(self):
+        """Referensi tidak lagi diisi otomatis: draf yatim dikenali dari nomor dokumen (unik di DJP) dan detailnya."""
+        doc = self._masukan()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        orphan = (200, {"data": [dl_body("DRAFT", sisi="MASUKAN", nomorDokumen="PIB-1", referensi=None,
+                                         detailTransaksi="TD.00314")], "total": 1, "page": 1, "limit": 200})
+        _fake, patcher = self._patch(self._routes(duplicate, orphan))
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.aksatax_id, doc.state), (DL_ID, "submitted"))
+
+    def test_legacy_orphan_with_automatic_referensi_is_adopted(self):
+        doc = self._masukan()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        orphan = (200, {"data": [dl_body("DRAFT", sisi="MASUKAN", nomorDokumen="PIB-1",
+                                         referensi=f"odoo-dokumen-lain-{doc.id}")], "total": 1, "page": 1, "limit": 200})
+        _fake, patcher = self._patch(self._routes(duplicate, orphan))
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.aksatax_id, doc.state), (DL_ID, "submitted"))
+
+    def test_orphan_with_other_detail_is_not_adopted(self):
+        doc = self._masukan()
+        duplicate = (409, {"error": {"code": "DL_DUPLIKAT", "message": "Nomor dokumen sudah dipakai"}})
+        orphan = (200, {"data": [dl_body("DRAFT", sisi="MASUKAN", nomorDokumen="PIB-1", referensi=None,
+                                         detailTransaksi="TD.00315")], "total": 1, "page": 1, "limit": 200})
+        _fake, patcher = self._patch(self._routes(duplicate, orphan))
         with patcher:
             doc.action_send()
         self.assertEqual((doc.state, doc.aksatax_id), ("draft", False))

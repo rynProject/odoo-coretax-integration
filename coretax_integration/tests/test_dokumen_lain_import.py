@@ -23,14 +23,14 @@ HEAD_MASUKAN = [
     "Nomor Dokumen Diganti", "Tanggal Dokumen Diganti",
 ]
 EKSPOR = {
-    "Nomor Dokumen": "PEB-1", "Tanggal Dokumen": "05/10/2026", "Detail Transaksi": "TD.00313", "Kode Dokumen": "OSD.00704",
-    "Dokumen Transaksi": "OSD.00601", "NPWP Lawan": "0000000000000000", "Nama Lawan": "Google Inc",
+    "Nomor Dokumen": "PEB-1", "Tanggal Dokumen": "05/10/2026", "Detail Transaksi": "TD.00313", "Kode Dokumen": "OSD.00701",
+    "Dokumen Transaksi": "OSD.00605", "NPWP Lawan": "0000000000000000", "Nama Lawan": "Google Inc",
     "Alamat Lawan": "Mountain View", "Barang/Jasa": "Jasa", "Kode Barang/Jasa": "010101", "Nama Barang/Jasa": "Jasa A",
     "Satuan": "UM.0033", "Harga Satuan": "500000", "Jumlah Barang/Jasa": "2",
 }
 IMPOR = {
     "Nomor Dokumen": "PIB-1", "Tanggal Dokumen": "05/10/2026", "Detail Transaksi": "TD.00314",
-    "NPWP Lawan": "0000000000000000", "Nama Lawan": "Foreign Co", "Jumlah DPP": "2.000.000,50", "Jumlah PPN": "240.000",
+    "NPWP Lawan": "0000000000000000", "Nama Lawan": "Foreign Co", "Jumlah DPP": "2.000.000,00", "Jumlah PPN": "240.000",
     "Dokumen Referensi": "BL-77",
 }
 
@@ -114,18 +114,18 @@ class TestDokumenLainImport(DokumenLainCommon):
     def test_csv_semicolon_with_bom_and_decimal_comma(self):
         rows = self.Wizard._parse_csv(csv_bytes([IMPOR], HEAD_MASUKAN))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["Jumlah DPP"], "2.000.000,50")
+        self.assertEqual(rows[0]["Jumlah DPP"], "2.000.000,00")
         self.assertEqual(rows[0]["Nomor Dokumen"], "PIB-1")  # BOM tidak ikut ke nama kolom pertama
         wiz = self._run(csv_bytes([IMPOR], HEAD_MASUKAN))
         doc = self._find("PIB-1")
-        self.assertEqual((doc.sisi, doc.kd_transaksi, doc.jumlah_dpp, doc.jumlah_ppn), ("masukan", "IMPORT", 2000000.5, 240000))
+        self.assertEqual((doc.sisi, doc.kd_transaksi, doc.jumlah_dpp, doc.jumlah_ppn), ("masukan", "IMPORT", 2000000, 240000))
         self.assertEqual((doc.ref_doc, doc.state, doc.masa_pajak, doc.tahun_pajak), ("BL-77", "draft", 10, 2026))
         self.assertEqual(self._levels(wiz), [("PIB-1", "ok")])
 
     def test_comma_delimiter_is_detected(self):
-        raw = csv_bytes([{**IMPOR, "Jumlah DPP": "2000000.50", "Jumlah PPN": "240000"}], HEAD_MASUKAN, delimiter=",", bom=False)
+        raw = csv_bytes([{**IMPOR, "Jumlah DPP": "2000000.00", "Jumlah PPN": "240000"}], HEAD_MASUKAN, delimiter=",", bom=False)
         self._run(raw)
-        self.assertEqual(self._find("PIB-1").jumlah_dpp, 2000000.5)
+        self.assertEqual(self._find("PIB-1").jumlah_dpp, 2000000)
 
     def test_rows_with_same_number_merge_objects(self):
         second = {"Nomor Dokumen": "PEB-1", "Barang/Jasa": "Jasa", "Kode Barang/Jasa": "010101", "Nama Barang/Jasa": "Jasa B",
@@ -137,7 +137,7 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertEqual(doc.objek_ids.sorted("sequence").mapped("nama"), ["Jasa A", "Jasa B", "Jasa C"])
         self.assertEqual(doc.jumlah_dpp, 1000000 + 250000 + 100000)  # dihitung dari objek
         self.assertEqual(doc.objek_ids[1].satuan_id.code, "UM.0033")
-        self.assertEqual(doc.kode_dokumen, "OSD.00704")
+        self.assertEqual(doc.kode_dokumen, "OSD.00701")
         self.assertEqual(self._levels(wiz), [("PEB-1", "ok")])
 
     def test_invalid_row_does_not_stop_others(self):
@@ -234,7 +234,7 @@ class TestDokumenLainImport(DokumenLainCommon):
             ("Petunjuk", ["Catatan"], [{"Catatan": "abaikan"}]),
             ("Keluaran", HEAD_KELUARAN, [{**EKSPOR, "Tanggal Dokumen": date(2026, 10, 5), "Harga Satuan": 1234.5,
                                           "Jumlah Barang/Jasa": 2, "Kode Barang/Jasa": 10101, "Masa Pajak": 10}]),
-            ("Masukan", HEAD_MASUKAN, [{**IMPOR, "Jumlah DPP": 2000000.5, "Jumlah PPN": 240000}]),
+            ("Masukan", HEAD_MASUKAN, [{**IMPOR, "Jumlah DPP": 2000000.0, "Jumlah PPN": 240000}]),
             ("Referensi Kode", ["Jenis", "Kode", "Keterangan"], [{"Jenis": "x", "Kode": "y", "Keterangan": "z"}]),
         ])
         rows = self.Wizard._parse_xlsx(raw)
@@ -244,7 +244,7 @@ class TestDokumenLainImport(DokumenLainCommon):
         ekspor = self._find("PEB-1")
         self.assertEqual((ekspor.tanggal_dokumen, ekspor.objek_ids.harga_satuan, ekspor.objek_ids.kd_brg_jasa_id.code),
                          (date(2026, 10, 5), 1234.5, "010101"))
-        self.assertEqual(self._find("PIB-1").jumlah_dpp, 2000000.5)
+        self.assertEqual(self._find("PIB-1").jumlah_dpp, 2000000)
 
     def test_xlsx_sheet_side_conflicts_with_detail(self):
         try:
@@ -278,7 +278,7 @@ class TestDokumenLainImport(DokumenLainCommon):
             # nomor dokumen di sel angka: nol di depan sudah hilang
             {**IMPOR, "Nomor Dokumen": 1234567},
         ]
-        raw = self._xlsx([("Masukan", HEAD_MASUKAN, [{**row, "Jumlah DPP": 2000000.5, "Jumlah PPN": 240000} for row in rows])])
+        raw = self._xlsx([("Masukan", HEAD_MASUKAN, [{**row, "Jumlah DPP": 2000000.0, "Jumlah PPN": 240000} for row in rows])])
         wiz = self._run(raw, filename="impor.xlsx")
         levels = dict(self._levels(wiz))
         self.assertEqual(levels, {"PIB-16": "error", "PIB-15": "ok", "PIB-LN": "ok", "1234567": "error"},
@@ -318,17 +318,18 @@ class TestDokumenLainImport(DokumenLainCommon):
 
     def test_number_style_follows_csv_delimiter(self):
         import csv
-        semicolon = self._run(csv_bytes([{**IMPOR, "Jumlah DPP": "1.500", "Jumlah PPN": "1,500"}], HEAD_MASUKAN))
+        # jumlah Dokumen Lain harus rupiah bulat: "180,0" (gaya Indonesia) dan "180.0" (gaya Inggris) = 180
+        semicolon = self._run(csv_bytes([{**IMPOR, "Jumlah DPP": "1.500", "Jumlah PPN": "180,0"}], HEAD_MASUKAN))
         self.assertEqual(self._levels(semicolon), [("PIB-1", "ok")])
-        self.assertEqual((self._find("PIB-1").jumlah_dpp, self._find("PIB-1").jumlah_ppn), (1500, 1.5))
+        self.assertEqual((self._find("PIB-1").jumlah_dpp, self._find("PIB-1").jumlah_ppn), (1500, 180))
         out = io.StringIO()
         writer = csv.writer(out, delimiter=",", lineterminator="\r\n")
         writer.writerow(HEAD_MASUKAN)
-        writer.writerow([{**IMPOR, "Nomor Dokumen": "PIB-EN", "Jumlah DPP": "1,500", "Jumlah PPN": "1.500"}.get(h, "")
+        writer.writerow([{**IMPOR, "Nomor Dokumen": "PIB-EN", "Jumlah DPP": "1,500", "Jumlah PPN": "180.0"}.get(h, "")
                          for h in HEAD_MASUKAN])
         comma = self._run(out.getvalue().encode())
         self.assertEqual(self._levels(comma), [("PIB-EN", "ok")])
-        self.assertEqual((self._find("PIB-EN").jumlah_dpp, self._find("PIB-EN").jumlah_ppn), (1500, 1.5))
+        self.assertEqual((self._find("PIB-EN").jumlah_dpp, self._find("PIB-EN").jumlah_ppn), (1500, 180))
 
     def test_ambiguous_number_and_percent_cell_in_xlsx_are_row_errors(self):
         try:
@@ -497,6 +498,24 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertEqual([lvl for _n, lvl in self._levels(wiz)], ["ok", "skipped"])
         self.assertIn("kembar", wiz.line_ids.sorted("row")[1].message)
         self.assertEqual(self._find("PIB-5").jumlah_ppn, 0)
+
+    def test_template_sample_uses_combination_accepted_by_djp(self):
+        from ..wizard.coretax_dokumen_lain_wizard import SAMPLE_KELUARAN
+        first = SAMPLE_KELUARAN[0]
+        self.assertEqual((first["detail_transaksi"], first["dokumen_transaksi"], first["kode_dokumen"]),
+                         ("TD.00313", "OSD.00605", "OSD.00701"))
+
+    def test_referensi_on_import_row_is_dropped_with_warning(self):
+        """Referensi hanya untuk ekspor: pada impor (masukan) diabaikan dengan peringatan, barisnya tetap diimpor."""
+        wiz = self._run(csv_bytes([{**IMPOR, "Nomor Dokumen": "PIB-REF", "Referensi": "REF-1"}], HEAD_MASUKAN))
+        self.assertEqual(self._levels(wiz), [("PIB-REF", "warning")])
+        self.assertIn("Referensi", wiz.line_ids.message)
+        self.assertNotIn("referensi", self._find("PIB-REF")._payload())
+
+    def test_fractional_amount_row_is_rejected(self):
+        wiz = self._run(csv_bytes([{**IMPOR, "Nomor Dokumen": "PIB-SEN", "Jumlah DPP": "2.000.000,50"}], HEAD_MASUKAN))
+        self.assertEqual(self._levels(wiz), [("PIB-SEN", "error")])
+        self.assertIn("bulat", wiz.line_ids.message)
 
     def test_template_sample_rows_are_flagged(self):
         wiz = self._run(csv_bytes([{**EKSPOR, "Nomor Dokumen": "PEB-2026-001"}, {**IMPOR, "Nomor Dokumen": "PIB-2026-001"}]))
