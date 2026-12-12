@@ -687,8 +687,8 @@ class AccountMove(models.Model):
         self.env.flush_all()
         try:
             with self.env.cr.savepoint(flush=False):
-                self.env.cr.execute(SQL("SELECT id FROM account_move WHERE id = %s FOR UPDATE NOWAIT", self.id))
-                self.env.cr.execute(SQL("SELECT id FROM coretax_faktur WHERE move_id = %s FOR UPDATE NOWAIT", self.id))
+                self.env.cr.execute("SELECT id FROM account_move WHERE id = %s FOR UPDATE NOWAIT", [self.id])
+                self.env.cr.execute("SELECT id FROM coretax_faktur WHERE move_id = %s FOR UPDATE NOWAIT", [self.id])
         except psycopg2.errors.LockNotAvailable as exc:
             raise CoretaxBusy(_("Faktur %s sedang diproses proses lain (mis. sinkron status e-Faktur). Tunggu sebentar, "
                                 "lalu coba lagi.", self.name)) from exc
