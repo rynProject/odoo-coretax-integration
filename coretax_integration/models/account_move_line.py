@@ -3,7 +3,6 @@ from odoo.exceptions import ValidationError
 from odoo.tools import frozendict
 from odoo.tools.sql import column_exists, create_column
 
-from .coretax_faktur import RECREATE_STATES
 
 # Satuan Coretax khusus jasa (Tahun, Bulan, Minggu, Hari, Jam, Menit, Persen, Kegiatan, Laporan); Lainnya (UM.0033)
 # berlaku untuk barang dan jasa. Sama dengan satuanCocokJenis PajakMu (packages/shared/src/coretax.ts).
@@ -128,22 +127,6 @@ class AccountMoveLine(models.Model):
         return result
 
     @api.model
-    def _coretax_fill_missing_uom_codes(self):
-        """Migrasi 1.21.0: Satuan (Coretax) baris lama yang masih kosong (kolom dibuat kosong saat upgrade 1.20.0) diisi
-        satuan yang akan dikirim, supaya tampil di daftar baris; hanya faktur pelanggan tanpa e-Faktur aktif."""
-        lines = self.sudo().search([
-            ("display_type", "=", "product"), ("coretax_uom_code_id", "=", False),
-            ("move_id.move_type", "=", "out_invoice"), ("move_id.state", "!=", "cancel"),
-            "|", ("move_id.coretax_faktur_id", "=", False), ("move_id.coretax_state", "in", list(RECREATE_STATES)),
-        ])
-        by_unit = {}
-        for line in lines:
-            unit = line._coretax_default_uom_code()
-            if unit:
-                by_unit.setdefault(unit, []).append(line.id)
-        for unit, ids in by_unit.items():
-            self.sudo().browse(ids).write({"coretax_uom_code_id": unit.id})
-
     def _coretax_item_mismatch(self):
         """Pesan galat bila kode barang/jasa pilihan tidak sejenis dengan jenis baris, selain itu False."""
         self.ensure_one()

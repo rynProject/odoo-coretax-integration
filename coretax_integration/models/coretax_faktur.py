@@ -113,6 +113,10 @@ def _parse_dt(value):
     return parsed
 
 
+
+class CoretaxAlreadySent(Exception):
+    """PUT draft dijawab 409: e-Faktur sudah diajukan/dikirim di PajakMu, statusnya sudah diikuti (bukan kegagalan)."""
+
 class CoretaxFaktur(models.Model):
     """e-Faktur Keluaran di PajakMu untuk satu faktur pelanggan Odoo.
 
@@ -220,12 +224,14 @@ class CoretaxFaktur(models.Model):
                 value = False
             rec.replacement_state = value
 
-    @api.depends("state", "last_error", "send_mode", "error_code")
+    @api.depends("state", "last_error", "send_mode", "error_code", "move_id.state")
     def _compute_flags(self):
         for rec in self:
-            # draft yang gagal dikirim ke DJP, dan e-Faktur yang tidak ditemukan di PajakMu, juga perlu tindakan
-            rec.attention = rec.state in ATTENTION_STATES or rec.error_code == "NOT_FOUND" or bool(
-                rec.state in SENDABLE_STATES and rec.send_mode == "send" and rec.last_error)
+            # draft yang gagal dikirim ke DJP, dan e-Faktur yang tidak ditemukan di PajakMu, juga perlu tindakan; e-Faktur
+            # dari faktur yang sudah dibatalkan tidak (tidak ada yang bisa dikirim lagi)
+            rec.attention = rec.move_id.state != "cancel" and (
+                rec.state in ATTENTION_STATES or rec.error_code == "NOT_FOUND" or bool(
+                    rec.state in SENDABLE_STATES and rec.send_mode == "send" and rec.last_error))
             rec.in_progress = rec.state in IN_PROGRESS_STATES
 
     def write(self, vals):
@@ -558,6 +564,10 @@ class CoretaxFaktur(models.Model):
                     self._apply_remote(client.get_faktur(self.aksatax_id))
                 except AksaTaxError:
                     pass
+                else:
+                    if self.state not in SENDABLE_STATES:
+                        # sudah diajukan/dikirim di PajakMu (mis. percobaan sebelumnya yang dibatalkan Odoo)
+                        raise CoretaxAlreadySent() from exc
             raise
 
     # ── tindakan pengguna ─────────────────────────────────────────────
@@ -766,10 +776,6 @@ class CoretaxFaktur(models.Model):
         self._notify_pdf_failed(message)
 
     @api.model
-    def _archive_orphans_of_cancelled_moves(self):
-        """Migrasi 1.21.0: e-Faktur tanpa ID PajakMu dari faktur yang sudah dibatalkan tidak perlu tindakan lagi."""
-        self.sudo().search([("aksatax_id", "=", False), ("move_id.state", "=", "cancel")]).write({"active": False})
-
     def _notify_pdf_failed(self, message):
         """PDF tidak disiapkan otomatis lagi: catatan di faktur dan satu aktivitas untuk penanggung jawabnya."""
         self.ensure_one()
@@ -963,15 +969,14 @@ class CoretaxFaktur(models.Model):
             "by_state": [{"state": state, "label": state_labels[state], "count": count} for state, count in by_state],
         }
         ready = self.env["account.move"].search_count(self.env["account.move"]._coretax_ready_domain())
-        # e-Faktur dari faktur yang sudah dibatalkan tidak perlu tindakan lagi (tidak ada yang bisa dikirim)
-        live = domain + [("move_id.state", "!=", "cancel")]
         counts = {
             "ready": ready,
             "in_progress": Faktur.search_count(domain + [("in_progress", "=", True)]),
             "approved_month": approved_month,
-            "attention": Faktur.search_count(live + [("attention", "=", True)]),
-            "rejected": Faktur.search_count(live + [("state", "=", "rejected")]),
-            "failed": Faktur.search_count(live + [("attention", "=", True), ("state", "!=", "rejected")]),
+            # sama dengan daftar Perlu tindakan yang dibukanya (attention: tanpa faktur yang dibatalkan)
+            "attention": Faktur.search_count(domain + [("attention", "=", True)]),
+            "rejected": Faktur.search_count(domain + [("attention", "=", True), ("state", "=", "rejected")]),
+            "failed": Faktur.search_count(domain + [("attention", "=", True), ("state", "!=", "rejected")]),
             "draft": Faktur.search_count(domain + [("state", "=", "draft")]),
             "bupot_open": self.env["coretax.bupot"].search_count(
                 [("company_id", "=", company.id), ("state", "in", ["new", "error"])]),

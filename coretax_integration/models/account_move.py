@@ -10,8 +10,8 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_repr
 
-from ..tools.client import AksaTaxError
-from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES
+from ..tools.client import TRANSIENT_CODES, AksaTaxError
+from .coretax_faktur import LOCKING_STATES, RECREATE_STATES, SENDABLE_STATES, STATES, CoretaxAlreadySent
 from .coretax_retur import LIVE_STATES as RETUR_LIVE_STATES
 
 _logger = logging.getLogger(__name__)
@@ -34,7 +34,8 @@ AUTO_SEND_MIN_TIME = 60
 
 # Galat konkurensi database yang diulang Odoo untuk seluruh permintaan (odoo.sql_db.PG_CONCURRENCY_EXCEPTIONS_TO_RETRY):
 # tidak boleh ditelan per faktur. Kunci idempotensi yang sama membuat PajakMu memutar ulang jawabannya, jadi tidak ganda.
-DB_CONCURRENCY_ERRORS = (psycopg2.errors.TransactionRollbackError, psycopg2.errors.LockNotAvailable)
+DB_CONCURRENCY_ERRORS = (psycopg2.errors.SerializationFailure, psycopg2.errors.DeadlockDetected,
+                         psycopg2.errors.LockNotAvailable)  # sama dengan PG_CONCURRENCY_EXCEPTIONS_TO_RETRY Odoo
 # Dokumen pendukung (refDoc) wajib untuk kode 07/08 dengan keterangan tambahan ini (KETERANGAN_WAJIB_DOKUMEN PajakMu);
 # keterangan lain menolak dokumen pendukung ("[ERR_CUSTOM_DOCUMENT_NOT_ALLOWED] - RefDoc must be empty").
 REF_DOC_REQUIRED = {"07": {1, 8, 9, 11, 12, 21, 25, 26}, "08": {5, 8, 9, 10}}
@@ -488,7 +489,13 @@ class AccountMove(models.Model):
             if not update:
                 data = client.create_faktur(payload, faktur._idempotency_base())
             elif faktur.payload_hash != payload_hash and (faktur.payload_hash or faktur.state != "validated"):
-                data = faktur._update_draft(client, payload)
+                try:
+                    data = faktur._update_draft(client, payload)
+                except CoretaxAlreadySent:
+                    # percobaan sebelumnya (dibatalkan Odoo sesudah PajakMu menjawab) sudah mengirimnya: status diikuti
+                    self.message_post(body=_("e-Faktur sudah dikirim ke PajakMu sebelumnya (%s); statusnya diikuti.",
+                                             dict(STATES).get(faktur.state)))
+                    return faktur
             else:
                 # isi di PajakMu sudah sama, atau e-Faktur Siap dikirim dari sebelum versi 1.16 (belum punya sidik isi):
                 # tanpa PUT, supaya e-Faktur yang sudah disetujui di PajakMu tidak disetujui ulang
@@ -681,15 +688,16 @@ class AccountMove(models.Model):
     def _coretax_lock_for_send(self):
         """Kunci baris faktur dan e-Faktur-nya (SELECT ... FOR UPDATE NOWAIT) sebelum PajakMu dihubungi, seperti
         coretax.spt.tahunan._isian_kunci: bentrok dengan transaksi lain (mis. cron sinkron menulis e-Faktur lama) terjadi
-        sebelum ada panggilan keluar. Kunci yang sedang dipegang transaksi lain: CoretaxBusy. Baris yang sudah diubah
-        transaksi lain sejak transaksi ini dimulai: SerializationFailure naik, Odoo mengulang seluruh permintaan."""
+        sebelum ada panggilan keluar. Kunci yang sedang dipegang transaksi lain, atau baris yang sudah diubah transaksi
+        lain sejak transaksi ini dimulai (SerializationFailure dari kunci itu sendiri): CoretaxBusy, faktur ini
+        dilewati tanpa mengulang seluruh permintaan (yang memutar ulang kiriman faktur lain dalam satu batch)."""
         self.ensure_one()
         self.env.flush_all()
         try:
             with self.env.cr.savepoint(flush=False):
                 self.env.cr.execute("SELECT id FROM account_move WHERE id = %s FOR UPDATE NOWAIT", [self.id])
                 self.env.cr.execute("SELECT id FROM coretax_faktur WHERE move_id = %s FOR UPDATE NOWAIT", [self.id])
-        except psycopg2.errors.LockNotAvailable as exc:
+        except (psycopg2.errors.LockNotAvailable, psycopg2.errors.SerializationFailure) as exc:
             raise CoretaxBusy(_("Faktur %s sedang diproses proses lain (mis. sinkron status e-Faktur). Tunggu sebentar, "
                                 "lalu coba lagi.", self.name)) from exc
 
@@ -919,8 +927,11 @@ class AccountMove(models.Model):
         self._coretax_retur_guard(_("batalkan nota kredit"))
         result = super().button_cancel()
         self.filtered("coretax_send_queued").write({"coretax_send_queued": False})
-        # e-Faktur yang tidak pernah ada di PajakMu (gagal sebelum dibuat, atau tautannya dilepas) tidak perlu tindakan lagi
-        self.sudo().coretax_faktur_ids.filtered(lambda f: not f.aksatax_id).write({"active": False})
+        # e-Faktur yang tidak pernah ada di PajakMu (gagal sebelum dibuat, atau tautannya dilepas) diarsipkan; galat
+        # sementara (waktu habis, koneksi, PajakMu sibuk) tetap tercatat karena draft-nya mungkin sudah dibuat di PajakMu.
+        # Semuanya tidak lagi Perlu tindakan (coretax.faktur.attention mengikuti status faktur).
+        self.sudo().coretax_faktur_ids.filtered(
+            lambda f: not f.aksatax_id and f.error_code not in TRANSIENT_CODES).write({"active": False})
         return result
 
     def unlink(self):

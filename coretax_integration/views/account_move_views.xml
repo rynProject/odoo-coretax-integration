@@ -128,7 +128,7 @@
                         domain="[('move_type', '=', 'out_invoice'), ('state', '=', 'posted'), ('invoice_line_ids.tax_ids', '!=', False),
                                  '|', ('coretax_faktur_id', '=', False), ('coretax_state', 'in', ('rejected', 'cancelled', 'error'))]"/>
                 <filter name="coretax_attention" string="e-Faktur: perlu tindakan"
-                        domain="[('coretax_state', 'in', ('rejected', 'error'))]"/>
+                        domain="[('coretax_state', 'in', ('rejected', 'error')), ('state', '!=', 'cancel')]"/>
                 <filter name="coretax_approved" string="e-Faktur: disetujui DJP" domain="[('coretax_state', '=', 'approved')]"/>
             </xpath>
         </field>
