@@ -234,7 +234,7 @@ class CoretaxConnection(models.Model):
                 fresh = bool(checked) and now - checked < SPT_FORMULIR_TTL
             if fresh:
                 try:
-                    return json.loads(bytes(cache.raw or b""))  # Odoo 20: BinaryValue
+                    return json.loads(bytes(cache.raw or b""))
                 except (TypeError, ValueError):
                     pass
         formulir = fetch()
