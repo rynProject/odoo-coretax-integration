@@ -1,7 +1,10 @@
+import importlib.util
+import os
+
 from lxml import etree
 
 from odoo.exceptions import UserError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import CP_ID, FAKTUR_ID, CoretaxTestCommon
 
@@ -162,6 +165,84 @@ class TestBarangJasa(CoretaxTestCommon):
         line.invalidate_recordset(["coretax_uom_code_id"])
         self.assertFalse(line.coretax_uom_code_id)
         self.assertEqual(line.move_id._coretax_line_vals()[0]["kodeSatuan"], "UM.0033")
+
+    # ── migrasi 20.0.1.21.0 (temuan A17, A13) ─────────────────────────
+    def _migrate_1210(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "20.0.1.21.0", "post-migration.py")
+        spec = importlib.util.spec_from_file_location("coretax_integration_migration_1210", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.env.flush_all()
+        module.migrate(self.env.cr, "20.0.1.20.0")
+        self.env.invalidate_all()
+
+    def test_upgrade_fills_unit_of_unsent_invoice_lines(self):
+        """Kolom Satuan (Coretax) baris lama (kosong sejak dibuat saat upgrade 1.20.0) diisi satuan yang akan dikirim,
+        hanya untuk faktur tanpa e-Faktur aktif; faktur yang e-Fakturnya sudah ada tidak diubah."""
+        unsent = self._line(self._service_invoice())
+        sent_move = self._service_invoice()
+        self.env["coretax.faktur"].create({"move_id": sent_move.id, "state": "approved", "aksatax_id": FAKTUR_ID,
+                                           "nomor_faktur": "0400260000000001"})
+        sent = self._line(sent_move)
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET coretax_uom_code_id = NULL WHERE id IN %s",
+                            [(unsent.id, sent.id)])
+        self.env.invalidate_all()
+        self._migrate_1210()
+        self.assertEqual(unsent.coretax_uom_code_id.code, "UM.0033")
+        self.assertFalse(sent.coretax_uom_code_id)
+
+    def test_upgrade_archives_failed_efaktur_of_cancelled_invoices(self):
+        """Data lama: e-Faktur gagal tanpa ID PajakMu dari faktur yang sudah dibatalkan diarsipkan."""
+        move = self._invoice()
+        orphan = self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "last_error": "galat"})
+        linked = self.env["coretax.faktur"].create({"move_id": self._invoice().id, "state": "error",
+                                                    "last_error": "galat", "aksatax_id": FAKTUR_ID})
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move SET state = 'cancel' WHERE id IN %s", [(move.id, linked.move_id.id)])
+        self.env.invalidate_all()
+        self._migrate_1210()
+        self.assertFalse(orphan.active)
+        self.assertTrue(linked.active)
+
+    # ── ganti jenis di form dan wizard sama (temuan A18) ──────────────
+    def test_type_change_keeps_unit_that_still_fits(self):
+        """Ganti jenis mempertahankan Satuan (Coretax) yang masih cocok dengan jenis baru dan hanya mengganti yang tidak
+        cocok, sama dengan wizard Atur barang/jasa."""
+        self.env.ref("uom.product_uom_unit").l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        goods = self._line(self._invoice())
+        self.assertEqual(goods.coretax_uom_code_id.code, "UM.0033", "Jam (UoM Units) tidak sah untuk barang")
+        goods.coretax_item_type = "service"
+        self.assertEqual(goods.coretax_uom_code_id.code, "UM.0033", "Lainnya masih cocok untuk jasa: tetap")
+        service = self._line(self._service_invoice())
+        self.assertEqual(service.coretax_uom_code_id.code, "UM.0027")
+        service.coretax_item_type = "goods"
+        self.assertEqual(service.coretax_uom_code_id.code, "UM.0033", "Jam tidak cocok untuk barang: diganti")
+
+    def test_type_change_in_invoice_form_keeps_fitting_unit(self):
+        self.env.ref("uom.product_uom_unit").l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        move = self.env["account.move"].create({
+            "move_type": "out_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
+            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 1000,
+                                         "tax_ids": [(6, 0, self.tax_sale_a.ids)]})]})
+        with Form(move) as form:
+            with form.invoice_line_ids.edit(0) as line:
+                self.assertEqual(line.coretax_uom_code_id.code, "UM.0033")
+                line.coretax_item_type = "service"
+                self.assertEqual(line.coretax_uom_code_id.code, "UM.0033")
+                line.coretax_uom_code_id = self.env.ref("l10n_id_efaktur_coretax.uom_code_0026")  # Hari
+                line.coretax_item_type = "goods"
+                self.assertEqual(line.coretax_uom_code_id.code, "UM.0033", "Hari tidak cocok untuk barang")
+
+    def test_uom_change_still_recomputes_unit(self):
+        move = self.env["account.move"].create({
+            "move_type": "out_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
+            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 1000,
+                                         "tax_ids": [(6, 0, self.tax_sale_a.ids)]})]})
+        line = self._line(move)
+        line.coretax_uom_code_id = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")
+        line.product_uom_id = self.env.ref("uom.product_uom_dozen")
+        self.assertEqual(line.coretax_uom_code_id.code, "UM.0017")
 
     def test_no_code_warning_considers_line_code(self):
         self.product_a.l10n_id_product_code = False

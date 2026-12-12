@@ -189,6 +189,7 @@ class AksaTaxClient:
             if not idempotency_key:
                 raise ValueError("POST ke PajakMu wajib memakai Idempotency-Key")
             headers["Idempotency-Key"] = idempotency_key[:255]
+        idem = headers.get("Idempotency-Key", "")
         started = time.monotonic()
         response = None
         try:
@@ -196,19 +197,19 @@ class AksaTaxClient:
         except requests.Timeout as exc:
             error = AksaTaxError("PajakMu tidak menjawab tepat waktu. Periksa koneksi internet server lalu coba lagi.",
                                  code="TIMEOUT", technical=str(exc))
-            self._log(method, path, operation, None, started, error=error, payload=logged)
+            self._log(method, path, operation, None, started, error=error, payload=logged, idempotency_key=idem)
             raise error from exc
         except requests.RequestException as exc:
             error = AksaTaxError("Tidak bisa terhubung ke PajakMu. Periksa alamat PajakMu dan koneksi internet server.",
                                  code="CONNECTION", technical=str(exc))
-            self._log(method, path, operation, None, started, error=error, payload=logged)
+            self._log(method, path, operation, None, started, error=error, payload=logged, idempotency_key=idem)
             raise error from exc
 
         request_id = response.headers.get("X-Request-Id")
         if raw and response.status_code < 400:
             content = response.content or b""
             self._log(method, path, operation, response, started, payload=logged,
-                      body={"binary": True, "bytes": len(content)})
+                      body={"binary": True, "bytes": len(content)}, idempotency_key=idem)
             return content
         body = None
         if response.content:
@@ -218,10 +219,10 @@ class AksaTaxClient:
                 body = None
         if response.status_code >= 400 or body is None and response.status_code != 204:
             error = self._error_from_response(response, body, request_id)
-            self._log(method, path, operation, response, started, error=error, payload=logged, body=body)
+            self._log(method, path, operation, response, started, error=error, payload=logged, body=body, idempotency_key=idem)
             raise error
         self._log(method, path, operation, response, started, payload=logged,
-                  body=body if log_response else {"bytes": len(response.content or b"")})
+                  body=body if log_response else {"bytes": len(response.content or b"")}, idempotency_key=idem)
         return body if body is not None else {}
 
     def _send(self, method, url, params, payload, headers, files=None, form=None, timeout=None, retry=RETRY_STATUSES):
@@ -264,7 +265,7 @@ class AksaTaxClient:
                             technical=(response.text or "")[:2000],
                             data=raw_details if isinstance(raw_details, dict) else {})
 
-    def _log(self, method, path, operation, response, started, error=None, payload=None, body=None):
+    def _log(self, method, path, operation, response, started, error=None, payload=None, body=None, idempotency_key=""):
         if not self.logger:
             return
         try:
@@ -275,6 +276,7 @@ class AksaTaxClient:
                 "status_code": response.status_code if response is not None else 0,
                 "success": error is None,
                 "request_id": (response.headers.get("X-Request-Id") if response is not None else "") or "",
+                "idempotency_key": idempotency_key or "",
                 "duration_ms": int((time.monotonic() - started) * 1000),
                 "message": error.full_message() if error else "",
                 "technical": _mask_text(error.technical if error else "")[:4000],

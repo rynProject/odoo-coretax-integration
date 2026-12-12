@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import psycopg2.errors
 from freezegun import freeze_time
 
 from odoo.exceptions import UserError
@@ -441,6 +442,135 @@ class TestCoretaxFlow(CoretaxTestCommon):
             self._run_send_cron()
         self.assertEqual(seen, [False], "flag antre sudah tersimpan False sebelum PajakMu dihubungi")
         self.assertEqual(move.coretax_state, "submitted")
+
+    # ── bentrok database saat kirim (temuan A1) ──────────────────────
+    def _send_routes(self):
+        return {("POST", "/faktur"): (201, faktur_body()),
+                ("POST", f"/faktur/{FAKTUR_ID}/kirim"): (202, {"id": FAKTUR_ID, "status": "SUBMITTED"})}
+
+    def _nowait_busy(self, table):
+        """Kunci NOWAIT pada tabel `table` sedang dipegang transaksi lain."""
+        cursor = type(self.env.cr)
+        execute = cursor.execute
+
+        def locked(cr, query, *args, **kwargs):
+            text = str(getattr(query, "code", query))
+            if "NOWAIT" in text.upper() and f"FROM {table} " in text:
+                raise psycopg2.errors.LockNotAvailable("could not obtain lock on row")
+            return execute(cr, query, *args, **kwargs)
+        return patch.object(cursor, "execute", locked)
+
+    def test_wizard_does_not_swallow_database_conflict(self):
+        """Bentrok tulis (mis. cron sinkron menulis e-Faktur lama) dilempar ulang: Odoo mengulang seluruh permintaan
+        dengan kunci idempotensi yang sama, bukan menandai faktur gagal padahal e-Faktur mungkin sudah di DJP."""
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        wizard = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+        conflict = psycopg2.errors.SerializationFailure("could not serialize access due to concurrent update")
+        with patch.object(type(move), "_coretax_create_faktur", side_effect=conflict), \
+                self.assertRaises(psycopg2.errors.SerializationFailure):
+            wizard.action_send()
+
+    def test_retry_after_database_conflict_reuses_idempotency_keys(self):
+        """Bentrok sesudah PajakMu menjawab: percobaan ulang Odoo memakai kunci buat dan kirim yang sama, jadi PajakMu
+        memutar ulang jawabannya (tidak ada e-Faktur kedua di DJP)."""
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        wizard = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+        conflict = psycopg2.errors.SerializationFailure("could not serialize access due to concurrent update")
+
+        def kirim_then_conflict(_params, _body):
+            raise conflict
+
+        fake, patcher = self._patch({("POST", "/faktur"): (201, faktur_body()),
+                                     ("POST", f"/faktur/{FAKTUR_ID}/kirim"): kirim_then_conflict})
+        with patcher, self.assertRaises(psycopg2.errors.SerializationFailure):
+            wizard.action_send()
+        first = [c["headers"]["Idempotency-Key"] for c in fake.calls]
+        fake, patcher = self._patch(self._send_routes())
+        with patcher:
+            wizard.action_send()
+        self.assertEqual([c["headers"]["Idempotency-Key"] for c in fake.calls], first)
+        self.assertEqual(wizard.line_ids.result, "sent", wizard.line_ids.result_message)
+
+    def test_wizard_waits_when_invoice_is_locked_elsewhere(self):
+        """Faktur atau e-Faktur lamanya sedang dikunci proses lain: ditandai gagal dengan pesan jelas, PajakMu tidak
+        dihubungi (bentrok terjadi sebelum ada panggilan keluar)."""
+        for table in ("account_move", "coretax_faktur"):
+            with self.subTest(table=table):
+                move = self._invoice()
+                self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+                wizard = self.env["coretax.send.wizard"].with_context(default_move_ids=[(6, 0, move.ids)]).create({})
+                fake, patcher = self._patch(self._send_routes())
+                with patcher, self._nowait_busy(table):
+                    wizard.action_send()
+                self.assertEqual(fake.calls, [])
+                self.assertEqual(wizard.line_ids.result, "failed")
+                self.assertIn("sedang diproses proses lain", wizard.line_ids.result_message)
+
+    def test_queue_does_not_swallow_database_conflict(self):
+        self.connection.auto_mode = "send"
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        conflict = psycopg2.errors.SerializationFailure("could not serialize access due to concurrent update")
+        with patch.object(type(move), "_coretax_create_faktur", side_effect=conflict), \
+                self.assertRaises(psycopg2.errors.SerializationFailure):
+            move._coretax_send_from_queue()
+        self.assertFalse(move.activity_ids, "bukan kegagalan kirim: tidak dicatat di faktur")
+
+    def test_queue_skips_invoice_whose_efaktur_is_locked(self):
+        """e-Faktur lama sedang ditulis sinkron: antrean melewati faktur ini putaran sekarang (tetap antre), tanpa
+        memanggil PajakMu dan tanpa mencatat kegagalan."""
+        self.connection.auto_mode = "send"
+        self.partner_a.with_company(self.company_data["company"]).coretax_counterparty_id = CP_ID
+        with patch.object(type(self.env["ir.cron"]), "_trigger"):
+            move = self._invoice()
+        fake, patcher = self._patch(self._send_routes())
+        with patcher, self._nowait_busy("coretax_faktur"):
+            self.assertTrue(move._coretax_send_from_queue())
+        self.assertEqual(fake.calls, [])
+        self.assertTrue(move.coretax_send_queued, "tetap antre untuk putaran berikutnya")
+        self.assertFalse(move.activity_ids)
+        self.assertFalse(move.with_context(active_test=False).coretax_faktur_ids)
+
+    # ── faktur dibatalkan dan riwayat kunci (temuan A13, A16) ─────────
+    def test_cancelling_invoice_archives_efaktur_never_in_pajakmu(self):
+        """e-Faktur gagal tanpa ID PajakMu (mis. tautan dilepas) dari faktur yang dibatalkan tidak lagi Perlu tindakan."""
+        move = self._invoice()
+        faktur = self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "last_error": "NOT_FOUND",
+                                                    "error_code": "NOT_FOUND"})
+        kept = self.env["coretax.faktur"].create({"move_id": self._invoice().id, "state": "error",
+                                                  "last_error": "galat", "aksatax_id": OTHER_ID})
+        Faktur = self.env["coretax.faktur"]
+        before = Faktur.get_dashboard_data()["counts"]
+        move.button_cancel()
+        self.assertFalse(faktur.active)
+        after = Faktur.get_dashboard_data()["counts"]
+        self.assertEqual((after["attention"], after["failed"]), (before["attention"] - 1, before["failed"] - 1))
+        self.assertTrue(kept.active)
+
+    def test_dashboard_ignores_failed_efaktur_of_cancelled_invoice(self):
+        """Data lama (dibatalkan sebelum versi ini): e-Faktur gagal dari faktur yang dibatalkan tidak dihitung."""
+        move = self._invoice()
+        Faktur = self.env["coretax.faktur"]
+        before = Faktur.get_dashboard_data()["counts"]
+        self.env["coretax.faktur"].create({"move_id": move.id, "state": "error", "last_error": "galat"})
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move SET state = 'cancel' WHERE id = %s", [move.id])
+        self.env.invalidate_all()
+        after = Faktur.get_dashboard_data()["counts"]
+        self.assertEqual((after["attention"], after["failed"]), (before["attention"], before["failed"]))
+
+    def test_sync_log_records_idempotency_key(self):
+        move = self._invoice()
+        self.partner_a.with_company(move.company_id).coretax_counterparty_id = CP_ID
+        _fake, patcher = self._patch(self._send_routes())
+        with patcher:
+            faktur = move._coretax_create_faktur(mode="send", connection=self.connection)
+        log = self.env["coretax.log"].search([("path", "like", "/faktur"), ("method", "=", "POST")], order="id desc",
+                                             limit=2)
+        self.assertEqual(sorted(log.mapped("idempotency_key")),
+                         sorted([faktur._idempotency_base(), f"{faktur._idempotency_base()}-kirim-1"]))
 
     def test_total_check_tolerates_price_rounding_per_quantity(self):
         """PajakMu menghitung DPP dari harga satuan 2 desimal x jumlah: harga termasuk pajak 10.000 x 1.000 memberi

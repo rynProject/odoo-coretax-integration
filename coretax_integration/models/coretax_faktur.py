@@ -65,8 +65,11 @@ PDF_MAX_ATTEMPTS = 12
 PDF_CRON_BATCH = 20
 # Sisa waktu cron (detik) minimal untuk memulai unduhan PDF berikutnya: satu unduhan bisa 25 detik ditambah satu ulangan.
 PDF_CRON_MIN_TIME = 30
-# Galat sementara saat mengambil PDF: dicoba lagi. Galat lain (mis. NOT_FOUND) langsung gagal.
-PDF_TRANSIENT_CODES = ("PDF_NOT_AVAILABLE", "TIMEOUT", "CONNECTION", "UNAVAILABLE")
+# Galat permanen saat mengambil PDF: langsung gagal. Galat lain dicoba lagi sampai batas percobaan, termasuk 422
+# PJAP_VALIDATION berisi gangguan jaringan PajakMu ke DJP ("error sending request for url (coretaxdjp…)") tepat setelah
+# disetujui, dan isi yang bukan PDF (mis. halaman galat proxy).
+PDF_PERMANENT_CODES = ("NOT_FOUND", "NOT_SUPPORTED", "NOT_CONFIGURED", "UNAUTHORIZED", "FORBIDDEN", "PLAN_FEATURE",
+                       "QUOTA_EXCEEDED", "TENANT_FROZEN")
 REPLACEMENT_STATES = [("open", "Penggantian dibuka"), ("processing", "Penggantian diproses DJP"),
                       ("done", "Penggantian selesai"), ("failed", "Penggantian ditolak")]
 # Status yang disenggol ke DJP (POST /faktur/{id}/segarkan); backend tidak memeriksa status lain ke DJP.
@@ -760,10 +763,29 @@ class CoretaxFaktur(models.Model):
         self.ensure_one()
         self.write({"pdf_state": "failed", "pdf_error": message, "pdf_next_try": False,
                     "pdf_attempts": self.pdf_attempts if attempts is None else attempts})
+        self._notify_pdf_failed(message)
+
+    @api.model
+    def _archive_orphans_of_cancelled_moves(self):
+        """Migrasi 1.21.0: e-Faktur tanpa ID PajakMu dari faktur yang sudah dibatalkan tidak perlu tindakan lagi."""
+        self.sudo().search([("aksatax_id", "=", False), ("move_id.state", "=", "cancel")]).write({"active": False})
+
+    def _notify_pdf_failed(self, message):
+        """PDF tidak disiapkan otomatis lagi: catatan di faktur dan satu aktivitas untuk penanggung jawabnya."""
+        self.ensure_one()
+        move = self.move_id
+        note = _("PDF Faktur Pajak %(name)s belum bisa disiapkan otomatis: %(message)s Klik Unduh PDF Faktur Pajak untuk "
+                 "mencoba lagi.", name=self.nomor_faktur or self.display_name, message=message)
+        move.message_post(body=note)
+        user = move.invoice_user_id or move.create_uid
+        summary = _("PDF Faktur Pajak %s gagal disiapkan", self.nomor_faktur or self.display_name)
+        if user and user != self.env.ref("base.user_root") and not move.activity_ids.filtered(
+                lambda activity: activity.summary == summary):
+            move.activity_schedule("mail.mail_activity_data_todo", user_id=user.id, summary=summary, note=note)
 
     def _prepare_pdf(self):
-        """Satu percobaan menyiapkan PDF: berhasil → `ready` + catatan + notifikasi; belum tersedia → coba lagi nanti;
-        galat lain → `failed`."""
+        """Satu percobaan menyiapkan PDF: berhasil → `ready` + catatan + notifikasi; galat permanen (mis. NOT_FOUND) →
+        `failed`; galat lain → coba lagi nanti, `failed` sesudah percobaan terakhir. `failed` diberitahukan di faktur."""
         self.ensure_one()
         connection = self.env["coretax.connection"]._for_company(self.company_id)
         try:
@@ -771,13 +793,14 @@ class CoretaxFaktur(models.Model):
         except AksaTaxError as exc:
             if exc.code == "RATE_LIMITED":
                 raise  # batas laju: putaran cron berhenti dan percobaan ini tidak dihitung
-            if exc.code in PDF_TRANSIENT_CODES:
-                self._pdf_retry(exc.user_message)
-            else:
+            if exc.code in PDF_PERMANENT_CODES:
                 self._pdf_fail(exc.user_message)
+            else:
+                self._pdf_retry(exc.user_message)
             return False
         except UserError as exc:
-            self._pdf_fail(str(exc.args[0] if exc.args else exc))
+            # PDF kosong/bukan PDF dari PajakMu: bisa sementara, dicoba lagi sampai batas percobaan
+            self._pdf_retry(str(exc.args[0] if exc.args else exc))
             return False
         message = _("PDF Faktur Pajak %s siap diunduh.", self.nomor_faktur or self.display_name)
         self.move_id.message_post(body=message)
@@ -940,13 +963,15 @@ class CoretaxFaktur(models.Model):
             "by_state": [{"state": state, "label": state_labels[state], "count": count} for state, count in by_state],
         }
         ready = self.env["account.move"].search_count(self.env["account.move"]._coretax_ready_domain())
+        # e-Faktur dari faktur yang sudah dibatalkan tidak perlu tindakan lagi (tidak ada yang bisa dikirim)
+        live = domain + [("move_id.state", "!=", "cancel")]
         counts = {
             "ready": ready,
             "in_progress": Faktur.search_count(domain + [("in_progress", "=", True)]),
             "approved_month": approved_month,
-            "attention": Faktur.search_count(domain + [("attention", "=", True)]),
-            "rejected": Faktur.search_count(domain + [("state", "=", "rejected")]),
-            "failed": Faktur.search_count(domain + [("attention", "=", True), ("state", "!=", "rejected")]),
+            "attention": Faktur.search_count(live + [("attention", "=", True)]),
+            "rejected": Faktur.search_count(live + [("state", "=", "rejected")]),
+            "failed": Faktur.search_count(live + [("attention", "=", True), ("state", "!=", "rejected")]),
             "draft": Faktur.search_count(domain + [("state", "=", "draft")]),
             "bupot_open": self.env["coretax.bupot"].search_count(
                 [("company_id", "=", company.id), ("state", "in", ["new", "error"])]),
