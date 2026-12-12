@@ -3,6 +3,7 @@ import logging
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
+from ..tools.konkurensi import DB_CONCURRENCY_ERRORS
 from ..tools.client import AksaTaxError
 
 _logger = logging.getLogger(__name__)
@@ -81,6 +82,8 @@ class CoretaxPartnerRegisterWizard(models.TransientModel):
             except AksaTaxError as exc:
                 line.write({"result": "failed", "result_message": exc.full_message()})
                 continue
+            except DB_CONCURRENCY_ERRORS:
+                raise  # Odoo mengulang permintaan; kunci idempotensi yang sama tidak membuat lawan transaksi ganda
             except Exception as exc:  # noqa: BLE001 - satu kontak gagal tidak menghentikan yang lain
                 _logger.exception("Daftarkan lawan transaksi gagal untuk %s", line.partner_id.display_name)
                 line.write({"result": "failed", "result_message": _("Kesalahan tak terduga: %s", exc)})

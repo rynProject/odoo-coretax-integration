@@ -55,10 +55,32 @@ class TestDokumenLainForm(DokumenLainCommon):
         """Ekspor JKP (TD.00313): DJP hanya menerima dokumen transaksi OSD.00605 dan kode dokumen OSD.00701."""
         form = self._form()
         form.detail_ekspor = "TD.00313"
-        self.assertEqual(form.kode_dokumen_ekspor, "OSD.00701")
+        # kode dokumen TD.00313 tetap (tampil baca-saja), bukan pilihan ekspor
+        self.assertEqual(form.kode_dokumen, "OSD.00701")
+        self.assertFalse(form.kode_dokumen_ekspor)
         self.assertEqual(form.dokumen_transaksi, "OSD.00605")
         form.detail_ekspor = "TD.00311"
         self.assertEqual(form.kode_dokumen_ekspor, "OSD.00704")
+        self.assertEqual(form.kode_dokumen, "OSD.00704")
+
+    def test_export_code_701_is_offered_only_for_jkp(self):
+        """OSD.00701 hanya sah untuk ekspor TD.00313: pilihan kode dokumen ekspor lain tetap OSD.00704/OSD.00705."""
+        selection = dict(self.env["coretax.dokumen.lain"]._fields["kode_dokumen_ekspor"].selection)
+        self.assertEqual(set(selection), {"OSD.00704", "OSD.00705"})
+
+    def test_switching_jkp_to_delivery_drops_jkp_codes(self):
+        """Ganti jenis dari ekspor JKP (TD.00313) ke penyerahan: kode bawaan TD.00313 tidak terbawa ke TD.00301."""
+        form = self._form()
+        form.detail_ekspor = "TD.00313"
+        self.assertEqual(form.dokumen_transaksi, "OSD.00605")
+        form.kd_keluaran = "DELIVERY"
+        self.assertEqual(form.detail_penyerahan, "TD.00301")
+        self.assertFalse(form.kode_dokumen_penyerahan)
+        self.assertFalse(form.dokumen_transaksi)
+        form.dokumen_transaksi = "OSD.00601"
+        form.kd_keluaran = "EXPORT"
+        # dokumen transaksi isian pengguna (bukan bawaan TD.00313) tetap
+        self.assertEqual(form.dokumen_transaksi, "OSD.00601")
 
     def test_switching_side_picks_import_defaults(self):
         form = self._form()
