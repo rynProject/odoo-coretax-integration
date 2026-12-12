@@ -249,12 +249,12 @@ class TestRingkasanMasa(DokumenLainCommon):
             "npwp_lawan": "0" * 16, "nama_lawan": "Lawan", "jumlah_dpp": ppn * 100 // 12, "jumlah_ppn": ppn,
             "state": state, **vals})
 
-    def _nota_retur(self, sisi, state, ppn, tanggal="2026-10-05", faktur=None):
+    def _nota_retur(self, sisi, state, ppn, tanggal="2026-10-05", faktur=None, **vals):
         count = self.env["coretax.retur"].search_count([])
         return self.env["coretax.retur"].create({
             "sisi": sisi, "move_id": self._invoice().id, "faktur_id": faktur.id if faktur else False,
             "nomor_faktur": "0400260000000001", "nomor_dokumen_retur": f"RTR/{count}", "tanggal_retur": tanggal,
-            "state": state, "nilai_ppn": ppn})
+            "state": state, "nilai_ppn": ppn, **vals})
 
     def _spt(self, jenis, masa, stage, tahun=2026, **vals):
         return self.env["coretax.spt"].sudo().create({
@@ -336,15 +336,24 @@ class TestRingkasanMasa(DokumenLainCommon):
         self._nota_retur("masukan", "approved", 4000)
         self._nota_retur("masukan", "approved", 2500, tanggal="2026-09-30")
         self._nota_retur("masukan", "draft", 8000)
+        # retur atas faktur masukan yang tidak dikreditkan: PPN-nya tidak pernah masuk PPN masukan
+        self._nota_retur("masukan", "approved", 9000, is_creditable=False)
+        # dokumen lain pengganti: yang diganti tidak dihitung lagi
+        self._dl("keluaran", 10000, "TD.00301", nomor_dokumen="DL-ASAL")
+        self._dl("keluaran", 12000, "TD.00301", nomor_dokumen="DL-GANTI", fg_pengganti="TD.00401",
+                 nomor_dokumen_diganti="DL-ASAL", tanggal_dokumen_diganti="2026-10-05")
+        # dokumen lain masukan yang sudah dibatalkan tidak lagi mengurangi
+        self._dl("masukan", 5000, "TD.00314", state="cancelled", status_kredit="CREDITED", masa_kredit=10,
+                 tahun_kredit=2026)
         periods = self._periods()
         october = periods["2026-10"]
         expected = {
             "keluaran_ppn": 100000, "keluaran_ppn_pungut": 100000,
-            "dl_keluaran_count": 2, "dl_keluaran_ppn": 29000, "dl_keluaran_ppn_pungut": 24000,
+            "dl_keluaran_count": 3, "dl_keluaran_ppn": 41000, "dl_keluaran_ppn_pungut": 36000,
             "retur_keluaran_count": 2, "retur_keluaran_ppn": 7000, "retur_keluaran_ppn_pungut": 6000,
             "masukan_count": 1, "masukan_ppn": 20000, "dl_masukan_count": 1, "dl_masukan_ppn": 36000,
             "retur_masukan_count": 1, "retur_masukan_ppn": 4000,
-            "keluaran_total": 122000, "masukan_total": 52000, "ppn_net": 118000 - 52000,
+            "keluaran_total": 134000, "masukan_total": 52000, "ppn_net": 130000 - 52000,
         }
         self.assertEqual({key: october[key] for key in expected}, expected)
         september = periods["2026-09"]

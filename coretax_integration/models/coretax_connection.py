@@ -227,16 +227,20 @@ class CoretaxConnection(models.Model):
         except ValueError:
             meta = {}
         if cache:
-            if versi:
-                fresh = meta.get("versi") == versi
-            else:
-                checked = fields.Datetime.to_datetime(meta.get("diperiksa") or None)
-                fresh = bool(checked) and now - checked < SPT_FORMULIR_TTL
+            checked = fields.Datetime.to_datetime(meta.get("diperiksa") or None)
+            recent = bool(checked) and now - checked < SPT_FORMULIR_TTL
+            fresh = meta.get("versi") == versi if versi else recent
             if fresh:
                 try:
-                    return json.loads(bytes(cache.raw or b""))
+                    formulir = json.loads(bytes(cache.raw or b""))
                 except (TypeError, ValueError):
                     pass
+                else:
+                    if versi and not recent:
+                        # versi cocok (dibaca dari isian terbaru): cache diperiksa lagi, jadi unggah/hapus tanpa versi
+                        # tidak mengambil ulang definisi form; ditulis paling sering sekali sehari
+                        cache.write({"description": json.dumps({"versi": versi, "diperiksa": fields.Datetime.to_string(now)})})
+                    return formulir
         formulir = fetch()
         raw = json.dumps(formulir, ensure_ascii=False, sort_keys=True).encode()
         description = json.dumps({"versi": formulir.get("versiFormulir") or None, "diperiksa": fields.Datetime.to_string(now)})

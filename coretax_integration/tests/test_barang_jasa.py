@@ -129,6 +129,23 @@ class TestBarangJasa(CoretaxTestCommon):
         self.assertEqual(line.coretax_uom_code_id, jam)
         self.assertEqual(move._coretax_line_vals()[0]["kodeSatuan"], "UM.0027")
 
+    def test_unit_code_set_later_reaches_unsent_invoices_only(self):
+        """Kode E-Faktur satuan diisi sesudah faktur dibuat (dulu dibaca saat kirim): baris faktur yang belum punya
+        e-Faktur ikut kode baru; pilihan manual dan faktur yang e-Fakturnya sudah ada tetap."""
+        unit = self.env.ref("uom.product_uom_unit")
+        kilogram = self.env.ref("l10n_id_efaktur_coretax.uom_code_0003")
+        unsent = self._line(self._invoice())
+        manual = self._line(self._invoice())
+        manual.coretax_uom_code_id = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")
+        sent_move = self._invoice()
+        self.env["coretax.faktur"].create({"move_id": sent_move.id, "state": "approved", "aksatax_id": FAKTUR_ID,
+                                           "nomor_faktur": "0400260000000001"})
+        unit.l10n_id_uom_code = kilogram
+        self.assertEqual(unsent.coretax_uom_code_id, kilogram)
+        self.assertEqual(unsent.move_id._coretax_line_vals()[0]["kodeSatuan"], "UM.0003")
+        self.assertEqual(manual.coretax_uom_code_id.code, "UM.0033")
+        self.assertEqual(self._line(sent_move).coretax_uom_code_id.code, "UM.0018")
+
     def test_old_lines_without_unit_choice_use_default(self):
         """Baris lama (kolom dibuat kosong saat upgrade) memakai satuan bawaan saat dikirim."""
         line = self._line(self._service_invoice())
@@ -226,6 +243,29 @@ class TestItemWizard(CoretaxTestCommon):
         wiz_line.item_type = "service"
         wiz_line._onchange_item_type()
         self.assertEqual(wiz_line.uom_code_id.code, "UM.0033")
+
+    def test_wizard_leaves_old_lines_without_unit_untouched(self):
+        """Baris lama (Satuan (Coretax) kosong sejak upgrade) yang tidak diubah di wizard tidak ditulis dan tidak
+        dihitung sebagai perubahan."""
+        move = self._move()
+        line = move.invoice_line_ids.filtered(lambda l: l.display_type == "product" and l.tax_ids)
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET coretax_uom_code_id = NULL WHERE id = %s", [line.id])
+        line.invalidate_recordset(["coretax_uom_code_id"])
+        wiz = self._wizard(move)
+        self.assertEqual(wiz.line_ids.uom_code_id.code, "UM.0033")  # yang akan dikirim
+        wiz.action_save()
+        self.assertFalse(line.coretax_uom_code_id)
+        self.assertNotIn("diubah pada", " ".join(move.message_ids.mapped("body")))
+
+    def test_wizard_unit_choices_follow_effective_type(self):
+        """Jenis baris kosong (ikut produk): pilihan satuan mengikuti jenis produk, jadi baris jasa bisa memilih Jam."""
+        service = self.env["product.product"].create({"name": "Jasa Lama", "type": "service"})
+        move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": service.id, "quantity": 1, "price_unit": 1000,
+                                                       "tax_ids": [(6, 0, self.tax_sale_a.ids)]})])
+        wiz_line = self._wizard(move).line_ids
+        wiz_line.item_type = False
+        self.assertEqual(wiz_line.unit_kind, "service")
 
     def test_wizard_rejects_unit_that_does_not_fit(self):
         """Baris yang dijadikan jasa harus memakai satuan jasa: Unit (UM.0018) hanya untuk barang."""
