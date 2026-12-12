@@ -123,9 +123,13 @@
                     </group>
                     <group>
                         <group>
-                            <field name="kode_dokumen_ekspor" string="Kode dokumen" invisible="sisi != 'keluaran' or kd_transaksi != 'EXPORT'"
-                                   required="sisi == 'keluaran' and kd_transaksi == 'EXPORT'"
+                            <field name="kode_dokumen_ekspor" string="Kode dokumen"
+                                   invisible="sisi != 'keluaran' or kd_transaksi != 'EXPORT' or detail_transaksi == 'TD.00313'"
+                                   required="sisi == 'keluaran' and kd_transaksi == 'EXPORT' and detail_transaksi != 'TD.00313'"
                                    readonly="state != 'draft'"/>
+                            <!-- TD.00313: kode dokumen tetap aturan DJP (OSD.00701), bukan pilihan ekspor -->
+                            <field name="kode_dokumen" string="Kode dokumen" readonly="1"
+                                   invisible="sisi != 'keluaran' or detail_transaksi != 'TD.00313'"/>
                             <field name="kode_dokumen_penyerahan" string="Kode dokumen"
                                    invisible="sisi != 'keluaran' or kd_transaksi != 'DELIVERY'"
                                    readonly="state != 'draft'" placeholder="Tidak ada"/>

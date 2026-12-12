@@ -468,6 +468,25 @@ class TestRetur(CoretaxTestCommon):
         self.assertFalse(wizard.approval_missing)
         self.assertEqual(self.env["coretax.retur"].search([("move_id", "=", credit.id)]).state, "submitted")
 
+    def test_name_match_prefill_keeps_price_identity(self):
+        """Nama baris nota kredit cocok: nilai awal tetap memenuhi harga x jumlah - diskon = DPP (diskon sebanding), dan
+        DPP tidak melebihi baris nota kredit. Dulu jumlah diambil dari nota kredit dan DPP dari saldonya: 104.100 x 1 -
+        4.115,69 != 100.000."""
+        credit = self._in_credit()  # baris "product_a", 1 x 100.000
+        item = {"brgJasa": "A", "kdBrgJasa": "000000", "namaBrgJasa": "product_a", "satuanBrgJasa": "UM.0018",
+                "hargaSatuan": 104100, "jmlBrgJasa": 3, "totalHarga": 312300, "diskon": 12345, "dpp": 299955,
+                "dppLain": 274958.75, "tarifPpn": 12, "ppn": 32995.05, "tarifPpnbm": 0, "ppnbm": 0, "cekDppLain": True}
+        zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}
+        fake, patcher = self._patch(lookup_routes(items={"approvalSign": "sig", "items": [item], "sudahDiretur": [zero]}))
+        with patcher:
+            wizard = self._wizard(credit)
+        line = wizard.line_ids
+        self.assertGreater(line.retur_dpp, 0)
+        self.assertLessEqual(line.retur_dpp, 100000)
+        self.assertAlmostEqual(104100 * line.retur_jumlah - line.retur_diskon, line.retur_dpp, places=2)
+        self.assertEqual(line.retur_jumlah, 1)
+        self.assertAlmostEqual(line.retur_diskon, round(12345 * 100000 / 299955, 2), places=2)
+
     def test_proportional_prefill_keeps_price_identity(self):
         """Nama baris nota kredit tidak cocok: nilai dibagi sebanding DPP nota kredit tanpa merusak harga x jumlah -
         diskon = DPP (jumlah dibulatkan ke bawah, DPP dihitung dari jumlah dan diskon), dan DPP tidak melebihi nota kredit."""
