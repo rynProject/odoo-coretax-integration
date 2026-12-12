@@ -8,6 +8,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import XLSX_MIME, AksaTaxError
+from ..tools.kunci import db_uuid, ringkas
 from .coretax_faktur import _parse_dt
 from .coretax_spt import _timestamp
 
@@ -476,7 +477,7 @@ class CoretaxSptTahunan(models.Model):
         connection = self.env["coretax.connection"]._for_company(self.company_id)
         return connection._spt_formulir(connection.sudo().spt_formulir_versi, lambda: self._call("spt_tahunan_formulir"))
 
-    def _isian_dokumen_galat(self, method, *args):
+    def _isian_dokumen_galat(self, method, *args, timeout_message=None):
         """Unggah/kosongkan dokumen lalu baca ulang daftarnya; galat 409/422 dikembalikan sebagai data."""
         try:
             getattr(self._client(), method)(*args)
@@ -484,6 +485,8 @@ class CoretaxSptTahunan(models.Model):
             if exc.status in ISIAN_GALAT_STATUS:
                 # Dokumen tidak punya kolom untuk ditandai: alasan penolakan (details) ikut di pesannya.
                 return {"galat": {"code": exc.code, "message": exc.full_message(), "details": exc.details or exc.data or []}}
+            if timeout_message and (exc.code == "TIMEOUT" or exc.status in ISIAN_TAK_PASTI_STATUS):
+                raise UserError(timeout_message) from exc
             raise UserError(self._friendly(exc)) from exc
         return self.isian_dokumen()
 
@@ -512,8 +515,15 @@ class CoretaxSptTahunan(models.Model):
             raise UserError(_("Berkas %s kosong.", nama))
         if len(content) > DOKUMEN_MAX_BYTES:
             raise UserError(_("Berkas %s lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.", nama))
-        return self._isian_dokumen_galat("upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
-                                         DOKUMEN_MIME.get(ext, "application/octet-stream"), str(uuid.uuid4()))
+        # Kunci dari SPT, slot, isi berkas, dan berkas yang sudah ada di slot: unggah ulang sesudah waktu habis tidak
+        # menggandakan berkas; berkas yang sama sesudah isi slotnya berubah menjadi unggahan baru.
+        existing = sorted((self._call("spt_tahunan_dokumen_pendukung", self.aksatax_id) or {}).get(jns) or [])
+        key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{ringkas(jns, content, existing)}"
+        return self._isian_dokumen_galat(
+            "upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
+            DOKUMEN_MIME.get(ext, "application/octet-stream"), key,
+            timeout_message=_("PajakMu belum memastikan unggahan ini; berkas mungkin sudah terunggah. Muat ulang daftar "
+                              "dokumen dulu sebelum mengunggah lagi."))
 
     def isian_hapus_dokumen(self, jns):
         """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""

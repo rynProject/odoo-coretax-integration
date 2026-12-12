@@ -1,9 +1,8 @@
-import uuid
-
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..tools.client import AksaTaxError
+from ..tools.kunci import ringkas
 from .coretax_faktur_masukan_sync_wizard import BULAN
 
 MIN_ALASAN = 3
@@ -50,7 +49,9 @@ class CoretaxDokumenLainCreditWizard(models.TransientModel):
             payload["alasan"] = alasan
         client = self.env["coretax.connection"]._for_company(doc.company_id)._client(doc)
         try:
-            result = client.credit_dokumen_lain(doc.aksatax_id, payload, f"{doc._idempotency_base()}-kredit-{uuid.uuid4().hex}")
+            # Kunci dari keputusan dan status kredit sebelum keputusan: kirim ulang sesudah waktu habis tidak diproses dua kali.
+            state = [doc.status_kredit or "", doc.masa_kredit or 0, doc.tahun_kredit or 0]
+            result = client.credit_dokumen_lain(doc.aksatax_id, payload, f"{doc._idempotency_base()}-kredit-{ringkas(payload, state)}")
         except AksaTaxError as exc:
             raise UserError(exc.full_message()) from exc
         doc._apply_remote(result)
