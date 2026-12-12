@@ -9,7 +9,7 @@ import requests
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
-from .common import CoretaxTestCommon
+from .common import CoretaxTestCommon, FakeResponse
 from .test_dokumen_lain import DL_ID, DokumenLainCommon
 from .test_dokumen_lain_kredit import KREDIT as DL_KREDIT, masukan_body
 from .test_faktur_masukan import FM1, FM2, KREDIT as FM_KREDIT, LIST as FM_LIST, fm_body, ok, page
@@ -186,6 +186,45 @@ class TestKunciSptTahunan(IsianCommon):
             except UserError as exc:
                 message = str(exc)
         return _key(fake), message
+
+    def _replay_routes(self, slot_after_replay):
+        """Unggah pertama dijawab sebagai putar ulang (Idempotent-Replayed); unggah berikutnya diproses biasa."""
+        listing = list(slot_after_replay)
+        posts = []
+
+        def upload(_params, _body):
+            posts.append(1)
+            if len(posts) == 1:
+                return FakeResponse(200, {"kolom": "IA1", "nama": "lk.pdf"}, headers={"Idempotent-Replayed": "true"})
+            listing.append("lk.pdf")
+            return FakeResponse(200, {"kolom": "IA1", "nama": "lk.pdf"})
+
+        routes = self._routes()
+        routes.update({("POST", f"{BASE}/dokumen-pendukung/IA1"): upload,
+                       ("GET", f"{BASE}/dokumen-pendukung"): lambda _p, _b: (200, {"berkas": {"IA1": list(listing)}})})
+        return routes
+
+    def test_replayed_upload_with_file_still_in_slot_is_not_repeated(self):
+        """Unggahan yang habis waktu ternyata tersimpan: percobaan ulang diputar ulang PajakMu dan berkasnya ada di
+        slot, jadi tidak diunggah lagi."""
+        spt = self._spt()
+        fake, patcher = self._patch(self._replay_routes(["lk.pdf"]))
+        with patcher:
+            result = spt.isian_unggah_dokumen("IA1", "lk.pdf", base64.b64encode(PDF).decode())
+        self.assertEqual(len([c for c in fake.calls if c["method"] == "POST"]), 1)
+        self.assertEqual(result["berkas"]["IA1"], ["lk.pdf"])
+
+    def test_replayed_upload_with_file_gone_is_uploaded_again_with_a_new_key(self):
+        """Unggahan lama dengan kunci yang sama pernah berhasil lalu berkasnya dihapus langsung di PajakMu: jawaban putar
+        ulang dikenali, slot dibaca ulang, dan berkas diunggah lagi dengan kunci baru."""
+        spt = self._spt()
+        fake, patcher = self._patch(self._replay_routes([]))
+        with patcher:
+            result = spt.isian_unggah_dokumen("IA1", "lk.pdf", base64.b64encode(PDF).decode())
+        posts = [c for c in fake.calls if c["method"] == "POST"]
+        self.assertEqual(len(posts), 2)
+        self.assertNotEqual(posts[0]["headers"]["Idempotency-Key"], posts[1]["headers"]["Idempotency-Key"])
+        self.assertEqual(result["berkas"]["IA1"], ["lk.pdf"])
 
     def test_upload_key_stable_until_slot_changes_from_odoo(self):
         spt = self._spt()
