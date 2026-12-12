@@ -17,4 +17,4 @@ def ringkas(*parts):
 
 
 def db_uuid(env):
-    return env["ir.config_parameter"].sudo().get_str("database.uuid", "odoo")
+    return env["ir.config_parameter"].sudo().get_param("database.uuid", "odoo")
