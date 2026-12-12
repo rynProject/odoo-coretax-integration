@@ -200,6 +200,7 @@ class CoretaxReturWizard(models.TransientModel):
         if not self.faktur_masukan_id:
             raise UserError(self.lookup_message or _("Faktur masukan asal belum ditemukan di PajakMu. Isi Nomor "
                                                      "Faktur Pajak vendor lalu klik Cari ulang."))
+        self._refresh_remainder()
         problems = []
         for line in self.line_ids:
             for field, _key, _origin in ITEM_VALUES:
@@ -214,6 +215,24 @@ class CoretaxReturWizard(models.TransientModel):
         problems += self.env["coretax.retur"]._credit_note_problems(move, self.line_ids)
         if problems:
             raise UserError("\n".join(problems))
+
+    def _refresh_remainder(self):
+        """Baca ulang barang/jasa faktur masukan dari PajakMu saat Kirim: sisa di layar bisa basi (retur lain sudah
+        terkirim sejak wizard dibuka). Nama, satuan, nilai asal, dan sisa per nomor barang diganti nilai PajakMu; nilai
+        retur isian pengguna tetap. Bila tidak terbaca, sisa di layar dipakai dan PajakMu memeriksa sisa sendiri saat
+        nota retur dibuat (lihat coretax.retur._remainder_problems)."""
+        connection = self.env["coretax.connection"]._for_company(self.move_id.company_id, raise_if_missing=False)
+        if not connection:
+            return
+        try:
+            detail = connection._client(self.move_id).retur_faktur_masukan_items(self.faktur_masukan_id)
+        except AksaTaxError:
+            return
+        fresh = {line["index"]: line for line in self._lines_from_detail(detail)}
+        for line in self.line_ids:
+            vals = fresh.get(line.index)
+            if vals:
+                line.write({key: value for key, value in vals.items() if key != "index" and not key.startswith("retur_")})
 
     def action_confirm(self):
         self.ensure_one()

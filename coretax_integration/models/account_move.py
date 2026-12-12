@@ -247,7 +247,8 @@ class AccountMove(models.Model):
                          for xmlid in ("l10n_id_tax_group_luxury_goods", "l10n_id_tax_group_stlg")}
         luxury_groups.discard(False)
         for line, val in self._coretax_efaktur_lines():
-            unit = val.get("Unit") or line.product_uom_id.name or "UNIT"
+            # Satuan (Coretax) baris, bukan kode satuan (UoM) langsung: baris jasa bersatuan barang memakai Lainnya.
+            unit = line._coretax_uom_code().code or val.get("Unit") or line.product_uom_id.name or "UNIT"
             item = {
                 "kodeObjek": (line.coretax_product_code_id.code or val.get("Code") or "000000")[:20],
                 # Opt bawaan Odoo: "A" barang, "B" jasa. Tanpa `jenis`, PajakMu menganggap semua baris BARANG.
