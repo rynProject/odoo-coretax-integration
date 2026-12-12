@@ -129,6 +129,9 @@ class AccountMove(models.Model):
                 elif bupot._bruto_rupiah() != dpp:
                     # sudah di PajakMu: jangan diubah, beri peringatan dan aktivitas pembetulan
                     bill._coretax_warn_sent_bupot(bupot, dpp)
+                else:
+                    # DPP kembali sama dengan bupot di PajakMu: peringatan pembetulan selesai
+                    bill._coretax_clear_bupot_warning(bupot)
             for bupot in active.filtered(lambda b: b.state in EDITABLE_STATES and b.tax_object_id not in groups):
                 to_delete.append((bupot, _("Bukti potong kode objek %s dihapus karena tagihan tidak lagi memuat "
                                            "PPh tersebut.", bupot.tax_object_id.code)))
@@ -136,27 +139,48 @@ class AccountMove(models.Model):
                 bupot.with_context(coretax_bupot_sync=True).unlink()
                 bill.message_post(body=note)
 
+    def _coretax_bupot_warning_summary(self, bupot):
+        return _("Pembetulan bukti potong %(code)s (%(name)s)", code=bupot.tax_object_id.code, name=bupot.name)
+
     def _coretax_warn_sent_bupot(self, bupot, new_dpp):
-        """Catat dan jadwalkan aktivitas saat DPP bupot yang sudah di PajakMu berubah."""
+        """Catat dan jadwalkan aktivitas saat DPP bupot yang sudah di PajakMu berubah. Setiap DPP baru dicatat sekali di
+        chatter bupot; aktivitas yang sudah ada diperbarui dengan angka terbaru (tidak ditambah)."""
         self.ensure_one()
-        summary = _("Pembetulan bukti potong %(code)s (%(name)s)", code=bupot.tax_object_id.code, name=bupot.name)
-        if self.activity_ids.filtered(lambda a: a.summary == summary):
-            return  # peringatan untuk bupot ini sudah ada dan belum diselesaikan
-        old_dpp = bupot.jumlah_bruto
+        if bupot.pembetulan_perlu and bupot.pembetulan_dpp == new_dpp:
+            return  # DPP ini sudah dicatat
         currency = self.company_currency_id
-        old_text = currency.format(old_dpp)
+        old_text = currency.format(bupot.jumlah_bruto)
         new_text = currency.format(new_dpp)
+        bupot.with_context(coretax_bupot_sync=True).write({"pembetulan_perlu": True, "pembetulan_dpp": new_dpp})
         bupot.message_post(body=_(
             "DPP tagihan berubah dari %(old)s menjadi %(new)s, tetapi bukti potong ini sudah ada di PajakMu "
             "dan tidak diubah otomatis.", old=old_text, new=new_text))
-        user = self.invoice_user_id or self.create_uid
-        if not user or user == self.env.ref("base.user_root"):
-            return
         note = _("DPP tagihan %(bill)s berubah dari %(old)s menjadi %(new)s, sedangkan bukti potong %(bupot)s "
                  "sudah ada di PajakMu. Lakukan pembetulan atau pembatalan bukti potong di PajakMu.",
                  bill=self.name, old=old_text, new=new_text, bupot=bupot.name)
+        summary = self._coretax_bupot_warning_summary(bupot)
+        activity = self.activity_ids.filtered(lambda a: a.summary == summary)
+        if activity:
+            activity.write({"note": note})
+            return
+        user = self.invoice_user_id or self.create_uid
+        if not user or user == self.env.ref("base.user_root"):
+            return
         self.activity_schedule("mail.mail_activity_data_todo", user_id=user.id,
                                summary=summary, note=note)
+
+    def _coretax_clear_bupot_warning(self, bupot):
+        """DPP tagihan kembali sama dengan bupot di PajakMu: aktivitas pembetulan selesai dan dicatat."""
+        self.ensure_one()
+        summary = self._coretax_bupot_warning_summary(bupot)
+        activity = self.activity_ids.filtered(lambda a: a.summary == summary)
+        if not bupot.pembetulan_perlu and not activity:
+            return
+        bupot.with_context(coretax_bupot_sync=True).write({"pembetulan_perlu": False, "pembetulan_dpp": 0})
+        message = _("DPP tagihan kembali sama dengan bukti potong di PajakMu (%s); pembetulan tidak diperlukan lagi.",
+                    self.company_currency_id.format(bupot.jumlah_bruto))
+        bupot.message_post(body=message)
+        activity.action_feedback(feedback=message)
 
     def _coretax_bupot_guard(self, action_label):
         sent = self.filtered(lambda m: m.move_type in ("in_invoice", "in_receipt")).sudo().coretax_bupot_ids.filtered(lambda b: b.origin == "bill" and b._coretax_is_at_aksatax())
