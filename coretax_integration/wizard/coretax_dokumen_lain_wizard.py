@@ -9,6 +9,7 @@ from odoo import _, fields, models
 from odoo.exceptions import UserError
 
 from ..models.coretax_dokumen_lain import (
+    DL_ATURAN_DETAIL,
     DL_DETAIL,
     DL_FG_PENGGANTI,
     DL_KD_BY_DETAIL,
@@ -78,7 +79,7 @@ CSV_NUMBER_STYLE = {";": "id", ",": "en"}
 
 SAMPLE_KELUARAN = [
     {"nomor_dokumen": "PEB-2026-001", "tanggal_dokumen": "05/10/2026", "masa_pajak": 10, "tahun_pajak": 2026,
-     "detail_transaksi": "TD.00313", "kode_dokumen": "OSD.00704", "dokumen_transaksi": "OSD.00601",
+     "detail_transaksi": "TD.00313", "kode_dokumen": "OSD.00701", "dokumen_transaksi": "OSD.00605",
      "npwp_lawan": "0000000000000000", "nama_lawan": "Google Inc", "alamat_lawan": "Mountain View, USA",
      "referensi": "INV-001", "fg_pengganti": "Tidak", "brg_jasa": "Jasa", "kd_brg_jasa": "010101",
      "nama": "Jasa pemrograman", "satuan": "UM.0033", "harga_satuan": 500000, "jumlah": 2},
@@ -98,7 +99,10 @@ INSTRUCTIONS = [
     "Transaksi (TD.00301 sampai TD.00316).",
     "Setiap nomor dokumen menjadi satu draf. Untuk TD.00312 dan TD.00313, ulangi Nomor Dokumen pada baris berikutnya "
     "(atau kosongkan) untuk menambah barang/jasa; kolom dokumen cukup diisi di baris pertama.",
-    "Jumlah DPP, PPN, dan PPnBM boleh dikosongkan bila ada barang/jasa: dihitung dari harga satuan x jumlah - diskon.",
+    "Jumlah DPP, PPN, dan PPnBM boleh dikosongkan bila ada barang/jasa: dihitung dari harga satuan x jumlah - diskon. "
+    "Jumlahnya harus rupiah bulat (DJP menolak angka di belakang koma).",
+    "Ekspor JKP (TD.00313): Dokumen Transaksi OSD.00605 dan Kode Dokumen OSD.00701. Penyerahan TD.00301: Kode Dokumen "
+    "dikosongkan. Referensi hanya untuk ekspor; pada penyerahan dan impor diabaikan karena DJP menolaknya.",
     "Tanggal: DD/MM/YYYY. NPWP Lawan 16 digit (0000000000000000 untuk luar negeri); NPWP 15 digit otomatis ditambah "
     "nol di depan. Kolom nomor, NPWP, dan kode berformat Teks: jangan diubah ke Angka, supaya nol di depan dan digit "
     "terakhir NPWP/NIK tidak hilang.",
@@ -225,6 +229,12 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
         lines = [("Detail Transaksi", code, label) for code, label in DL_DETAIL]
         lines += [("Kode Dokumen", code, label) for code, label in DL_KODE_DOKUMEN]
         lines += [("Dokumen Pengganti", code, label) for code, label in DL_FG_PENGGANTI]
+        for detail, rule in DL_ATURAN_DETAIL.items():
+            if rule.get("dokumen_transaksi"):
+                lines.append(("Aturan DJP", detail, _("Dokumen Transaksi %s", rule["dokumen_transaksi"])))
+            if "kode_dokumen" in rule:
+                lines.append(("Aturan DJP", detail, _("Kode Dokumen %s", rule["kode_dokumen"]) if rule["kode_dokumen"]
+                              else _("Kode Dokumen dikosongkan")))
         for index, line in enumerate(lines, start=1):
             for col, value in enumerate(line):
                 ref.write(index, col, value)
@@ -552,6 +562,11 @@ class CoretaxDokumenLainImportWizard(models.TransientModel):
             text = npwp_text if key == "npwp_lawan" and npwp_text is not None else _text(values.get(key))
             if text:
                 vals[key] = text.upper() if key in ("kode_dokumen", "dokumen_transaksi", "keterangan_tambahan") else text
+        if vals.get("referensi") and kd and kd != "EXPORT":
+            # DJP menolak referensi pada penyerahan dan impor; isian lain di baris tetap diimpor
+            vals.pop("referensi")
+            candidate["warnings"].append(_("Referensi diabaikan: hanya dikirim untuk ekspor, DJP menolaknya pada "
+                                           "penyerahan dan impor."))
         kode = vals.get("kode_dokumen")
         if kode and kode not in dict(DL_KODE_DOKUMEN):
             errors.append(_('Kode Dokumen "%s" tidak dikenal (OSD.00701 sampai OSD.00705).', kode))
