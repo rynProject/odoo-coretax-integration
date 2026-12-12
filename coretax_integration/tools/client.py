@@ -443,11 +443,12 @@ class AksaTaxClient:
     def upload_spt_tahunan_dokumen(self, spt_id, jns, filename, content, mimetype, idempotency_key):
         return self.request("POST", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}", idempotency_key=idempotency_key,
                             files={"file": (filename, content, mimetype)}, operation="Unggah dokumen pendukung SPT Tahunan",
-                            timeout=SPT_ISIAN_TIMEOUT)
+                            timeout=SPT_ISIAN_TIMEOUT, retry=ISIAN_RETRY_STATUSES)
 
     def delete_spt_tahunan_dokumen(self, spt_id, jns):
         return self.request("DELETE", f"/spt-tahunan/{spt_id}/dokumen-pendukung/{quote(jns, safe='')}",
-                            operation="Kosongkan dokumen pendukung SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT)
+                            operation="Kosongkan dokumen pendukung SPT Tahunan", timeout=SPT_ISIAN_TIMEOUT,
+                            retry=ISIAN_RETRY_STATUSES)
 
     def import_spt_tahunan(self, spt_id, filename, content, versi_spt, idempotency_key):
         return self.request("POST", f"/spt-tahunan/{spt_id}/impor", idempotency_key=idempotency_key,
