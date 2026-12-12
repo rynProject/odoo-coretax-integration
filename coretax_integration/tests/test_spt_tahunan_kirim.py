@@ -186,28 +186,34 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         self.assertEqual(result["params"]["type"], "success")
 
     def test_decision_and_backup_keys_are_stable_for_retries(self):
-        """Klik ulang sesudah waktu habis memakai kunci yang sama (PajakMu memutar ulang); versi isian baru = kunci baru."""
+        """Klik ulang sesudah waktu habis memakai kunci yang sama (PajakMu memutar ulang); keputusan berikutnya sesudah
+        keputusan yang berhasil mendapat kunci baru walau versi isian tidak berubah (Pertahankan isian tidak menaikkan
+        versi, jadi tanpa penghitung PajakMu memutar ulang keputusan lama selama 24 jam)."""
         from ..tools.kunci import db_uuid
         spt = self._spt(perlu_keputusan_dasar=True, cadangan_ada=True)
+        base = f"odoo-{db_uuid(self.env)}-spt-tahunan-{SPT_ID}"
+
+        def timeout(_params, _body):
+            raise requests.Timeout("lambat")
+
         keys = []
         for _attempt in range(2):
+            fake, patcher = self._patch({("POST", f"{DETAIL}/keputusan-dasar"): timeout})
+            with patcher, self.assertRaises(UserError):
+                spt.action_keep_my_data()
+            keys.append(fake.calls[0]["headers"]["Idempotency-Key"])
+        self.assertEqual(keys, [f"{base}-dasar-ISIAN_SAYA-v3-k0"] * 2)
+        for expected in (f"{base}-dasar-ISIAN_SAYA-v3-k0", f"{base}-dasar-ISIAN_SAYA-v3-k1"):
             fake, patcher = self._patch(route("keputusan-dasar", 200, {"spt": detail(perluKeputusanDasar=True)}))
             with patcher:
                 spt.action_keep_my_data()
-            keys.append(fake.calls[0]["headers"]["Idempotency-Key"])
-        self.assertEqual(keys[0], keys[1])
-        self.assertEqual(keys[0], f"odoo-{db_uuid(self.env)}-spt-tahunan-{SPT_ID}-dasar-ISIAN_SAYA-v3")
-        spt.write({"versi_spt": 4, "perlu_keputusan_dasar": True})
-        fake, patcher = self._patch(route("keputusan-dasar", 200, {"spt": detail(perluKeputusanDasar=True)}))
-        with patcher:
-            spt.action_keep_my_data()
-        self.assertNotEqual(fake.calls[0]["headers"]["Idempotency-Key"], keys[0])
-        spt.write({"cadangan_ada": True, "versi_spt": 4})
-        fake, patcher = self._patch(route("terapkan-cadangan", 200, {"spt": detail(versiSpt=5)}))
+            self.assertEqual(fake.calls[0]["headers"]["Idempotency-Key"], expected)
+        self.assertEqual(spt.versi_spt, 3)
+        spt.write({"cadangan_ada": True})
+        fake, patcher = self._patch(route("terapkan-cadangan", 200, {"spt": detail(versiSpt=3)}))
         with patcher:
             spt.action_apply_backup()
-        self.assertEqual(fake.calls[0]["headers"]["Idempotency-Key"],
-                         f"odoo-{db_uuid(self.env)}-spt-tahunan-{SPT_ID}-cadangan-v4")
+        self.assertEqual(fake.calls[0]["headers"]["Idempotency-Key"], f"{base}-cadangan-v3-k2")
 
     def test_apply_backup_needs_a_backup(self):
         spt = self._spt(cadangan_ada=False)
@@ -589,10 +595,21 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         self.assertNotIn("lanjutkanMasaBerlaku", wizard._payload())
 
     def test_idempotency_conflict_asks_to_refresh_first(self):
+        """409 IDEMPOTENCY_* bukan penolakan isi SPT: pesan ramah, bukan "ditolak PajakMu" (kirim sebelumnya mungkin
+        sudah atau masih diproses)."""
         spt = self._with_signers(self._spt())
         conflict = (409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "Idempotency-Key sudah dipakai untuk isi permintaan yang berbeda"}})
         _fake, patcher = self._patch(route("kirim", *conflict))
-        with patcher:
-            result = self._wizard(spt, agree=True).action_send()
-        self.assertEqual(result["params"]["type"], "danger")
-        self.assertIn("Segarkan SPT", result["params"]["message"])
+        with patcher, self.assertRaisesRegex(UserError, "Segarkan SPT"):
+            self._wizard(spt, agree=True).action_send()
+
+    def test_send_still_in_progress_is_not_reported_as_refused(self):
+        """Kirim ulang selagi kiriman sebelumnya (habis waktu) masih berjalan: 409 IDEMPOTENCY_IN_PROGRESS bukan
+        penolakan; pengguna diminta menunggu, SPT tidak dibaca ulang sebagai "ditolak"."""
+        spt = self._with_signers(self._spt())
+        busy = (409, {"error": {"code": "IDEMPOTENCY_IN_PROGRESS",
+                                "message": "Permintaan dengan Idempotency-Key ini masih diproses; coba lagi sebentar lagi"}})
+        fake, patcher = self._patch({**route("kirim", *busy), ("GET", DETAIL): (200, {"spt": detail()})})
+        with patcher, self.assertRaisesRegex(UserError, "masih diproses"):
+            self._wizard(spt, agree=True).action_send()
+        self.assertNotIn(("GET", DETAIL), [(c["method"], c["path"]) for c in fake.calls])
