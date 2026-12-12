@@ -308,11 +308,103 @@ class TestPphBupot(PphTestCommon):
         sent = self._teknik(bill)
         sent.write({"aksatax_id": "x-1", "state": "approved"})
         refund = self._partial_refund(bill)
-        refund.button_cancel()
         summary = "Pembetulan bukti potong %s (%s)" % (sent.tax_object_id.code, sent.name)
         self.assertEqual(len(bill.activity_ids.filtered(lambda a: a.summary == summary)), 1)
         bill._coretax_sync_bupot()
         self.assertEqual(len(bill.activity_ids.filtered(lambda a: a.summary == summary)), 1)
+        # nota kredit dibatalkan: DPP kembali sama dengan bupot di PajakMu, aktivitas pembetulan selesai (A11)
+        refund.button_cancel()
+        self.assertFalse(bill.activity_ids.filtered(lambda a: a.summary == summary))
+        bill._coretax_sync_bupot()
+        self.assertFalse(bill.activity_ids.filtered(lambda a: a.summary == summary))
+
+    # --- temuan uji staging 12 Des 2026 (A6, A7, A11) ---
+
+    def _manual_at_pajakmu(self, state):
+        bupot = self.env["coretax.bupot"].create({
+            "partner_id": self.partner_a.id, "tax_object_id": self.obj_teknik.id, "jumlah_bruto": 1_500_000,
+            "dok_nomor": "SPK/1"})
+        bupot.write({"aksatax_id": BUPOT_ID, "state": state})
+        return bupot
+
+    def test_manual_bupot_at_pajakmu_cannot_be_unlinked(self):
+        """A6: bupot manual yang masih ada di PajakMu tidak boleh dihapus dari Odoo (PajakMu tidak punya hapus bupot
+        lewat API, jadi draft-nya akan tertinggal tanpa pasangan)."""
+        bupot = self._manual_at_pajakmu("draft")
+        with self.assertRaisesRegex(UserError, "Hapus draft-nya di PajakMu"):
+            bupot.unlink()
+        bupot.state = "submitted"
+        with self.assertRaisesRegex(UserError, "Batalkan di PajakMu"):
+            bupot.unlink()
+        # sudah final di PajakMu (dibatalkan/ditolak): boleh dihapus dari Odoo
+        bupot.state = "cancelled"
+        bupot.unlink()
+        self.assertFalse(bupot.exists())
+        # belum dikirim: tetap boleh
+        new = self.env["coretax.bupot"].create({
+            "partner_id": self.partner_a.id, "tax_object_id": self.obj_teknik.id, "jumlah_bruto": 1_000,
+            "dok_nomor": "X"})
+        new.unlink()
+        self.assertFalse(new.exists())
+
+    def test_content_of_bupot_at_pajakmu_cannot_be_changed(self):
+        """A7: isi bupot yang sudah di PajakMu tidak bisa diubah lewat server (hanya readonly di tampilan); status dan
+        sinkron tetap ditulis proses sinkron."""
+        bupot = self._manual_at_pajakmu("draft")
+        with self.assertRaisesRegex(UserError, "sudah ada di PajakMu"):
+            bupot.write({"jumlah_bruto": 1_600_000})
+        with self.assertRaisesRegex(UserError, "sudah ada di PajakMu"):
+            bupot.write({"dok_nomor": "SPK/2"})
+        self.assertEqual(bupot.jumlah_bruto, 1_500_000)
+        # status/sinkron boleh
+        bupot.write({"state": "approved", "nomor_bupot": "2600000009", "last_error": False})
+        self.assertEqual(bupot.state, "approved")
+        # proses sinkron (konteks khusus) boleh menulis isi
+        bupot.with_context(coretax_bupot_sync=True).write({"jumlah_bruto": 1_700_000})
+        self.assertEqual(bupot.jumlah_bruto, 1_700_000)
+        # belum dikirim: bebas diubah
+        new = self.env["coretax.bupot"].create({
+            "partner_id": self.partner_a.id, "tax_object_id": self.obj_teknik.id, "jumlah_bruto": 1_000,
+            "dok_nomor": "X"})
+        new.write({"jumlah_bruto": 2_000})
+        self.assertEqual(new.jumlah_bruto, 2_000)
+
+    def test_sent_bupot_warning_follows_latest_dpp_and_closes(self):
+        """A11: DPP bupot di PajakMu 15.000.000. Nota kredit pertama -> 11.000.000 (catatan + aktivitas); nota kredit
+        kedua -> 7.000.000: catatan baru dan aktivitas menyebut angka terbaru; kembali 15.000.000: aktivitas ditutup."""
+        bill = self._three_lines()
+        sent = self._teknik(bill)
+        sent.write({"aksatax_id": "x-1", "state": "approved"})
+        summary = "Pembetulan bukti potong %s (%s)" % (sent.tax_object_id.code, sent.name)
+
+        def activity():
+            return bill.activity_ids.filtered(lambda a: a.summary == summary)
+
+        def plain(html):
+            return str(html or "").replace("&nbsp;", "\xa0")
+
+        def notes():
+            return [plain(m.body) for m in sent.message_ids if "DPP tagihan berubah" in (m.body or "")]
+
+        fmt = bill.company_currency_id.format
+        first = self._partial_refund(bill)
+        self.assertEqual(len(activity()), 1)
+        self.assertIn(fmt(11_000_000), plain(activity().note))
+        self.assertEqual(len(notes()), 1)
+        second = self._partial_refund(bill)
+        self.assertEqual(len(activity()), 1)
+        self.assertIn(fmt(7_000_000), plain(activity().note))
+        self.assertNotIn(fmt(11_000_000), plain(activity().note))
+        self.assertEqual(len(notes()), 2)
+        self.assertIn(fmt(7_000_000), notes()[0])
+        # sinkron ulang tanpa perubahan DPP: tidak menambah catatan
+        bill._coretax_sync_bupot()
+        self.assertEqual(len(notes()), 2)
+        # DPP kembali sama dengan bupot di PajakMu: aktivitas selesai
+        second.button_cancel()
+        first.button_cancel()
+        self.assertFalse(activity())
+        self.assertEqual(sent.jumlah_bruto, 15_000_000)
 
     def test_orphan_rejected_bupot_can_be_unlinked(self):
         bill = self._three_lines()
