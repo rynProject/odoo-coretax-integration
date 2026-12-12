@@ -1,4 +1,5 @@
-// Uji helper nilai layar Isi SPT (JS murni, tanpa Odoo): node --test coretax_integration/tests/js/
+// Uji helper nilai layar Isi SPT (JS murni, tanpa Odoo): node --test coretax_integration/tests/js/*.test.mjs
+// (Node 24 tidak lagi menerima folder sebagai argumen --test; tests/test_isian_js.py menjalankannya di suite Odoo.)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -7,6 +8,7 @@ import {
     bisaDikirim,
     bodyTabel,
     galatKolom,
+    pesanGalat,
     samaNilai,
     teksNilai,
     ubahanInduk,
@@ -68,9 +70,13 @@ test("teks, ya/tidak, pilihan", () => {
     assert.deepEqual(bacaTeks({ jenis: "pilihan", kerangka: "string" }, "TX01", ID), { nilai: "TX01" });
 });
 
-test("samaNilai: kosong = kosong, angka kosong = 0, ya/tidak menurut makna", () => {
+test("samaNilai: kosong = kosong, angka kosong bukan 0, ya/tidak menurut makna", () => {
     assert.ok(samaNilai(teks, null, ""));
-    assert.ok(samaNilai(angka, null, 0));
+    assert.ok(samaNilai(angka, null, ""));
+    // 0 di kolom kosong adalah perubahan (dulu dianggap sama, jadi 0 tidak bisa disimpan)
+    assert.ok(!samaNilai(angka, null, 0));
+    assert.ok(!samaNilai(angka, 0, null));
+    assert.ok(samaNilai(angka, 0, "0"));
     assert.ok(samaNilai(angka, "1500", 1500));
     assert.ok(!samaNilai(angka, 1500, 1500.5));
     assert.ok(samaNilai({ jenis: "yaTidak" }, true, 1));
@@ -139,4 +145,42 @@ test("galatKolom memetakan jalur induk dan baris tabel", () => {
     assert.deepEqual(g.kolom, { "MainForm.TaxRate": "Tarif tidak dikenal", "1:Amount": "Wajib diisi", "0:Name": "Terlalu panjang" });
     assert.deepEqual(g.umum, ["Lampiran VII: Belum lengkap", "Galat lain"]);
     assert.deepEqual(galatKolom({ versiSpt: 5 }), { kolom: {}, umum: [] });
+});
+
+test("angka besar tidak berubah diam-diam; di luar batas aman ditolak", () => {
+    assert.deepEqual(bacaTeks(angka, "390.367.328.425.509", ID), { nilai: 390367328425509 });
+    assert.equal(teksNilai(angka, bacaTeks(angka, "390.367.328.425.509", ID).nilai, ID), "390.367.328.425.509");
+    assert.deepEqual(bacaTeks(angka, "9.007.199.254.740.991", ID), { nilai: 9007199254740991 });
+    assert.match(bacaTeks(angka, "9.007.199.254.740.992", ID).galat, /terlalu besar/);
+    assert.match(bacaTeks(angka, "390.367.328.425.509,12", ID).galat, /tepat/);
+    // pembulatan ke sen hanya bila lebih dari 2 desimal, dengan aritmetika teks
+    assert.deepEqual(bacaTeks(angka, "1,005", ID), { nilai: 1.01 });
+    assert.deepEqual(bacaTeks(angka, "1,004", ID), { nilai: 1 });
+    assert.deepEqual(bacaTeks(angka, "99,995", ID), { nilai: 100 });
+    assert.deepEqual(bacaTeks(angka, "-0,004", ID), { nilai: 0 });
+    assert.deepEqual(bacaTeks(angka, "12,30", ID), { nilai: 12.3 });
+    assert.match(bacaTeks(angka, 2 ** 60, ID).galat, /terlalu besar/);
+});
+
+test("angka gaya Indonesia: Rp, ,-, kurung negatif, dan tanda minus tempelan", () => {
+    assert.deepEqual(bacaTeks(angka, "Rp 1.000.000", ID), { nilai: 1000000 });
+    assert.deepEqual(bacaTeks(angka, "Rp1.000.000,-", ID), { nilai: 1000000 });
+    assert.deepEqual(bacaTeks(angka, "1.000.000,-", ID), { nilai: 1000000 });
+    assert.deepEqual(bacaTeks(angka, "IDR 2.500,50", ID), { nilai: 2500.5 });
+    assert.deepEqual(bacaTeks(angka, "(1.500)", ID), { nilai: -1500 });
+    assert.deepEqual(bacaTeks(angka, "(Rp 1.500,25)", ID), { nilai: -1500.25 });
+    assert.deepEqual(bacaTeks(angka, "Rp -1.500", ID), { nilai: -1500 });
+    assert.deepEqual(bacaTeks(angka, "\u22121.500", ID), { nilai: -1500 });
+    assert.deepEqual(bacaTeks(angka, "\u20131.500", ID), { nilai: -1500 });
+    assert.deepEqual(bacaTeks(angka, "\u00a01.500\u00a0", ID), { nilai: 1500 });
+    assert.ok(bacaTeks(angka, "(1.500", ID).galat);
+    assert.ok(bacaTeks(angka, "--1.500", ID).galat);
+    assert.ok(bacaTeks(angka, "Rp", ID).galat);
+});
+
+test("pesanGalat: pesan UserError Odoo, Error biasa, dan teks", () => {
+    assert.equal(pesanGalat({ data: { message: "Isian SPT ini tidak bisa diubah" }, message: "RPC_ERROR" }),
+                 "Isian SPT ini tidak bisa diubah");
+    assert.equal(pesanGalat(new Error("Koneksi putus")), "Koneksi putus");
+    assert.equal(pesanGalat("galat"), "galat");
 });

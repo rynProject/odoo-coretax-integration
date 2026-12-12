@@ -70,7 +70,8 @@ export class IsianField extends Component {
     }
 
     get inputMode() {
-        return { angka: "decimal", tahun: "numeric" }[this.def.jenis] || "text";
+        // Kolom angka bisa negatif (mis. koreksi fiskal): papan angka desimal iOS tidak punya tanda minus, jadi teks.
+        return { tahun: "numeric" }[this.def.jenis] || "text";
     }
 
     get panjangMaks() {
