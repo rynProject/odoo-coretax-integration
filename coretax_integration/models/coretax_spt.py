@@ -132,8 +132,9 @@ class CoretaxSpt(models.Model):
         if self.aksatax_id:
             raise UserError(_("SPT ini sudah dibuat di PajakMu. Segarkan untuk memperbarui statusnya."))
         try:
-            # Satu konsep per perusahaan, jenis, dan masa: membuat ulang sesudah waktu habis tidak membuat konsep kedua.
-            key = f"odoo-{db_uuid(self.env)}-spt-{self.company_id.id}-{self.jenis}-{self.masa}-{self.tahun}"
+            # Kunci per SPT Odoo: membuat ulang sesudah waktu habis tidak membuat konsep kedua; SPT yang dihapus lalu dibuat
+            # lagi di Odoo mendapat konsep baru, bukan jawaban lama (konsep yang mungkin sudah dihapus) yang diputar ulang.
+            key = f"odoo-{db_uuid(self.env)}-spt-{self.id}-{self.company_id.id}-{self.jenis}-{self.masa}-{self.tahun}"
             result = self._client().create_spt(self.jenis, self.masa, self.tahun, key)
         except AksaTaxError as exc:
             if exc.code in ("NOT_SUPPORTED", "NOT_FOUND"):
