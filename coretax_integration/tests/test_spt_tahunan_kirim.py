@@ -185,6 +185,30 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         self.assertIn("12 isian dibawa", result["params"]["message"])
         self.assertEqual(result["params"]["type"], "success")
 
+    def test_decision_and_backup_keys_are_stable_for_retries(self):
+        """Klik ulang sesudah waktu habis memakai kunci yang sama (PajakMu memutar ulang); versi isian baru = kunci baru."""
+        from ..tools.kunci import db_uuid
+        spt = self._spt(perlu_keputusan_dasar=True, cadangan_ada=True)
+        keys = []
+        for _attempt in range(2):
+            fake, patcher = self._patch(route("keputusan-dasar", 200, {"spt": detail(perluKeputusanDasar=True)}))
+            with patcher:
+                spt.action_keep_my_data()
+            keys.append(fake.calls[0]["headers"]["Idempotency-Key"])
+        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(keys[0], f"odoo-{db_uuid(self.env)}-spt-tahunan-{SPT_ID}-dasar-ISIAN_SAYA-v3")
+        spt.write({"versi_spt": 4, "perlu_keputusan_dasar": True})
+        fake, patcher = self._patch(route("keputusan-dasar", 200, {"spt": detail(perluKeputusanDasar=True)}))
+        with patcher:
+            spt.action_keep_my_data()
+        self.assertNotEqual(fake.calls[0]["headers"]["Idempotency-Key"], keys[0])
+        spt.write({"cadangan_ada": True, "versi_spt": 4})
+        fake, patcher = self._patch(route("terapkan-cadangan", 200, {"spt": detail(versiSpt=5)}))
+        with patcher:
+            spt.action_apply_backup()
+        self.assertEqual(fake.calls[0]["headers"]["Idempotency-Key"],
+                         f"odoo-{db_uuid(self.env)}-spt-tahunan-{SPT_ID}-cadangan-v4")
+
     def test_apply_backup_needs_a_backup(self):
         spt = self._spt(cadangan_ada=False)
         with self.assertRaisesRegex(UserError, "Tidak ada isian cadangan"):
@@ -337,9 +361,10 @@ class TestSptTahunanKirim(CoretaxTestCommon):
                                    "details": [{"id": "wajib:L1", "label": "Lampiran I terisi", "status": "gagal", "detail": "3 kolom wajib kosong."},
                                                {"id": "tersimpan", "label": "Perubahan tersimpan", "status": "gagal"}]}})
         _fake, patcher = self._patch(route("kirim", *refusal))
-        with patcher, self.assertRaises(UserError) as ctx:
-            wizard.action_send()
-        message = str(ctx.exception)
+        with patcher:
+            result = wizard.action_send()
+        message = result["params"]["message"]
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("danger", True))
         self.assertIn("belum bisa dikirim", message)
         self.assertIn("• Lampiran I terisi: 3 kolom wajib kosong.", message)
         self.assertIn("• Perubahan tersimpan", message)
@@ -349,8 +374,9 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         spt = self._with_signers(self._spt())
         refusal = (409, {"error": {"code": "VERSI_BERUBAH", "message": "SPT ini sudah diubah di sesi lain. Muat ulang data terbaru, lalu simpan lagi."}})
         _fake, patcher = self._patch(route("kirim", *refusal))
-        with patcher, self.assertRaisesRegex(UserError, "diubah di sesi lain"):
-            self._wizard(spt, agree=True).action_send()
+        with patcher:
+            result = self._wizard(spt, agree=True).action_send()
+        self.assertIn("diubah di sesi lain", result["params"]["message"])
 
     def test_send_timeout_says_it_may_have_arrived_and_resending_is_safe(self):
         spt = self._with_signers(self._spt())
@@ -359,6 +385,23 @@ class TestSptTahunanKirim(CoretaxTestCommon):
                 self.assertRaisesRegex(UserError, "mungkin sudah sampai ke DJP"):
             wizard.action_send()
         self.assertEqual(spt.stage, "DRAF")
+
+    def test_send_refused_by_pajakmu_rereads_the_spt_and_explains_the_next_step(self):
+        """PajakMu menolak kiriman (409/422): SPT dibaca ulang dan disimpan (tombol keputusan data DJP muncul), lalu
+        notifikasi, bukan galat yang membatalkan pembaruan status."""
+        spt = self._with_signers(self._spt())
+        wizard = self._wizard(spt, agree=True)
+        refusal = (409, {"error": {"code": "KEPUTUSAN_DASAR_BELUM",
+                                   "message": "Data dari DJP berubah. Pilih sumber data sebelum menyimpan."}})
+        fake, patcher = self._patch({**route("kirim", *refusal),
+                                     ("GET", DETAIL): (200, {"spt": detail(perluKeputusanDasar=True)})})
+        with patcher:
+            result = wizard.action_send()
+        self.assertIn(("GET", DETAIL), [(c["method"], c["path"]) for c in fake.calls])
+        self.assertTrue(spt.perlu_keputusan_dasar)
+        self.assertEqual((result["params"]["type"], result["params"]["sticky"]), ("danger", True))
+        self.assertIn("Data dari DJP berubah", result["params"]["message"])
+        self.assertIn("Pakai data DJP terbaru", result["params"]["message"])
 
     def test_send_never_carries_nik_or_passphrase(self):
         self.assertFalse([f for f in self.env["coretax.spt.tahunan.signer"]._fields if "nik" in f or "passphrase" in f])
@@ -549,5 +592,7 @@ class TestSptTahunanKirim(CoretaxTestCommon):
         spt = self._with_signers(self._spt())
         conflict = (409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "Idempotency-Key sudah dipakai untuk isi permintaan yang berbeda"}})
         _fake, patcher = self._patch(route("kirim", *conflict))
-        with patcher, self.assertRaisesRegex(UserError, "Segarkan SPT"):
-            self._wizard(spt, agree=True).action_send()
+        with patcher:
+            result = self._wizard(spt, agree=True).action_send()
+        self.assertEqual(result["params"]["type"], "danger")
+        self.assertIn("Segarkan SPT", result["params"]["message"])

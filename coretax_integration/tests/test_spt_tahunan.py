@@ -109,6 +109,22 @@ class TestSptTahunan(CoretaxTestCommon):
         self.assertIn("ditautkan", result["params"]["message"])
         self.assertIn("BUT", result["params"]["message"])
 
+    def test_create_wizard_opens_the_spt_that_already_exists_in_pajakmu(self):
+        """PajakMu: "SPT Tahunan Badan tahun pajak 2025 sudah dibuat" (409 SPT_TAHUNAN_SUDAH_ADA, details.id): SPT itu
+        dibaca dari PajakMu lalu dibuka, juga bila belum ada di Odoo (mis. dibuat langsung di PajakMu)."""
+        wizard = self.env["coretax.spt.tahunan.create.wizard"].create({})
+        exists = (409, {"error": {"code": "SPT_TAHUNAN_SUDAH_ADA", "message": "SPT Tahunan Badan tahun pajak 2025 sudah "
+                                  "dibuat. Buka SPT itu untuk melanjutkan.", "details": {"id": SPT_ID}}})
+        fake, patcher = self._patch({("POST", "/spt-tahunan"): exists,
+                                     ("GET", f"/spt-tahunan/{SPT_ID}"): (200, {"spt": tahunan("DRAF")})})
+        with patcher:
+            result = wizard.action_create()
+        rec = self.Spt.search([("aksatax_id", "=", SPT_ID)])
+        self.assertEqual(rec.stage, "DRAF")
+        self.assertIn("sudah ada", result["params"]["message"])
+        target = result["params"]["next"]
+        self.assertEqual((target["res_model"], target["res_id"]), ("coretax.spt.tahunan", rec.id))
+
     def test_create_wizard_shows_pajakmu_refusal(self):
         wizard = self.env["coretax.spt.tahunan.create.wizard"].create({})
         refusal = (422, {"error": {"code": "SPT_TAHUNAN_BELUM_BERAKHIR", "message": "Tahun buku Januari–Desember 2026 belum berakhir."}})

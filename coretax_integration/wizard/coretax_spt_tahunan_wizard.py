@@ -40,13 +40,25 @@ class CoretaxSptTahunanCreateWizard(models.TransientModel):
         try:
             result = connection._client().create_spt_tahunan(payload, f"odoo-spt-tahunan-buat-{uuid.uuid4().hex}")
         except AksaTaxError as exc:
-            raise UserError(Spt._friendly(exc)) from exc
+            existing = (exc.data or {}).get("id") if exc.code == "SPT_TAHUNAN_SUDAH_ADA" else None
+            if not existing:
+                raise UserError(Spt._friendly(exc)) from exc
+            # SPT tahun itu sudah ada di PajakMu (mungkin belum di Odoo, mis. dibuat langsung di PajakMu): baca lalu buka.
+            try:
+                row = (connection._client().get_spt_tahunan(existing) or {}).get("spt") or {}
+            except AksaTaxError as read_exc:
+                raise UserError(exc.full_message()) from read_exc
+            spt = Spt._upsert(connection.company_id, row)
+            return self._open(spt, _("%s sudah ada di PajakMu, jadi tidak dibuat lagi. SPT itu dibaca dan dibuka.", spt.name))
         spt = Spt._upsert(connection.company_id, result.get("spt") or {})
         message = _("%s dibuat di PajakMu. DJP menyiapkan konsepnya; segarkan sampai tahapnya siap dimuat.", spt.name)
         if result.get("ditautkan"):
             message = _("%s sudah ada di PajakMu dan ditautkan, bukan dibuat ulang.", spt.name)
         if result.get("butBeda"):
             message += " " + _("Status BUT SPT yang ada berbeda dari pilihanmu; periksa di PajakMu.")
+        return self._open(spt, message)
+
+    def _open(self, spt, message):
         form = {"type": "ir.actions.act_window", "res_model": "coretax.spt.tahunan", "res_id": spt.id,
                 "view_mode": "form", "views": [(False, "form")]}
         return {"type": "ir.actions.client", "tag": "display_notification",
@@ -226,6 +238,8 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
                         "res_id": self.id, "view_mode": "form", "views": [(False, "form")], "target": "new"}
             if exc.code == "TIMEOUT":
                 raise UserError(SEND_TIMEOUT_MESSAGE) from exc
+            if exc.status in (409, 422):
+                return self._refused(exc)
             raise UserError(spt._friendly(exc)) from exc
         spt._apply_spt(result.get("spt") or {})
         if spt.stage == "TERKIRIM":
@@ -233,6 +247,20 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
         else:
             message = _("%(spt)s: %(tahap)s.", spt=spt.name, tahap=dict(spt._fields["stage"].selection).get(spt.stage, spt.stage))
         return spt._notify(message, kind="success" if spt.stage != "TOLAK" else "danger", sticky=spt.stage == "TOLAK")
+
+
+    def _refused(self, exc):
+        """PajakMu menolak kiriman (mis. data DJP berubah): SPT dibaca ulang dan disimpan supaya tombol keputusan yang
+        tepat muncul, lalu notifikasi (galat membatalkan pembaruan status itu)."""
+        spt = self.spt_id
+        try:
+            spt._apply_spt((spt._client().get_spt_tahunan(spt.aksatax_id) or {}).get("spt") or {})
+        except AksaTaxError:
+            pass
+        step = spt._send_blocked_reason() if not spt.can_send else _(
+            "Segarkan SPT ini dan periksa isiannya, lalu kirim lagi.")
+        return spt._notify(_("Kirim %(spt)s ditolak PajakMu: %(pesan)s %(langkah)s", spt=spt.name,
+                             pesan=spt._friendly(exc), langkah=step), kind="danger", sticky=True)
 
 
 class CoretaxSptTahunanBillingWizard(models.TransientModel):
