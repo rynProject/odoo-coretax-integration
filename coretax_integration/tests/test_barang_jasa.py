@@ -169,6 +169,10 @@ class TestBarangJasa(CoretaxTestCommon):
 
     # ── migrasi x.0.1.21.0 (temuan A17, A13) ─────────────────────────
     def _migrate_1210(self):
+        # migrasi hanya untuk perusahaan Indonesia; perusahaan uji Odoo 16-18 bisa tanpa negara
+        company = self.company_data["company"].partner_id
+        if not company.country_id:
+            company.country_id = self.env.ref("base.id")
         # folder migrasi berawalan seri Odoo (20.0.1.21.0, 19.0.1.21.0, ...)
         [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.21.0", "post-migration.py"))
         spec = importlib.util.spec_from_file_location("coretax_integration_migration_1210", path)
@@ -204,9 +208,12 @@ class TestBarangJasa(CoretaxTestCommon):
         goods_unit = self._line(self._invoice())
         service_unit = self._line(self._service_invoice())
         service_hours = self._line(self._service_invoice())
-        service_hours.product_uom_id = hours
         goods_hours = self._line(self._invoice())
-        goods_hours.product_uom_id = hours
+        # Odoo 16-18 menolak UoM beda kategori dari produk lewat ORM: dipasang langsung, seperti data lama
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET product_uom_id = %s WHERE id IN %s",
+                            [hours.id, (service_hours.id, goods_hours.id)])
+        (service_hours | goods_hours).invalidate_recordset()
         follows_product = self._line(self._service_invoice())
         follows_product.coretax_item_type = False
         lines = goods_unit | service_unit | service_hours | goods_hours | follows_product
