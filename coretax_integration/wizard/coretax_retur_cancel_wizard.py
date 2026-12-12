@@ -33,8 +33,11 @@ class CoretaxReturCancelWizard(models.TransientModel):
         try:
             result = connection._client(retur).cancel_retur(retur.aksatax_id, alasan, key)
         except AksaTaxError as exc:
+            # notifikasi, bukan galat: galat membatalkan transaksi beserta keterangan yang disimpan di nota retur
             retur.write({"last_error": exc.full_message()})
-            raise UserError(exc.full_message()) from exc
+            return {"type": "ir.actions.client", "tag": "display_notification",
+                    "params": {"title": _("Pembatalan nota retur gagal"), "message": exc.full_message(),
+                               "type": "danger", "sticky": True, "next": {"type": "ir.actions.act_window_close"}}}
         retur.write({
             "state": REMOTE_RETUR_STATES.get((result.get("status") or "").upper(), "cancel_requested"),
             "last_error": False, "alasan_batal": alasan, "cancel_attempt": retur.cancel_attempt + 1,
