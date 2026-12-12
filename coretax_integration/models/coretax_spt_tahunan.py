@@ -42,6 +42,8 @@ ISIAN_TEKS_MAX = 2000
 ISIAN_BARIS_MAX = 500
 # Batas tambahan sebelum memanggil PajakMu: jumlah dan panjang kunci per simpan, dan angka yang masih tepat di JavaScript.
 ISIAN_KUNCI_MAX = 2000
+# Sel per simpan tabel (semua baris): 500 baris x 40 kolom
+ISIAN_SEL_MAX = 20000
 ISIAN_KUNCI_PANJANG_MAX = 200
 ISIAN_ANGKA_MAX = 2 ** 53 - 1
 # Galat simpan yang dikembalikan ke layar sebagai data (versi berubah, terkunci, validasi per kolom).
@@ -518,6 +520,9 @@ class CoretaxSptTahunan(models.Model):
             raise UserError(_("Tidak ada baris yang berubah."))
         if len(baris) > ISIAN_BARIS_MAX or len(hapus) > ISIAN_BARIS_MAX:
             raise UserError(_("Paling banyak %s baris per simpan. Simpan sebagian dulu.", ISIAN_BARIS_MAX))
+        if sum(len(row.get("nilai") or {}) for row in baris if isinstance(row, dict)
+               and isinstance(row.get("nilai"), dict)) > ISIAN_SEL_MAX:
+            raise UserError(_("Paling banyak %s sel per simpan tabel. Simpan sebagian dulu.", ISIAN_SEL_MAX))
         for row in baris:
             if not (isinstance(row, dict) and set(row) <= {"id", "versi", "nilai"} and self._isian_nilai_valid(row.get("nilai"))
                     and isinstance(row.get("id", ""), str)
@@ -548,7 +553,12 @@ class CoretaxSptTahunan(models.Model):
             raise UserError(self._friendly(exc)) from exc
         # perubahan slot terkonfirmasi: unggahan berikutnya (berkas yang sama sekalipun) memakai kunci baru
         self.sudo().write({"dokumen_seq": self.dokumen_seq + 1})
-        return self.isian_dokumen()
+        try:
+            return self.isian_dokumen()
+        except UserError as exc:
+            # galat di sini membatalkan kenaikan urutan dan menyebut tindakan yang berhasil gagal: cukup catatan
+            return {"catatan": _("Perubahan dokumen tersimpan di PajakMu, tetapi daftar berkas belum terbaca (%s). "
+                                 "Daftar dibaca ulang.", exc.args[0] if exc.args else "")}
 
     def isian_dokumen(self):
         """Nama berkas dokumen pendukung per slot (dibaca langsung dari PajakMu)."""
@@ -591,8 +601,8 @@ class CoretaxSptTahunan(models.Model):
         return self._isian_dokumen_galat(
             "upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
             DOKUMEN_MIME.get(ext, "application/octet-stream"), key,
-            timeout_message=_("PajakMu belum memastikan unggahan ini; berkas mungkin sudah terunggah. Muat ulang daftar "
-                              "dokumen dulu sebelum mengunggah lagi."))
+            timeout_message=_("PajakMu belum memastikan unggahan ini; berkas mungkin sudah terunggah. Daftar dokumen "
+                              "dibaca ulang: periksa dulu sebelum mengunggah lagi."))
 
     def isian_hapus_dokumen(self, jns):
         """Kosongkan satu slot dokumen pendukung (semua berkasnya)."""
@@ -603,8 +613,8 @@ class CoretaxSptTahunan(models.Model):
         self._isian_kunci()
         return self._isian_dokumen_galat(
             "delete_spt_tahunan_dokumen", self.aksatax_id, jns,
-            timeout_message=_("PajakMu belum memastikan penghapusan ini; berkasnya mungkin sudah terhapus. Muat ulang "
-                              "daftar dokumen dulu."))
+            timeout_message=_("PajakMu belum memastikan penghapusan ini; berkasnya mungkin sudah terhapus. Daftar "
+                              "dokumen dibaca ulang: periksa dulu sebelum mencoba lagi."))
 
     def isian_buka(self):
         """Isian dan definisi form untuk layar Isi SPT. Isian tidak disimpan di Odoo; kepala SPT diperbarui."""

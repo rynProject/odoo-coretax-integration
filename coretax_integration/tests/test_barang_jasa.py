@@ -25,6 +25,14 @@ class TestBarangJasa(CoretaxTestCommon):
     def _line(self, move):
         return move.invoice_line_ids.filtered(lambda l: l.display_type == "product")
 
+    def test_unit_choices_follow_effective_type_on_invoice_line(self):
+        """Jenis baris kosong (ikut produk): pilihan Satuan (Coretax) di baris faktur mengikuti jenis produk."""
+        line = self._line(self._service_invoice())
+        line.coretax_item_type = False
+        self.assertEqual(line.coretax_unit_kind, "service")
+        line.coretax_item_type = "goods"
+        self.assertEqual(line.coretax_unit_kind, "goods")
+
     def test_kind_filled_from_xmlid(self):
         Code = self.env["l10n_id_efaktur_coretax.product.code"]
         self.assertEqual(self.code_service.coretax_kind, "service")

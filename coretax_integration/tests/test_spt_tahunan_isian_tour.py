@@ -5,7 +5,7 @@ import requests
 
 from odoo.tests import HttpCase, tagged
 
-from .common import FakeAksaTax, FakeResponse, spt_isian
+from .common import FakeAksaTax, FakeResponse, spt_formulir, spt_isian
 from .test_spt_tahunan_isian import BASE, IsianCommon
 
 REAL_REQUEST = requests.Session.request
@@ -64,12 +64,18 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
             return 200, {"berkas": {"IA1": list(berkas), "IJ": []}}
 
         def unggah(_params, _body):
+            # unggahan sampai di PajakMu tetapi jawabannya habis waktu (lambat: tour memeriksa pengaman tutup layar)
+            time.sleep(2)
             berkas.append("lk.pdf")
-            return 200, {"kolom": "IA1", "nama": "lk.pdf"}
+            raise requests.Timeout("lambat")
 
         def hapus(_params, _body):
             berkas.clear()
             return 200, {"kolom": "IA1", "nama": None}
+
+        def tabel_lambat(_params, _body):
+            time.sleep(2)  # simpan tabel lambat: tour memeriksa Rinci nonaktif selama menyimpan
+            return simpan(8)
 
         def lambat(_params, _body):
             time.sleep(2)  # simpan lambat: tour memeriksa isian terkunci selama menyimpan
@@ -81,11 +87,20 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
         terbaru["induk"].update({"MainForm.TaxRate": "A", "MainForm.FgL7": 0})
         tanggal = FakeResponse(422, {"error": {"code": "VALIDATION", "message": "Isian tidak valid", "details": [
             {"path": "baris.0.nilai.Date", "message": "Tanggal wajib untuk fasilitas"}]}})
-        routes = self._routes()
+        # isian dan kolom tabel berjenis pilihan di lampiran: tampil sebagai daftar pilihan, bukan teks bebas
+        formulir = spt_formulir()
+        l7 = next(lamp for lamp in formulir["lampiran"] if lamp["kode"] == "L7")
+        l7["isian"].append({"kunci": "L7FormData.Kind", "label": "Jenis fasilitas", "jenis": "pilihan",
+                            "kerangka": "string", "hitung": False, "bacaSaja": False, "pilihan": "tarif"})
+        l7["tabel"][0]["kolom"].append({"kunci": "Kind", "label": "Jenis", "jenis": "pilihan", "kerangka": "string",
+                                        "wajib": False, "hitung": False, "ringkas": True, "bisaDiubah": True,
+                                        "pilihan": "tarif"})
+        routes = self._routes(formulir=formulir)
         routes.update({
             ("GET", f"{BASE}/isian"): urut((200, {"isian": spt_isian()}), (200, {"isian": terbaru})),
-            ("PUT", f"{BASE}/induk"): urut(lambat, conflict, simpan(7, **{"MainForm.FgL7": 1})),
-            ("PUT", f"{BASE}/tabel"): urut(tanggal, simpan(8), simpan(9)),
+            ("PUT", f"{BASE}/induk"): urut(lambat, conflict, simpan(7, **{"MainForm.FgL7": 1}),
+                                           simpan(10, **{"L7FormData.Note": "Catatan baru"})),
+            ("PUT", f"{BASE}/tabel"): urut(tanggal, tabel_lambat, simpan(9)),
             ("GET", f"{BASE}/dokumen-pendukung"): dokumen,
             ("POST", f"{BASE}/dokumen-pendukung/IA1"): unggah,
             ("DELETE", f"{BASE}/dokumen-pendukung/IA1"): hapus,
@@ -95,7 +110,8 @@ class TestSptTahunanIsianTour(IsianCommon, HttpCase):
         induk = [c["json"] for c in fake.calls if c["method"] == "PUT" and c["path"] == f"{BASE}/induk"]
         self.assertEqual(induk, [{"versiSpt": 3, "nilai": {"MainForm.TaxRate": "B"}},
                                  {"versiSpt": 4, "nilai": {"MainForm.FgL7": 1}},
-                                 {"versiSpt": 6, "nilai": {"MainForm.FgL7": 1}}])
+                                 {"versiSpt": 6, "nilai": {"MainForm.FgL7": 1}},
+                                 {"versiSpt": 9, "nilai": {"L7FormData.Note": "Catatan baru"}}])
         tabel = [c["json"] for c in fake.calls if c["method"] == "PUT" and c["path"] == f"{BASE}/tabel"]
         self.assertEqual(tabel, [
             {"versiSpt": 7, "bagian": "L7FormData.List", "baris": [{"nilai": {"Name": "PT B", "Amount": 1500}}], "hapus": []},

@@ -54,8 +54,10 @@
             <xpath expr="//field[@name='invoice_line_ids']/tree/field[@name='tax_ids']" position="after">
                 <field name="coretax_item_type" string="Jenis (Coretax)" optional="show" attrs="{'column_invisible': [('parent.move_type', '!=', 'out_invoice')]}" />
                 <field name="coretax_product_code_id" string="Kode barang/jasa (Coretax)" optional="show" domain="[('coretax_kind', '=', coretax_item_type)] if coretax_item_type else []" options="{'no_create': True}" attrs="{'column_invisible': [('parent.move_type', '!=', 'out_invoice')]}" />
-                <!-- satuan khusus jasa UM.0023-UM.0031, Lainnya UM.0033 untuk keduanya (satuanCocokJenis PajakMu) -->
-                <field name="coretax_uom_code_id" string="Satuan (Coretax)" optional="show" options="{'no_create': True}" domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if coretax_item_type == 'service' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]" attrs="{'column_invisible': [('parent.move_type', '!=', 'out_invoice')]}" />
+                <!-- satuan khusus jasa UM.0023-UM.0031, Lainnya UM.0033 untuk keduanya (satuanCocokJenis PajakMu);
+                     jenis efektif: pilihan baris atau jenis produk bila kosong -->
+                <field name="coretax_unit_kind" invisible="1"/>
+                <field name="coretax_uom_code_id" string="Satuan (Coretax)" optional="show" options="{'no_create': True}" domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if coretax_unit_kind == 'service' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]" attrs="{'column_invisible': [('parent.move_type', '!=', 'out_invoice')]}" />
                 <field name="coretax_tax_object_id" string="Kode objek" optional="show" options="{'no_create': True}" attrs="{'column_invisible': [('parent.move_type', 'not in', ['in_invoice', 'in_receipt', 'in_refund'])]}" />
             </xpath>
             <xpath expr="//div[@name='button_box']" position="after">

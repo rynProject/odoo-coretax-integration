@@ -7,6 +7,7 @@ from . import test_pph_bupot
 from . import test_efaktur_fase1
 from . import test_efaktur_fase2
 from . import test_retur
+from . import test_retur_tour
 from . import test_api_pajakmu
 from . import test_persetujuan
 from . import test_relink_nomor

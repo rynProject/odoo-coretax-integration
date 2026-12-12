@@ -2,6 +2,7 @@ import base64
 import json
 
 from freezegun import freeze_time
+from psycopg2 import errors as pg_errors
 
 import requests
 from unittest.mock import patch
@@ -74,6 +75,20 @@ class TestSptTahunanIsianClient(CoretaxTestCommon):
                 with patcher, patch("time.sleep"), self.assertRaises(AksaTaxError):
                     self.connection._client().save_spt_tahunan_induk(SPT_ID, 3, {"MainForm.TaxRate": "B"})
                 self.assertEqual(len(fake.calls), 1)
+
+    def test_upload_and_delete_dokumen_are_not_retried_on_502_503_504(self):
+        """Unggah/kosongkan bisa sudah diproses PJAP walau jawabannya 5xx: tidak diulang otomatis (dua kali 180 detik
+        melewati batas waktu worker Odoo)."""
+        for status in (502, 503, 504):
+            answer = FakeResponse(status, {"error": {"code": "PJAP_TIMEOUT", "message": "Mitra PJAP tidak merespons"}})
+            for method, verb, args in (
+                    ("upload_spt_tahunan_dokumen", "POST", (SPT_ID, "IA1", "lk.pdf", b"%PDF-1.4", "application/pdf", "k")),
+                    ("delete_spt_tahunan_dokumen", "DELETE", (SPT_ID, "IA1"))):
+                with self.subTest(status=status, method=method):
+                    fake, patcher = self._patch({(verb, f"{BASE}/dokumen-pendukung/IA1"): answer})
+                    with patcher, patch("time.sleep"), self.assertRaises(AksaTaxError):
+                        getattr(self.connection._client(), method)(*args)
+                    self.assertEqual(len(fake.calls), 1)
 
     def test_delete_dokumen_uses_upload_timeout(self):
         fake, _result = self._run({("DELETE", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": None})},
@@ -224,18 +239,30 @@ class TestSptTahunanIsian(IsianCommon):
         self.assertEqual(connection_writes, [])
         self.assertFalse([vals for vals in attachment_writes if {"raw", "datas"} & vals.keys()])
 
-    def test_version_match_keeps_the_day_check_fresh(self):
-        """Buka layar dengan versi yang cocok memperbarui tanda periksa cache: unggah/hapus (tanpa versi) sesudah sehari
-        tidak mengambil ulang definisi form yang besar."""
+    def test_versioned_cache_is_rechecked_after_a_day(self):
+        """Versi cocok tetapi cache lebih dari sehari: definisi form diambil ulang (PajakMu bisa mengubah form tanpa
+        menaikkan versi); unggah/hapus (tanpa versi) sesudahnya memakai cache yang baru diperiksa."""
         spt = self._spt()
         fake, patcher = self._patch(self._routes())
         with patcher:
             with freeze_time("2026-12-12 08:00:00"):
                 spt.isian_buka()
+                spt.isian_buka()
             with freeze_time("2026-12-14 08:00:00"):
                 spt.isian_buka()
                 spt._isian_formulir()
+        self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 2)
+
+    def test_form_cache_is_not_listed_on_the_connection(self):
+        """Cache definisi form tidak tampil sebagai lampiran di chatter koneksi, dan tetap dipakai."""
+        spt = self._spt()
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            spt.isian_buka()
+            spt.isian_buka()
         self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
+        self.assertFalse(self.env["ir.attachment"].search(
+            [("res_model", "=", "coretax.connection"), ("res_id", "=", self.connection.id)]))
 
     def test_old_pajakmu_shows_upgrade_message(self):
         spt = self._spt()
@@ -310,8 +337,11 @@ class TestSptTahunanIsianSimpan(IsianCommon):
                              ("isian_simpan_induk", (3, {"MainForm.TaxRate": "B"}))):
             with self.subTest(method=method):
                 path = f"{BASE}/tabel" if method == "isian_simpan_tabel" else f"{BASE}/induk"
-                with patch("time.sleep"), self.assertRaisesRegex(UserError, "mungkin sudah tersimpan.*Muat ulang"):
-                    self._call({("PUT", path): answer}, spt, method, *args)
+                fake, patcher = self._patch({("PUT", path): answer})
+                with patcher, patch("time.sleep"), self.assertRaisesRegex(UserError, "mungkin sudah tersimpan.*Muat ulang"):
+                    getattr(spt, method)(*args)
+                # PajakMu dipanggil sekali: simpan yang mungkin sudah diproses tidak diulang otomatis
+                self.assertEqual(len([c for c in fake.calls if c["method"] == "PUT"]), 1)
 
     def test_locked_spt_is_returned_as_data(self):
         spt = self._spt()
@@ -384,6 +414,21 @@ class TestSptTahunanIsianDokumen(IsianCommon):
             ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {jns: [nama]}}),
         })
         return self._call(routes, spt, "isian_unggah_dokumen", jns, nama, base64.b64encode(isi).decode())
+
+    def test_confirmed_upload_with_unreadable_list_is_not_an_error(self):
+        """Unggahan terkonfirmasi tetapi daftar berkas gagal dibaca sesudahnya: bukan galat (urutan dokumen tetap naik,
+        jadi berkas yang sama sesudahnya unggahan baru), dengan catatan supaya daftar dibaca ulang."""
+        spt = self._spt()
+        routes = self._routes()
+        routes.update({
+            ("POST", f"{BASE}/dokumen-pendukung/IA1"): (200, {"kolom": "IA1", "nama": "lk.pdf"}),
+            ("GET", f"{BASE}/dokumen-pendukung"): FakeResponse(503, {"error": {"code": "UNAVAILABLE", "message": "Sibuk"}}),
+        })
+        with patch("time.sleep"):
+            _fake, result = self._call(routes, spt, "isian_unggah_dokumen", "IA1", "lk.pdf", base64.b64encode(PDF).decode())
+        self.assertEqual(spt.dokumen_seq, 1)
+        self.assertIn("tersimpan", result["catatan"])
+        self.assertNotIn("galat", result)
 
     def _refused(self, spt, jns, nama, isi, pattern):
         fake, patcher = self._patch(self._routes())
@@ -507,6 +552,43 @@ class TestSptTahunanIsianPenjagaan(IsianCommon):
               ("isian_simpan_tabel", (3, "L7FormData.List", [{"nilai": {"Name": "PT B"}}], [])),
               ("isian_unggah_dokumen", ("IA1", "lk.pdf", base64.b64encode(PDF).decode())),
               ("isian_hapus_dokumen", ("IA1",)))
+
+    def test_spt_that_pajakmu_marks_read_only_is_refused(self):
+        spt = self._spt()
+        spt.write({"boleh_edit": False, "alasan_baca_saja": False})
+        for method, args in self.WRITES:
+            with self.subTest(method=method):
+                fake, patcher = self._patch(self._routes())
+                with patcher, self.assertRaisesRegex(UserError, "tidak bisa diubah saat ini"):
+                    getattr(spt, method)(*args)
+                self.assertEqual(fake.calls, [])
+
+    def test_row_locked_by_another_save_is_refused_before_calling_pajakmu(self):
+        """Baris SPT sedang dikunci simpanan lain: ditolak dengan pesan, tidak menunggu dan tidak memanggil PajakMu."""
+        spt = self._spt()
+        cursor = type(self.env.cr)
+        execute = cursor.execute
+
+        def locked(cr, query, *args, **kwargs):
+            if "NOWAIT" in str(getattr(query, "code", query)).upper():
+                raise pg_errors.LockNotAvailable("could not obtain lock on row")
+            return execute(cr, query, *args, **kwargs)
+
+        for method, args in self.WRITES:
+            with self.subTest(method=method):
+                fake, patcher = self._patch(self._routes())
+                with patcher, patch.object(cursor, "execute", locked), \
+                        self.assertRaisesRegex(UserError, "sedang diperbarui proses lain"):
+                    getattr(spt, method)(*args)
+                self.assertFalse([c for c in fake.calls if c["method"] != "GET"])
+
+    def test_table_save_with_too_many_cells_is_refused(self):
+        spt = self._spt()
+        baris = [{"nilai": {f"K{i}": 1 for i in range(2000)}} for _row in range(11)]
+        fake, patcher = self._patch(self._routes())
+        with patcher, self.assertRaisesRegex(UserError, "sel per simpan"):
+            spt.isian_simpan_tabel(3, "L7FormData.List", baris, [])
+        self.assertEqual(fake.calls, [])
 
     def test_locked_or_concept_spt_is_refused_before_calling_pajakmu(self):
         spt = self._spt()

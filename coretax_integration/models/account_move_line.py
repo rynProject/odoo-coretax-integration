@@ -38,6 +38,9 @@ class AccountMoveLine(models.Model):
         compute="_compute_coretax_uom_code", store=True, readonly=False, copy=True,
         help="Kode satuan baris di e-Faktur. Terisi dari kode Coretax satuan (UoM) baris; baris jasa dengan satuan "
              "barang (mis. Units, UM.0018) memakai Lainnya (UM.0033), yang sah untuk barang dan jasa. Dapat diganti.")
+    coretax_unit_kind = fields.Selection(
+        [("goods", "Barang"), ("service", "Jasa")], string="Jenis untuk satuan", compute="_compute_coretax_unit_kind",
+        help="Jenis yang dikirim (pilihan baris, atau jenis produk bila kosong): menyaring pilihan Satuan (Coretax).")
 
     def _auto_init(self):
         # kolom dibuat langsung (kosong) agar upgrade tidak menghitung ulang seluruh journal item;
@@ -68,6 +71,11 @@ class AccountMoveLine(models.Model):
                 # baris lain (atau tanpa produk) menyimpan pilihan yang sudah ada
                 line.coretax_item_type = line.coretax_item_type
                 line.coretax_product_code_id = line.coretax_product_code_id
+
+    @api.depends("coretax_item_type", "product_id.type")
+    def _compute_coretax_unit_kind(self):
+        for line in self:
+            line.coretax_unit_kind = "service" if line._coretax_is_service() else "goods"
 
     def _coretax_is_service(self):
         """Jenis yang dikirim: pilihan baris, atau jenis produk bila kosong."""

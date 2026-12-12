@@ -1027,16 +1027,21 @@ class CoretaxFaktur(models.Model):
         export = tuple(code for code, kd in DL_KD_BY_DETAIL.items() if kd == "EXPORT")
         DokumenLain = self.env["coretax.dokumen.lain"]
         # Dokumen yang sudah diganti dokumen pengganti (TD.00401) yang disetujui tidak dihitung lagi: keduanya tetap
-        # berstatus disetujui di PajakMu.
+        # berstatus disetujui di PajakMu. Dicocokkan per nomor dan tanggal dokumen yang diganti, bukan pengganti itu
+        # sendiri (pengganti boleh memakai nomor yang sama).
         replaced = {"keluaran": [], "masukan": []}
-        for row in DokumenLain.search_read(
+        for replacement in DokumenLain.search(
                 [("company_id", "=", company.id), ("state", "=", "approved"), ("fg_pengganti", "=", "TD.00401"),
-                 ("nomor_dokumen_diganti", "!=", False)], ["sisi", "nomor_dokumen_diganti"]):
-            replaced[row["sisi"]].append(row["nomor_dokumen_diganti"])
+                 ("nomor_dokumen_diganti", "!=", False)]):
+            domain = [("company_id", "=", company.id), ("sisi", "=", replacement.sisi), ("id", "!=", replacement.id),
+                      ("nomor_dokumen", "=", replacement.nomor_dokumen_diganti)]
+            if replacement.tanggal_dokumen_diganti:
+                domain.append(("tanggal_dokumen", "=", replacement.tanggal_dokumen_diganti))
+            replaced[replacement.sisi] += DokumenLain.search(domain).ids
         dl_keluaran = DokumenLain._read_group(
             [("company_id", "=", company.id), ("sisi", "=", "keluaran"), ("state", "=", "approved"),
              ("detail_transaksi", "not in", export), ("tahun_pajak", "in", years),
-             ("nomor_dokumen", "not in", replaced["keluaran"])],
+             ("id", "not in", replaced["keluaran"])],
             ["jumlah_ppn:sum"], ["tahun_pajak", "masa_pajak", "detail_transaksi"], lazy=False)
         for row in dl_keluaran:
             period = periods.get((row["tahun_pajak"], row["masa_pajak"]))
@@ -1053,7 +1058,7 @@ class CoretaxFaktur(models.Model):
             ["nilai_ppn:sum"], ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], lazy=False)
         dl_masukan = DokumenLain._read_group(
             [("company_id", "=", company.id), ("sisi", "=", "masukan"), ("status_kredit", "=", "CREDITED"),
-             ("state", "=", "approved"), ("nomor_dokumen", "not in", replaced["masukan"]),
+             ("state", "=", "approved"), ("id", "not in", replaced["masukan"]),
              "|", ("tahun_kredit", "in", years), ("tahun_pajak", "in", years)],
             ["jumlah_ppn:sum"], ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], lazy=False)
         for prefix, rows, amount in (("masukan", masukan, "nilai_ppn"), ("dl_masukan", dl_masukan, "jumlah_ppn")):

@@ -57,7 +57,11 @@ SPT dikunci saat menyimpan, galat kolom yang tidak tampil di tabel ikut
 terdaftar, konflik versi tanpa membuang isian, kosong berbeda dengan 0, kolom
 pilihan di lampiran, angka besar, dan jawaban PajakMu yang tidak lengkap. Tidak
 butuh PajakMu yang lebih baru. Kolom Satuan (Coretax) baris lama dibuat kosong
-dan memakai satuan bawaan saat dikirim.
+dan memakai satuan bawaan saat dikirim. Kode E-Faktur satuan yang diisi
+belakangan ikut ke baris faktur yang belum punya e-Faktur. Muat data terbaru
+sesudah simpan yang habis waktu tidak menggandakan baris tabel yang ternyata
+sudah tersimpan, dan daftar dokumen pendukung dibaca ulang sendiri sesudah
+unggah atau hapus yang gagal.
 
 Riwayat perubahan per versi ada di CHANGELOG.md di folder modul (terbaru di
 atas).
@@ -111,6 +115,7 @@ Data baris e-Faktur memakai penyusun data bawaan Odoo
         ],
         "web.assets_tests": [
             "coretax_integration/static/tests/tours/spt_tahunan_isian_tour.js",
+            "coretax_integration/static/tests/tours/retur_wizard_tour.js",
         ],
     },
     "images": ["static/description/banner.png"],
