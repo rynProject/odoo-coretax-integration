@@ -134,7 +134,8 @@ class TestLawanTransaksi(CoretaxTestCommon):
         arch = self.env["coretax.partner.register.wizard"].get_view(
             self.env.ref("coretax_integration.view_coretax_partner_register_wizard_form").id)["arch"]
         button = etree.fromstring(arch).xpath("//button[@name='action_register']")[0]
-        self.assertIn("ready_count", button.get("invisible"))
+        # Odoo 16: attrs dikirim ke klien sebagai `modifiers`
+        self.assertIn("ready_count", button.get("modifiers") or "")
         incomplete = self.env["res.partner"].create({"name": "CV Tanpa Data", "is_company": True,
                                                      "country_id": self.env.ref("base.id").id})
         wizard = self.env["coretax.partner.register.wizard"].with_context(

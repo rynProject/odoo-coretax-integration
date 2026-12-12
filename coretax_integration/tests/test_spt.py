@@ -1,5 +1,7 @@
 from freezegun import freeze_time
 
+from lxml import etree
+
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 
@@ -165,7 +167,10 @@ class TestSptMasa(CoretaxTestCommon):
             spt.action_download_spt()
         self.assertEqual(fake.calls, [])
         arch = self.env["coretax.spt"].get_view(view_type="form")["arch"]
-        self.assertIn("stage not in ('SIGNED', 'SUBMITTED', 'REPORTED')", arch)
+        # Odoo 16: attrs dikirim ke klien sebagai `modifiers`
+        modifiers = etree.fromstring(arch).xpath("//button[@name='action_download_spt']")[0].get("modifiers") or ""
+        self.assertIn("SIGNED", modifiers)
+        self.assertNotIn("POSTED", modifiers)
 
     def test_download_spt_rejects_non_pdf(self):
         spt = self._spt(stage="SIGNED", aksatax_id=SPT_ID)
