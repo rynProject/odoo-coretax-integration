@@ -38,12 +38,26 @@ DL_KODE_DOKUMEN = [
     ("OSD.00705", "OSD.00705 Pemberitahuan ekspor BKP/JKP"),
 ]
 DL_KODE_BY_KD = {"DELIVERY": ("OSD.00701", "OSD.00702", "OSD.00703"), "EXPORT": ("OSD.00704", "OSD.00705")}
+# Aturan DJP per detail transaksi yang menggantikan aturan umum di atas (uji DJP sandbox, 12 Des 2026):
+# - TD.00313 (ekspor JKP): dokumen transaksi OSD.00601-00604 dan 00606-00608 ditolak ("tidak berlaku untuk jenis
+#   transaksi EXPORT detil TD.00313"); OSD.00605 diterima, lalu "Kode dokumen untuk detil transaksi TD.00313 harus
+#   OSD.00701" (bukan OSD.00704/OSD.00705 seperti dokumentasi PajakExpress).
+# - TD.00301: "KodeDokumen harus kosong".
+# Nilai False = kode harus kosong.
+DL_ATURAN_DETAIL = {
+    "TD.00313": {"dokumen_transaksi": "OSD.00605", "kode_dokumen": "OSD.00701"},
+    "TD.00301": {"kode_dokumen": False},
+}
+# Awalan referensi otomatis lama (sebelum 1.20.0): dipakai mengenali draf yatim dokumen lama.
+DL_REFERENSI_LAMA = "odoo-dokumen-lain-%s"
 # Isian bertahap seperti dialog "Buat dokumen lain" di PajakMu: pilihan detail dan kode dokumen mengikuti jenis transaksi.
 DL_KD_KELUARAN = [("EXPORT", "Ekspor"), ("DELIVERY", "Penyerahan")]
 DL_DETAIL_EKSPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "EXPORT"]
 DL_DETAIL_PENYERAHAN = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "DELIVERY"]
 DL_DETAIL_IMPOR = [(code, label) for code, label in DL_DETAIL if DL_KD_BY_DETAIL[code] == "IMPORT"]
-DL_KODE_EKSPOR = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["EXPORT"]]
+# OSD.00701 ikut di pilihan ekspor karena wajib untuk TD.00313 (DL_ATURAN_DETAIL); detail ekspor lain tetap OSD.00704/705.
+DL_KODE_EKSPOR = [(code, label) for code, label in DL_KODE_DOKUMEN
+                  if code in DL_KODE_BY_KD["EXPORT"] or code == DL_ATURAN_DETAIL["TD.00313"]["kode_dokumen"]]
 DL_KODE_PENYERAHAN = [(code, label) for code, label in DL_KODE_DOKUMEN if code in DL_KODE_BY_KD["DELIVERY"]]
 # Pilihan awal tiap jenis transaksi (sama dengan PajakMu); penyerahan boleh tanpa kode dokumen dan itu bawaannya.
 DL_DETAIL_AWAL = {"EXPORT": "TD.00311", "DELIVERY": "TD.00301", "IMPORT": "TD.00314"}
@@ -367,10 +381,34 @@ class CoretaxDokumenLain(models.Model):
         detail = {"EXPORT": self.detail_ekspor, "DELIVERY": self.detail_penyerahan,
                   "IMPORT": self.detail_impor}.get(self.kd_transaksi)
         if detail and detail != self.detail_transaksi:
+            previous = DL_ATURAN_DETAIL.get(self.detail_transaksi, {})
             self.detail_transaksi = detail
             self.keterangan_tambahan = False
             if detail not in DL_DETAIL_WAJIB_OBJEK:
                 self.objek_ids = [fields.Command.clear()]
+            self._apply_detail_codes(previous)
+
+    def _apply_detail_codes(self, previous=None):
+        """Kode dokumen dan dokumen transaksi mengikuti aturan DJP detail transaksi (DL_ATURAN_DETAIL). Detail tanpa
+        aturan: kode yang tidak berlaku kembali ke pilihan awal jenis transaksinya, dan dokumen transaksi bawaan detail
+        sebelumnya dikosongkan supaya tidak terbawa."""
+        rule = DL_ATURAN_DETAIL.get(self.detail_transaksi, {})
+        kd = DL_KD_BY_DETAIL.get(self.detail_transaksi)
+        if "kode_dokumen" in rule:
+            self.kode_dokumen = rule["kode_dokumen"]
+        elif self.kode_dokumen and self.kode_dokumen not in DL_KODE_BY_KD.get(kd, ()):
+            self.kode_dokumen = DL_KODE_AWAL.get(kd, False)
+        if rule.get("dokumen_transaksi"):
+            self.dokumen_transaksi = rule["dokumen_transaksi"]
+        elif previous and previous.get("dokumen_transaksi") == self.dokumen_transaksi:
+            self.dokumen_transaksi = False
+
+    @api.model
+    def _vals_with_detail_codes(self, vals):
+        """Isian buat dengan kode bawaan aturan DJP detailnya bila kodenya tidak diberikan."""
+        rule = DL_ATURAN_DETAIL.get(vals.get("detail_transaksi"), {})
+        defaults = {key: value for key, value in rule.items() if key not in vals}
+        return {**vals, **defaults} if defaults else vals
 
     @api.onchange("kode_dokumen_ekspor", "kode_dokumen_penyerahan")
     def _onchange_kode_dokumen_form(self):
@@ -432,6 +470,10 @@ class CoretaxDokumenLain(models.Model):
                 raise UserError(_("Dokumen lain %s sudah dikirim ke DJP sehingga isiannya tidak bisa diubah. "
                                   "Batalkan dokumennya bila perlu.", rec.name))
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([self._vals_with_detail_codes(vals) for vals in vals_list])
+
     def write(self, vals):
         if CONTENT_FIELDS & vals.keys():
             self._assert_editable()
@@ -483,8 +525,11 @@ class CoretaxDokumenLain(models.Model):
             "tanggalDokumen": fields.Date.to_string(self.tanggal_dokumen),
             "masaPajak": self.masa_pajak,
             "tahunPajak": self.tahun_pajak,
-            "referensi": (self.referensi or f"odoo-dokumen-lain-{self.id}")[:100],
         })
+        # Referensi hanya untuk ekspor dan hanya bila diisi: DJP menolak referensi pada penyerahan dan impor
+        # ("Referensi harus kosong."). Tidak pernah diisi otomatis.
+        if self.kd_transaksi == "EXPORT" and (self.referensi or "").strip():
+            payload["referensi"] = self.referensi.strip()[:100]
         if self.fg_pengganti == "TD.00401":
             payload["nomorDokumenDiganti"] = (self.nomor_dokumen_diganti or "").strip()
             payload["tanggalDokumenDiganti"] = fields.Date.to_string(self.tanggal_dokumen_diganti)
@@ -537,6 +582,15 @@ class CoretaxDokumenLain(models.Model):
             error(_("Nama lawan transaksi wajib diisi."))
         if min(self.jumlah_dpp, self.jumlah_ppn, self.jumlah_ppnbm) < 0:
             error(_("Jumlah DPP, PPN, dan PPnBM tidak boleh negatif."))
+        # DJP: "JumlahDpp tidak boleh memiliki angka di belakang koma atau titik" (uji DJP sandbox, 12 Des 2026).
+        # PPN ekspor tidak dikirim (selalu 0), jadi tidak diperiksa.
+        amounts = [(_("DPP"), self.jumlah_dpp), (_("PPnBM"), self.jumlah_ppnbm)]
+        if self.kd_transaksi != "EXPORT":
+            amounts.insert(1, (_("PPN"), self.jumlah_ppn))
+        fractional = [label for label, value in amounts if abs((value or 0) - round(value or 0)) > 0.0001]
+        if fractional:
+            error(_("Jumlah %s harus rupiah bulat: DJP menolak angka di belakang koma. Bulatkan nilainya (atau harga "
+                    "barang/jasa) lalu kirim lagi.", ", ".join(fractional)))
         if self.fg_pengganti == "TD.00401":
             if not (self.nomor_dokumen_diganti or "").strip():
                 error(_("Nomor dokumen yang diganti wajib diisi untuk dokumen pengganti."))
@@ -675,13 +729,18 @@ class CoretaxDokumenLain(models.Model):
         return False
 
     def _find_orphan(self, client):
-        """Id draf di PajakMu dengan nomor dan referensi yang sama dengan dokumen ini, atau None."""
+        """Id draf di PajakMu dengan nomor dan detail transaksi yang sama dengan dokumen ini, atau None. Nomor dokumen unik
+        di DJP; referensi tidak lagi diisi otomatis, jadi draf yatim dikenali dari nomornya. Draf dengan referensi lain
+        (bukan isian dokumen ini atau referensi otomatis lama) dibuat di tempat lain dan tidak diadopsi."""
         self.ensure_one()
         payload = self._payload()
+        own = {"", payload.get("referensi") or "", DL_REFERENSI_LAMA % self.id}
         listing = client.list_dokumen_lain(
             limit=200, status="DRAFT", sisi=payload["sisi"], masa=payload["masaPajak"], tahun=payload["tahunPajak"])
         for row in listing.get("data") or []:
-            if row.get("nomorDokumen") == payload["nomorDokumen"] and (row.get("referensi") or "") == payload["referensi"]:
+            if (row.get("nomorDokumen") == payload["nomorDokumen"]
+                    and row.get("detailTransaksi") in (None, payload["detailTransaksi"])
+                    and (row.get("referensi") or "") in own):
                 return row.get("id")
         return None
 
@@ -1038,11 +1097,24 @@ class CoretaxDokumenLain(models.Model):
             error(_("Alamat lawan transaksi wajib diisi untuk dokumen keluaran."))
         if not re.fullmatch(r"OSD\.006\d{2}", (self.dokumen_transaksi or "").strip()):
             error(_("Dokumen transaksi harus berformat OSD.006xx, mis. OSD.00601."))
-        allowed = DL_KODE_BY_KD.get(kd, ())
-        if self.kode_dokumen and self.kode_dokumen not in allowed:
-            error(_("Kode dokumen %(kode)s tidak berlaku untuk transaksi %(kd)s.", kode=self.kode_dokumen, kd=kd))
-        elif not self.kode_dokumen and kd == "EXPORT":
-            error(_("Kode dokumen wajib diisi untuk ekspor (mis. OSD.00704 PEB)."))
+        rule = DL_ATURAN_DETAIL.get(detail, {})
+        required_doc = rule.get("dokumen_transaksi")
+        if required_doc and (self.dokumen_transaksi or "").strip() != required_doc:
+            error(_("Dokumen transaksi untuk %(detail)s harus %(kode)s: DJP menolak kode lain.",
+                    detail=detail, kode=required_doc))
+        if "kode_dokumen" in rule:
+            required = rule["kode_dokumen"]
+            if not required and self.kode_dokumen:
+                error(_("Kode dokumen untuk %(detail)s harus kosong: DJP menolaknya. Kosongkan Kode dokumen.",
+                        detail=detail))
+            elif required and self.kode_dokumen != required:
+                error(_("Kode dokumen untuk %(detail)s harus %(kode)s.", detail=detail, kode=required))
+        else:
+            allowed = DL_KODE_BY_KD.get(kd, ())
+            if self.kode_dokumen and self.kode_dokumen not in allowed:
+                error(_("Kode dokumen %(kode)s tidak berlaku untuk transaksi %(kd)s.", kode=self.kode_dokumen, kd=kd))
+            elif not self.kode_dokumen and kd == "EXPORT":
+                error(_("Kode dokumen wajib diisi untuk ekspor (mis. OSD.00704 PEB)."))
         if detail in DL_DETAIL_WAJIB_KETERANGAN:
             if not self.keterangan_tambahan:
                 error(_("Keterangan tambahan wajib diisi untuk %s.", detail))
