@@ -242,6 +242,20 @@ class TestRingkasanMasa(DokumenLainCommon):
             "nomor_faktur": f"FM{count}", "state": state, "nilai_ppn": ppn, "masa_pajak": masa_pajak,
             "tahun_pajak": tahun_pajak, "masa_kredit": masa_kredit, "tahun_kredit": tahun_kredit})
 
+    def _dl(self, sisi, ppn, detail, state="approved", tanggal="2026-10-05", **vals):
+        count = self.env["coretax.dokumen.lain"].search_count([])
+        return self.env["coretax.dokumen.lain"].create({
+            "sisi": sisi, "detail_transaksi": detail, "nomor_dokumen": f"DL-{count}", "tanggal_dokumen": tanggal,
+            "npwp_lawan": "0" * 16, "nama_lawan": "Lawan", "jumlah_dpp": ppn * 100 // 12, "jumlah_ppn": ppn,
+            "state": state, **vals})
+
+    def _nota_retur(self, sisi, state, ppn, tanggal="2026-10-05", faktur=None):
+        count = self.env["coretax.retur"].search_count([])
+        return self.env["coretax.retur"].create({
+            "sisi": sisi, "move_id": self._invoice().id, "faktur_id": faktur.id if faktur else False,
+            "nomor_faktur": "0400260000000001", "nomor_dokumen_retur": f"RTR/{count}", "tanggal_retur": tanggal,
+            "state": state, "nilai_ppn": ppn})
+
     def _spt(self, jenis, masa, stage, tahun=2026, **vals):
         return self.env["coretax.spt"].sudo().create({
             "company_id": self.env.company.id, "jenis": jenis, "masa": masa, "tahun": tahun, "stage": stage, **vals})
@@ -299,6 +313,43 @@ class TestRingkasanMasa(DokumenLainCommon):
         self.assertEqual((october["masukan_count"], october["masukan_ppn"]), (2, 15000))
         self.assertEqual(october["ppn_net"], 35000)  # perkiraan kurang bayar
         self.assertEqual((periods["2026-09"]["masukan_ppn"], periods["2026-09"]["ppn_net"]), (7000, -7000))  # lebih bayar
+
+    @freeze_time("2026-10-25")
+    def test_estimate_includes_dokumen_lain_and_nota_retur(self):
+        """Perkiraan memakai semua sumber PPN masa itu. Keluaran: e-Faktur dan Dokumen Lain disetujui (ekspor PPN 0
+        tidak dihitung) dikurangi Nota Retur keluaran disetujui. Masukan: faktur masukan dan Dokumen Lain dikreditkan
+        (masa kredit) dikurangi Nota Retur masukan disetujui (masa returnya). PPN yang tidak dipungut sendiri (kode
+        02, 03, 07, 08) tidak menambah, dan returnya tidak mengurangi, kurang bayar."""
+        self._faktur("2026-10-02", ppn=100000)
+        self.assertEqual(self._periods()["2026-10"]["ppn_net"], 100000)
+        self._dl("keluaran", 24000, "TD.00301")
+        self._dl("keluaran", 5000, "TD.00307")
+        self._dl("keluaran", 0, "TD.00311", kode_dokumen="OSD.00704")
+        self._dl("keluaran", 9000, "TD.00301", state="draft")
+        self._dl("masukan", 36000, "TD.00314", tanggal="2026-09-10", status_kredit="CREDITED", masa_kredit=10,
+                 tahun_kredit=2026)
+        self._dl("masukan", 7000, "TD.00314", status_kredit="UNCREDITED")
+        self._masukan("dikreditkan", 20000, masa_pajak=10)
+        self._nota_retur("keluaran", "approved", 6000, faktur=self._faktur("2026-09-01", ppn=50000))
+        self._nota_retur("keluaran", "approved", 1000, faktur=self._faktur("2026-09-01", ppn=50000, kode="07"))
+        self._nota_retur("keluaran", "submitted", 3000)
+        self._nota_retur("masukan", "approved", 4000)
+        self._nota_retur("masukan", "approved", 2500, tanggal="2026-09-30")
+        self._nota_retur("masukan", "draft", 8000)
+        periods = self._periods()
+        october = periods["2026-10"]
+        expected = {
+            "keluaran_ppn": 100000, "keluaran_ppn_pungut": 100000,
+            "dl_keluaran_count": 2, "dl_keluaran_ppn": 29000, "dl_keluaran_ppn_pungut": 24000,
+            "retur_keluaran_count": 2, "retur_keluaran_ppn": 7000, "retur_keluaran_ppn_pungut": 6000,
+            "masukan_count": 1, "masukan_ppn": 20000, "dl_masukan_count": 1, "dl_masukan_ppn": 36000,
+            "retur_masukan_count": 1, "retur_masukan_ppn": 4000,
+            "keluaran_total": 122000, "masukan_total": 52000, "ppn_net": 118000 - 52000,
+        }
+        self.assertEqual({key: october[key] for key in expected}, expected)
+        september = periods["2026-09"]
+        self.assertEqual((september["dl_masukan_ppn"], september["retur_masukan_ppn"]), (0, 2500))
+        self.assertEqual(september["ppn_net"], 50000 + 2500)  # faktur kode 07 tidak dipungut sendiri
 
     @freeze_time("2026-10-25")
     def test_spt_stage_per_jenis(self):

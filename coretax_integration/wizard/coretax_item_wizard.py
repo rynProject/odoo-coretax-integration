@@ -1,9 +1,11 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
+from ..models.account_move_line import UNIT_FOR_BOTH_XMLID, _unit_fits
+
 
 class CoretaxItemWizard(models.TransientModel):
-    """Atur jenis (Barang/Jasa) dan kode barang/jasa e-Faktur pada faktur yang sudah diposting."""
+    """Atur jenis (Barang/Jasa), kode barang/jasa, dan satuan e-Faktur pada faktur yang sudah diposting."""
 
     _name = "coretax.item.wizard"
     _description = "Atur barang/jasa e-Faktur"
@@ -19,7 +21,7 @@ class CoretaxItemWizard(models.TransientModel):
         if move:
             res["line_ids"] = [(0, 0, {
                 "move_line_id": line.id, "item_type": line.coretax_item_type,
-                "product_code_id": line.coretax_product_code_id.id,
+                "product_code_id": line.coretax_product_code_id.id, "uom_code_id": line._coretax_uom_code().id,
             }) for line in move._coretax_ppn_lines()]
         return res
 
@@ -37,16 +39,19 @@ class CoretaxItemWizard(models.TransientModel):
         # e-Faktur yang masih berlaku di DJP mengunci isinya; perubahan lewat Ganti e-Faktur (penggantian terbuka lolos)
         move._coretax_guard(_("diubah barang/jasanya"), allow_replacing=True)
         changed = self.line_ids.filtered(
-            lambda l: (l.item_type, l.product_code_id) != (l.move_line_id.coretax_item_type, l.move_line_id.coretax_product_code_id))
-        # hanya dua field ini yang ditulis (sudo); keduanya di luar hash integritas jurnal. Galat membatalkan transaksi.
+            lambda l: (l.item_type, l.product_code_id, l.uom_code_id) != (
+                l.move_line_id.coretax_item_type, l.move_line_id.coretax_product_code_id, l.move_line_id.coretax_uom_code_id))
+        # hanya tiga field ini yang ditulis (sudo), sekaligus supaya satuan pilihan tidak dihitung ulang dari jenis;
+        # ketiganya di luar hash integritas jurnal. Galat membatalkan transaksi.
         for wiz_line in changed:
             line = wiz_line.move_line_id.sudo()
-            line.coretax_item_type, line.coretax_product_code_id = wiz_line.item_type, wiz_line.product_code_id
+            line.write({"coretax_item_type": wiz_line.item_type, "coretax_product_code_id": wiz_line.product_code_id.id,
+                        "coretax_uom_code_id": wiz_line.uom_code_id.id})
             mismatch = line._coretax_item_mismatch() or line._coretax_unit_mismatch()
             if mismatch:
                 raise UserError(mismatch)
         if changed:
-            move.message_post(body=_("Jenis dan kode barang/jasa e-Faktur diubah pada %s baris.", len(changed)))
+            move.message_post(body=_("Jenis, kode barang/jasa, dan satuan e-Faktur diubah pada %s baris.", len(changed)))
         if self.from_send:
             return {"type": "ir.actions.act_window", "res_model": "coretax.send.wizard", "view_mode": "form",
                     "target": "new", "name": _("Kirim e-Faktur ke Coretax"),
@@ -64,3 +69,12 @@ class CoretaxItemWizardLine(models.TransientModel):
     product_id = fields.Many2one(related="move_line_id.product_id", string="Produk")
     item_type = fields.Selection([("goods", "Barang"), ("service", "Jasa")], string="Jenis")
     product_code_id = fields.Many2one("l10n_id_efaktur_coretax.product.code", string="Kode barang/jasa")
+    uom_code_id = fields.Many2one("l10n_id_efaktur_coretax.uom.code", string="Satuan (Coretax)")
+
+    @api.onchange("item_type")
+    def _onchange_item_type(self):
+        """Satuan yang tidak cocok dengan jenis baru diganti Lainnya (UM.0033), yang sah untuk barang dan jasa."""
+        for wiz_line in self:
+            service = (wiz_line.item_type or ("service" if wiz_line.product_id.type == "service" else "goods")) == "service"
+            if wiz_line.uom_code_id and not _unit_fits(wiz_line.uom_code_id.code, service):
+                wiz_line.uom_code_id = self.env.ref(UNIT_FOR_BOTH_XMLID, raise_if_not_found=False) or wiz_line.uom_code_id
