@@ -44,8 +44,16 @@
                         <ul t-if="this.state.galat.umum.length" class="mb-0 mt-1">
                             <li t-foreach="this.state.galat.umum" t-as="g" t-key="g_index" t-out="g"/>
                         </ul>
-                        <button t-if="this.state.galat.kode === 'VERSI_BERUBAH'" type="button"
-                                class="btn btn-secondary btn-sm mt-2" t-on-click="() => this.muatUlang()">Muat ulang</button>
+                        <div t-if="this.state.galat.kode === 'VERSI_BERUBAH'" class="d-flex flex-wrap gap-2 mt-2">
+                            <button type="button" class="btn btn-primary btn-sm o_isi_muat_terbaru"
+                                    t-att-disabled="this.state.memuat" t-on-click="() => this.muatTerbaru()">
+                                Muat data terbaru
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm o_isi_buang"
+                                    t-att-disabled="this.state.memuat" t-on-click="() => this.muatUlang()">
+                                Buang perubahan saya
+                            </button>
+                        </div>
                     </div>
                     <div t-if="this.catatanTeks.length" class="alert alert-warning o_isi_catatan" role="status">
                         <ul class="mb-0">
@@ -57,7 +65,9 @@
                         <button t-foreach="this.tabs" t-as="tb" t-key="tb.kode" type="button" role="tab"
                                 t-attf-class="o_isi_tab {{ this.state.tab === tb.kode ? 'is-active' : '' }}"
                                 t-att-aria-selected="this.state.tab === tb.kode ? 'true' : 'false'"
-                                t-att-data-tab="tb.kode" t-on-click="() => this.pindahTab(tb.kode)" t-out="tb.label"/>
+                                t-att-data-tab="tb.kode"
+                                t-att-disabled="this.state.dokumenSibuk and this.state.tab !== tb.kode"
+                                t-on-click="() => this.pindahTab(tb.kode)" t-out="tb.label"/>
                     </nav>
 
                     <section t-if="this.state.tab === 'induk'" class="o_isi_panel" role="tabpanel">
@@ -75,7 +85,8 @@
                                        onSimpanTabel="this.onSimpanTabel"/>
                     </section>
                     <section t-if="this.state.tab === 'dokumen'" class="o_isi_panel" role="tabpanel">
-                        <IsianDokumen dokumen="this.state.formulir.dokumen" sptId="this.sptId" disabled="this.bacaSaja"/>
+                        <IsianDokumen dokumen="this.state.formulir.dokumen" sptId="this.sptId" disabled="this.bacaSaja"
+                                      onSibuk="this.onDokumenSibuk"/>
                     </section>
                 </t>
             </div>
@@ -152,6 +163,7 @@
                         <div class="o_isi_isian">
                             <IsianField def="d" alamat="d.kunci" idKolom="this.idKolom(d.kunci)" label="d.label"
                                         nilai="this.nilai(d.kunci)" tersimpan="this.props.isian.induk[d.kunci]"
+                                        pilihan="this.pilihan(d)"
                                         galat="this.props.galat.kolom[d.kunci]" disabled="this.props.disabled"
                                         fmt="this.props.fmt" onUbah="this.props.onUbahInduk" onGalat="this.props.onGalat"/>
                         </div>
@@ -160,6 +172,7 @@
                 <TabelLampiran t-foreach="this.tabel" t-as="t" t-key="t.bagian" tabel="t"
                                data="this.props.isian.tabel[t.bagian]" lokal="this.props.lokalTabel[t.bagian]"
                                galat="this.props.galat.tabel[t.bagian]" disabled="this.props.disabled" fmt="this.props.fmt"
+                               pilihan="this.props.formulir.pilihan"
                                dikirim="this.tabelDikirim(t.bagian)" berubah="this.berubah(t)"
                                menyimpan="this.props.menyimpan" onUbah="this.props.onUbahSel" onGalat="this.props.onGalat"
                                onTambah="this.props.onTambah" onHapus="this.props.onHapus" onBuka="this.props.onBuka"
@@ -195,13 +208,17 @@
                     <thead>
                         <tr>
                             <th class="o_isi_grid_no" scope="col">No.</th>
-                            <th t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci" scope="col" t-out="k.label"/>
+                            <th t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci" scope="col">
+                                <t t-out="k.label"/><span t-if="k.wajib" class="text-danger" title="Wajib diisi"> *</span>
+                            </th>
                             <th scope="col"><span class="visually-hidden">Aksi</span></th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr t-foreach="this.baris" t-as="r" t-key="r.kunci"
-                            t-attf-class="o_isi_baris {{ r.status ? 'is-' + r.status : '' }}" t-att-data-baris="r.kunci">
+                        <!-- kunci berganti saat baris ditandai dihapus/batal: teks yang belum terbaca di baris itu ikut hilang -->
+                        <tr t-foreach="this.baris" t-as="r" t-key="r.status === 'dihapus' ? r.kunci + ':dihapus' : r.kunci"
+                            t-attf-class="o_isi_baris {{ r.status ? 'is-' + r.status : '' }} {{ this.adaGalatBaris(r.kunci) ? 'is-galat' : '' }}"
+                            t-att-data-baris="r.kunci">
                             <td class="o_isi_grid_no">
                                 <t t-out="r_index + 1"/>
                                 <span t-if="r.status" class="o_isi_status" t-out="this.labelStatus[r.status]"/>
@@ -209,12 +226,13 @@
                             <td t-foreach="this.kolomGrid" t-as="k" t-key="k.kunci">
                                 <IsianField def="k" alamat="this.alamat(r.kunci, k.kunci)" idKolom="this.idKolom(r.kunci, k.kunci)"
                                             label="k.label" nilai="r.nilai[k.kunci]" tersimpan="r.tersimpan[k.kunci]"
-                                            galat="this.galat(r.kunci, k.kunci)"
+                                            pilihan="this.pilihan(k)" galat="this.galat(r.kunci, k.kunci)"
                                             disabled="this.props.disabled or this.tabel.bacaSaja or r.status === 'dihapus'"
                                             fmt="this.props.fmt" onUbah="this.props.onUbah" onGalat="this.props.onGalat"/>
                             </td>
                             <td class="o_isi_baris_aksi">
                                 <button t-if="this.adaKolomLain" type="button" class="btn btn-link btn-sm o_isi_rinci"
+                                        t-att-disabled="this.props.menyimpan"
                                         t-on-click="() => this.props.onBuka(this.tabel.bagian, r.kunci)">Rinci</button>
                                 <button t-if="this.bisaTambahHapus" type="button" class="btn btn-link btn-sm o_isi_hapus"
                                         t-att-disabled="this.props.disabled"
@@ -238,6 +256,7 @@
                     <div class="o_isi_isian">
                         <IsianField def="k" alamat="k.kunci" idKolom="this.idKolom(k.kunci)" label="k.label"
                                     nilai="this.nilai[k.kunci]" tersimpan="this.props.tersimpan[k.kunci]"
+                                    pilihan="this.pilihan(k)" galat="this.galat(k.kunci)"
                                     disabled="this.props.disabled" fmt="this.props.fmt" onUbah="this.onUbah"
                                     onGalat="this.onGalat"/>
                     </div>

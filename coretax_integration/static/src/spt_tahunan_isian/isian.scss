@@ -309,6 +309,12 @@ $isi-muted: $o-gray-600;
         .o_isi_baris.is-diubah .o_isi_grid_no {
             box-shadow: inset 3px 0 0 $o-warning;
         }
+
+        // galat PajakMu di baris ini, termasuk di kolom yang hanya ada di Rinci
+        .o_isi_baris.is-galat .o_isi_grid_no {
+            box-shadow: inset 3px 0 0 $o-danger;
+            color: $o-danger;
+        }
     }
 
     .o_isi_status {

@@ -45,6 +45,14 @@ export class IsianDokumen extends Component {
         }
     }
 
+    /** Slot yang sedang diproses; layar induk ikut tahu supaya meninggalkan layar diminta konfirmasi. */
+    sibuk(jns) {
+        this.state.sibuk = jns;
+        if (this.props.onSibuk) {
+            this.props.onSibuk(jns);
+        }
+    }
+
     berkas(jns) {
         return this.state.berkas[jns] || [];
     }
@@ -82,14 +90,14 @@ export class IsianDokumen extends Component {
             this.state.galat[jns] = `${file.name} lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.`;
             return;
         }
-        this.state.sibuk = jns;
+        this.sibuk(jns);
         try {
             const isi = await bacaBase64(file);
             this.terima(jns, await this.orm.call(MODEL, "isian_unggah_dokumen", [[this.props.sptId], jns, file.name, isi]));
         } catch (error) {
             this.state.galat[jns] = pesanGalat(error);
         } finally {
-            this.state.sibuk = "";
+            this.sibuk("");
         }
     }
 
@@ -101,13 +109,13 @@ export class IsianDokumen extends Component {
             cancelLabel: "Batal",
             confirm: async () => {
                 delete this.state.galat[slot.jns];
-                this.state.sibuk = slot.jns;
+                this.sibuk(slot.jns);
                 try {
                     this.terima(slot.jns, await this.orm.call(MODEL, "isian_hapus_dokumen", [[this.props.sptId], slot.jns]));
                 } catch (error) {
                     this.state.galat[slot.jns] = pesanGalat(error);
                 } finally {
-                    this.state.sibuk = "";
+                    this.sibuk("");
                 }
             },
             cancel: () => {},
