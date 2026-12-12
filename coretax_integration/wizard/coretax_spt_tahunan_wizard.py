@@ -47,6 +47,9 @@ class CoretaxSptTahunanCreateWizard(models.TransientModel):
                 row = (connection._client().get_spt_tahunan(existing) or {}).get("spt") or {}
             except AksaTaxError as read_exc:
                 raise UserError(exc.full_message()) from read_exc
+            if not isinstance(row, dict) or not row.get("id"):
+                raise UserError(_("%s SPT itu belum bisa dibaca dari PajakMu sekarang. Klik Baca dari PajakMu di daftar SPT "
+                                  "Tahunan, lalu buka SPT itu.", exc.user_message))
             spt = Spt._upsert(connection.company_id, row)
             return self._open(spt, _("%s sudah ada di PajakMu, jadi tidak dibuat lagi. SPT itu dibaca dan dibuka.", spt.name))
         spt = Spt._upsert(connection.company_id, result.get("spt") or {})
@@ -237,7 +240,8 @@ class CoretaxSptTahunanSendWizard(models.TransientModel):
                         "res_id": self.id, "view_mode": "form", "views": [(False, "form")], "target": "new"}
             if exc.code == "TIMEOUT":
                 raise UserError(SEND_TIMEOUT_MESSAGE) from exc
-            if exc.status in (409, 422):
+            # 409 IDEMPOTENCY_*: kiriman sebelumnya masih atau sudah diproses (bukan penolakan isi SPT)
+            if exc.status in (409, 422) and not (exc.code or "").startswith("IDEMPOTENCY_"):
                 return self._refused(exc)
             raise UserError(spt._friendly(exc)) from exc
         spt._apply_spt(result.get("spt") or {})

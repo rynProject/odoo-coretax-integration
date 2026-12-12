@@ -187,17 +187,19 @@ class TestKunciSptTahunan(IsianCommon):
                 message = str(exc)
         return _key(fake), message
 
-    def _replay_routes(self, slot_after_replay):
-        """Unggah pertama dijawab sebagai putar ulang (Idempotent-Replayed); unggah berikutnya diproses biasa."""
+    def _replay_routes(self, slot_after_replay, stored="lk.pdf", with_name=True):
+        """Unggah pertama dijawab sebagai putar ulang (Idempotent-Replayed); unggah berikutnya diproses biasa. `stored` =
+        nama yang disimpan PajakMu (namaBerkasAman), `with_name` = jawaban membawa `nama`."""
         listing = list(slot_after_replay)
         posts = []
+        answer = {"kolom": "IA1", "nama": stored} if with_name else {"kolom": "IA1"}
 
         def upload(_params, _body):
             posts.append(1)
             if len(posts) == 1:
-                return FakeResponse(200, {"kolom": "IA1", "nama": "lk.pdf"}, headers={"Idempotent-Replayed": "true"})
-            listing.append("lk.pdf")
-            return FakeResponse(200, {"kolom": "IA1", "nama": "lk.pdf"})
+                return FakeResponse(200, answer, headers={"Idempotent-Replayed": "true"})
+            listing.append(stored)
+            return FakeResponse(200, answer)
 
         routes = self._routes()
         routes.update({("POST", f"{BASE}/dokumen-pendukung/IA1"): upload,
@@ -213,6 +215,19 @@ class TestKunciSptTahunan(IsianCommon):
             result = spt.isian_unggah_dokumen("IA1", "lk.pdf", base64.b64encode(PDF).decode())
         self.assertEqual(len([c for c in fake.calls if c["method"] == "POST"]), 1)
         self.assertEqual(result["berkas"]["IA1"], ["lk.pdf"])
+
+    def test_replayed_upload_compares_the_name_pajakmu_stored(self):
+        """PajakMu menyimpan nama yang dibersihkan (koma, #, garis miring, dan karakter kontrol menjadi "_"): putar ulang
+        dengan berkas yang masih ada tidak dianggap hilang, baik jawabannya membawa `nama` maupun tidak."""
+        raw, stored = "lap, keu#2025\\a.pdf", "lap_ keu_2025_a.pdf"
+        for with_name in (True, False):
+            with self.subTest(with_name=with_name):
+                spt = self._spt()
+                fake, patcher = self._patch(self._replay_routes([stored], stored=stored, with_name=with_name))
+                with patcher:
+                    spt.isian_unggah_dokumen("IA1", raw, base64.b64encode(PDF).decode())
+                self.assertEqual(len([c for c in fake.calls if c["method"] == "POST"]), 1)
+                spt.unlink()
 
     def test_replayed_upload_with_file_gone_is_uploaded_again_with_a_new_key(self):
         """Unggahan lama dengan kunci yang sama pernah berhasil lalu berkasnya dihapus langsung di PajakMu: jawaban putar
