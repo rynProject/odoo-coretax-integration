@@ -3,6 +3,7 @@ import logging
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
+from ..models.account_move import DB_CONCURRENCY_ERRORS
 from ..models.coretax_faktur import STATES
 
 _logger = logging.getLogger(__name__)
@@ -112,6 +113,10 @@ class CoretaxSendWizard(models.TransientModel):
             except UserError as exc:
                 line.write({"result": "failed", "result_message": str(exc.args[0] if exc.args else exc)})
                 continue
+            except DB_CONCURRENCY_ERRORS:
+                # bentrok tulis dengan transaksi lain: Odoo mengulang seluruh permintaan dengan kunci idempotensi yang
+                # sama (PajakMu memutar ulang jawabannya), jadi e-Faktur yang sudah di DJP tetap tertaut
+                raise
             except Exception as exc:  # noqa: BLE001 - satu faktur gagal tidak menghentikan yang lain
                 _logger.exception("Kirim e-Faktur gagal untuk %s", line.move_id.name)
                 line.write({"result": "failed", "result_message": _("Kesalahan tak terduga: %s", exc)})

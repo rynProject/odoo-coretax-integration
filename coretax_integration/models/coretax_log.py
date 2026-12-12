@@ -22,6 +22,9 @@ class CoretaxLog(models.Model):
     path = fields.Char(string="Alamat")
     status_code = fields.Integer(string="Kode HTTP")
     request_id = fields.Char(string="ID Permintaan", help="X-Request-Id dari PajakMu - sebutkan saat menghubungi dukungan PajakMu.")
+    idempotency_key = fields.Char(string="Idempotency-Key", index="btree_not_null",
+                                  help="Kunci idempotensi permintaan tulis: sama dengan yang dicatat PajakMu, untuk mencocokkan "
+                                       "riwayat Odoo dengan log API PajakMu.")
     duration_ms = fields.Integer(string="Durasi (ms)")
     message = fields.Text(string="Pesan")
     technical = fields.Text(string="Rincian teknis")

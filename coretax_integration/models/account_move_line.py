@@ -2,6 +2,8 @@ from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools.sql import column_exists, create_column
 
+from .coretax_faktur import RECREATE_STATES
+
 # Satuan Coretax khusus jasa (Tahun, Bulan, Minggu, Hari, Jam, Menit, Persen, Kegiatan, Laporan); Lainnya (UM.0033)
 # berlaku untuk barang dan jasa. Sama dengan satuanCocokJenis PajakMu (packages/shared/src/coretax.ts).
 SERVICE_ONLY_UNITS = frozenset(f"UM.{n:04d}" for n in range(23, 32))
@@ -95,13 +97,51 @@ class AccountMoveLine(models.Model):
         self.ensure_one()
         return self.coretax_uom_code_id or self._coretax_default_uom_code()
 
-    @api.depends("product_uom_id", "coretax_item_type")
+    @api.depends("product_uom_id", "product_id")
     def _compute_coretax_uom_code(self):
+        # Ganti satuan (UoM) atau produk menghitung ulang. Ganti jenis tidak di sini (onchange/write di bawah): satuan
+        # yang masih cocok dengan jenis baru dipertahankan, sama dengan wizard Atur barang/jasa.
         for line in self:
             if line.display_type == "product" and line.move_id.move_type == "out_invoice":
                 line.coretax_uom_code_id = line._coretax_default_uom_code()
             else:
                 line.coretax_uom_code_id = line.coretax_uom_code_id
+
+    def _coretax_fit_unit_to_type(self):
+        """Sesudah jenis berganti: Satuan (Coretax) yang tidak cocok dengan jenis baru diganti satuan bawaannya; yang
+        masih cocok (mis. Lainnya, UM.0033) tetap."""
+        for line in self:
+            unit = line.coretax_uom_code_id
+            if (line.display_type == "product" and line.move_id.move_type == "out_invoice" and unit
+                    and not _unit_fits(unit.code, line._coretax_is_service())):
+                line.coretax_uom_code_id = line._coretax_default_uom_code()
+
+    @api.onchange("coretax_item_type")
+    def _onchange_coretax_item_type_unit(self):
+        self._coretax_fit_unit_to_type()
+
+    def write(self, vals):
+        result = super().write(vals)
+        if "coretax_item_type" in vals and "coretax_uom_code_id" not in vals:
+            self._coretax_fit_unit_to_type()
+        return result
+
+    @api.model
+    def _coretax_fill_missing_uom_codes(self):
+        """Migrasi 1.21.0: Satuan (Coretax) baris lama yang masih kosong (kolom dibuat kosong saat upgrade 1.20.0) diisi
+        satuan yang akan dikirim, supaya tampil di daftar baris; hanya faktur pelanggan tanpa e-Faktur aktif."""
+        lines = self.sudo().search([
+            ("display_type", "=", "product"), ("coretax_uom_code_id", "=", False),
+            ("move_id.move_type", "=", "out_invoice"), ("move_id.state", "!=", "cancel"),
+            "|", ("move_id.coretax_faktur_id", "=", False), ("move_id.coretax_state", "in", list(RECREATE_STATES)),
+        ])
+        by_unit = {}
+        for line in lines:
+            unit = line._coretax_default_uom_code()
+            if unit:
+                by_unit.setdefault(unit, []).append(line.id)
+        for unit, ids in by_unit.items():
+            self.sudo().browse(ids).write({"coretax_uom_code_id": unit.id})
 
     def _coretax_item_mismatch(self):
         """Pesan galat bila kode barang/jasa pilihan tidak sejenis dengan jenis baris, selain itu False."""
