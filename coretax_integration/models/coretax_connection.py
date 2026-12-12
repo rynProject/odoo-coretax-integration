@@ -216,11 +216,13 @@ class CoretaxConnection(models.Model):
     # ── akses ─────────────────────────────────────────────────────────
     def _spt_formulir(self, versi, fetch):
         """Definisi form isian SPT Tahunan untuk `versi`; `fetch()` mengambilnya dari PajakMu bila cache kosong, beda
-        versi, atau (tanpa versi) sudah lebih dari sehari. Cache disimpan sebagai lampiran koneksi, bukan di baris
-        koneksi yang juga ditulis cron; isi yang sama tidak ditulis ulang."""
+        versi, atau sudah lebih dari sehari (PajakMu bisa mengubah form tanpa menaikkan versi). Cache disimpan sebagai
+        lampiran field koneksi (tidak tampil di chatter), bukan di baris koneksi yang juga ditulis cron; isi yang sama
+        tidak ditulis ulang, hanya tanda periksanya."""
         self.ensure_one()
         cache = self.env["ir.attachment"].sudo().search([
-            ("res_model", "=", self._name), ("res_id", "=", self.id), ("name", "=", SPT_FORMULIR_CACHE)], limit=1)
+            ("res_model", "=", self._name), ("res_id", "=", self.id), ("res_field", "=", SPT_FORMULIR_CACHE),
+            ("name", "=", SPT_FORMULIR_CACHE)], order="id desc", limit=1)
         now = fields.Datetime.now()
         try:
             meta = json.loads(cache.description or "{}") if cache else {}
@@ -228,25 +230,19 @@ class CoretaxConnection(models.Model):
             meta = {}
         if cache:
             checked = fields.Datetime.to_datetime(meta.get("diperiksa") or None)
-            recent = bool(checked) and now - checked < SPT_FORMULIR_TTL
-            fresh = meta.get("versi") == versi if versi else recent
+            fresh = bool(checked) and now - checked < SPT_FORMULIR_TTL and (not versi or meta.get("versi") == versi)
             if fresh:
                 try:
-                    formulir = json.loads(bytes(cache.raw or b""))
+                    return json.loads(bytes(cache.raw or b""))
                 except (TypeError, ValueError):
                     pass
-                else:
-                    if versi and not recent:
-                        # versi cocok (dibaca dari isian terbaru): cache diperiksa lagi, jadi unggah/hapus tanpa versi
-                        # tidak mengambil ulang definisi form; ditulis paling sering sekali sehari
-                        cache.write({"description": json.dumps({"versi": versi, "diperiksa": fields.Datetime.to_string(now)})})
-                    return formulir
         formulir = fetch()
         raw = json.dumps(formulir, ensure_ascii=False, sort_keys=True).encode()
         description = json.dumps({"versi": formulir.get("versiFormulir") or None, "diperiksa": fields.Datetime.to_string(now)})
         if not cache:
             self.env["ir.attachment"].sudo().create({"name": SPT_FORMULIR_CACHE, "res_model": self._name, "res_id": self.id,
-                                                    "raw": raw, "mimetype": "application/json", "description": description})
+                                                    "res_field": SPT_FORMULIR_CACHE, "raw": raw,
+                                                    "mimetype": "application/json", "description": description})
         elif cache.checksum == hashlib.sha1(raw).hexdigest():
             cache.write({"description": description})
         else:

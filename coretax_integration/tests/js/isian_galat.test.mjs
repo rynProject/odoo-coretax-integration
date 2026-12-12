@@ -123,3 +123,21 @@ test("kolomWajibKosong: baris tersimpan yang isiannya tidak benar-benar berubah 
     lokal.ubah[7].Amount = 6;
     assert.deepEqual(kolomWajibKosong(L7, tersimpan, lokal), [{ baris: "7", kolom: "Name" }]);
 });
+
+test("rekonsiliasi: baris baru yang ternyata sudah tersimpan di PajakMu (simpan sebelumnya tidak pasti) tidak ditambahkan lagi", () => {
+    const lama = { induk: {}, tabel: { "L7FormData.List": { baris: [{ id: "7", versi: 1, nilai: { Name: "PT A" } }] } } };
+    // simpan yang habis waktu ternyata tersimpan: baris 10 muncul dengan isi baris baru lokal
+    const baru = { induk: {}, tabel: { "L7FormData.List": { baris: [
+        { id: "7", versi: 1, nilai: { Name: "PT A" } }, { id: "10", versi: 1, nilai: { Name: "PT B", Amount: 1500, Calc: 9 } }] } } };
+    const lokalTabel = { "L7FormData.List": { baru: [
+        { kunci: "baru-1", nilai: { Name: "PT B", Amount: "1500" } },
+        { kunci: "baru-2", nilai: { Name: "PT E" } },
+        { kunci: "baru-3", nilai: { Name: "PT A" } }], ubah: {}, hapus: [] } };
+    const r = rekonsiliasi(lama, baru, {}, lokalTabel, {}, { "L7FormData.List": L7 });
+    // baris 7 sudah ada sebelum simpan: "PT A" lokal tetap baris baru yang disengaja
+    assert.deepEqual(r.lokalTabel["L7FormData.List"].baru.map((row) => row.kunci), ["baru-2", "baru-3"]);
+    assert.deepEqual(r.sudahAda, [{ bagian: "L7FormData.List", kunci: "baru-1" }]);
+    // tanpa definisi tabel: dibandingkan apa adanya
+    const tanpaDef = rekonsiliasi(lama, baru, {}, lokalTabel);
+    assert.deepEqual(tanpaDef.sudahAda, []);
+});

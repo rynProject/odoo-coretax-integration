@@ -247,7 +247,8 @@ export class CoretaxSptTahunanIsian extends Component {
             const lama = this.state.isian;
             const hasil = await this.orm.call(MODEL, "isian_buka", [[this.sptId]]);
             this.indeks = indeksFormulir(hasil.formulir);
-            const r = rekonsiliasi(lama, hasil.isian, this.state.lokalInduk, this.state.lokalTabel, this.indeks.defs);
+            const r = rekonsiliasi(lama, hasil.isian, this.state.lokalInduk, this.state.lokalTabel, this.indeks.defs,
+                                   this.indeks.tabel);
             this.state.formulir = hasil.formulir;
             this.terima(hasil);
             this.state.lokalInduk = r.lokalInduk;
@@ -265,6 +266,15 @@ export class CoretaxSptTahunanIsian extends Component {
                 const tabel = this.indeks.tabel[d.bagian];
                 galat.umum.push(`${tabel ? tabel.judul : d.bagian}: perubahan di satu baris dibuang karena baris itu ` +
                                 "diubah atau dihapus di tempat lain.");
+            }
+            const sudahAda = {};
+            for (const d of r.sudahAda) {
+                sudahAda[d.bagian] = (sudahAda[d.bagian] || 0) + 1;
+            }
+            for (const [bagian, jumlah] of Object.entries(sudahAda)) {
+                const tabel = this.indeks.tabel[bagian];
+                galat.umum.push(`${tabel ? tabel.judul : bagian}: ${jumlah} baris baru sudah ada di PajakMu (simpan ` +
+                                "sebelumnya ternyata tersimpan), jadi tidak ditambahkan lagi.");
             }
             this.state.galat = galat;
             // Kolom dibuat ulang dari nilai terbaru; teks yang belum terbaca ikut hilang bersama tandanya.
@@ -514,6 +524,8 @@ export class CoretaxSptTahunanIsian extends Component {
 
     /** Lampiran terpilih: isian non-tabelnya (lewat simpan induk), lalu tiap tabel yang berubah, berurutan. */
     async simpanLampiran() {
+        // baris baru kosong dibuang juga bila tidak ada tabel yang berubah (hanya isian lampiran yang disimpan)
+        this.bersihkanBarisKosong();
         const lampiran = this.lampiranTerpilih;
         if (!(await this.simpanInduk(this.ubahanLampiranIsian, Object.keys(this.defsLampiran(lampiran))))) {
             return false;

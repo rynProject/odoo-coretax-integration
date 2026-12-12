@@ -120,6 +120,9 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
                     result = self._post(client, company_rows[start:start + CHUNK])
                 except AksaTaxError as exc:
                     message = exc.full_message()
+                    if exc.code == "TIMEOUT" or exc.status in (502, 503, 504):
+                        message += " " + _("Keputusan mungkin sudah diterima PajakMu. Ulangi dengan tombol yang sama dari "
+                                           "jendela ini (bukan jendela baru), supaya tidak diproses dua kali.")
                     if len(batches) > 1:
                         message = f"{connection.company_id.name}: {message}"
                     if sent:
