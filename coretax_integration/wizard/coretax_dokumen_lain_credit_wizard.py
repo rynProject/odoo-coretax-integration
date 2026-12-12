@@ -49,9 +49,10 @@ class CoretaxDokumenLainCreditWizard(models.TransientModel):
             payload["alasan"] = alasan
         client = self.env["coretax.connection"]._for_company(doc.company_id)._client(doc)
         try:
-            # Kunci dari keputusan dan status kredit sebelum keputusan: kirim ulang sesudah waktu habis tidak diproses dua kali.
-            state = [doc.status_kredit or "", doc.masa_kredit or 0, doc.tahun_kredit or 0]
-            result = client.credit_dokumen_lain(doc.aksatax_id, payload, f"{doc._idempotency_base()}-kredit-{ringkas(payload, state)}")
+            # Kunci per wizard dan keputusan: klik ulang sesudah waktu habis tidak diproses dua kali; keputusan yang sama di
+            # wizard baru (mis. siklus dikreditkan -> tidak -> dikreditkan) diproses lagi, bukan jawaban lama yang diputar.
+            result = client.credit_dokumen_lain(doc.aksatax_id, payload,
+                                                f"{doc._idempotency_base()}-kredit-{self.id}-{ringkas(payload)}")
         except AksaTaxError as exc:
             raise UserError(exc.full_message()) from exc
         doc._apply_remote(result)

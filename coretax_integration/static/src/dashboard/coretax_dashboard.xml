@@ -128,7 +128,8 @@
                             <div t-attf-class="o_ctx_figure o_ctx_net is-{{ this.net.tone }}">
                                 <dt t-out="this.net.label"/>
                                 <dd class="o_ctx_figure_value" t-out="this.money(this.net.amount)"/>
-                                <dd class="o_ctx_figure_note">PPN keluaran yang dipungut sendiri dikurangi PPN masukan, setelah Nota Retur. Angka resmi ada di SPT Masa PPN.</dd>
+                                <dd class="o_ctx_figure_note">PPN keluaran yang dipungut sendiri dikurangi PPN masukan, setelah Nota Retur yang tercatat di Odoo
+                                    (retur yang dibuat pembeli di Coretax tidak terbaca di sini). Angka resmi ada di SPT Masa PPN.</dd>
                             </div>
                             <div class="o_ctx_figure">
                                 <dt>SPT Masa PPN</dt>

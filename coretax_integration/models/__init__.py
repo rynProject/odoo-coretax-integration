@@ -12,5 +12,6 @@ from . import account_move_pph
 from . import res_partner
 from . import account_tax
 from . import account_move_line
+from . import uom_uom
 from . import product_code
 from . import template_id

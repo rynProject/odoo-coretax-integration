@@ -85,12 +85,14 @@ class CoretaxFakturMasukanDecisionWizard(models.TransientModel):
                                        + problems))
 
     def _key(self, rows):
-        """Kunci dari keputusan dan status faktur sebelum keputusan: kirim ulang sesudah waktu habis memakai kunci yang
-        sama, keputusan baru sesudah statusnya berubah mendapat kunci baru."""
+        """Kunci per wizard, keputusan, dan faktur: klik ulang Konfirmasi sesudah waktu habis memakai kunci yang sama.
+        Keputusan di wizard baru selalu mendapat kunci baru walau isinya sama dengan keputusan lama (siklus kredit masa
+        10 -> 11 -> 10, atau keputusan yang dulu dilewati karena masih diproses DJP): PajakMu memutar ulang jawaban
+        sukses selama 24 jam."""
         decision = [self.mode, self.masa_kredit or "", self.tahun_kredit or 0, (self.alasan or "").strip(),
                     self.alasan_invalid or "", (self.keterangan or "").strip()]
-        state = [(rec.aksatax_id, rec.state) for rec in rows]
-        return f"odoo-{db_uuid(self.env)}-faktur-masukan-{self.mode}-{ringkas(decision, state)}"
+        return (f"odoo-{db_uuid(self.env)}-faktur-masukan-{self.id}-{self.mode}-"
+                f"{ringkas(decision, rows.mapped('aksatax_id'))}")
 
     def _post(self, client, rows):
         ids = rows.mapped("aksatax_id")
