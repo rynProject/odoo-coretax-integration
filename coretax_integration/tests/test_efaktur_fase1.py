@@ -92,7 +92,9 @@ class TestEfakturFase1(CoretaxTestCommon):
         # Kode 07/08 mewajibkan PPN 0%, jadi buat pajak 0% dari grup pajak 0 l10n_id.
         group = self.env["account.chart.template"].with_company(self.company_data["company"]).ref(
             "l10n_id_tax_group_0")
-        return self.tax_sale_a.copy({"name": "PPN 0% uji", "amount": 0.0, "tax_group_id": group.id})
+        existing = self.env["account.tax"].search([("name", "=", "PPN 0% uji"), ("company_id", "=", self.tax_sale_a.company_id.id)],
+                                                  limit=1)
+        return existing or self.tax_sale_a.copy({"name": "PPN 0% uji", "amount": 0.0, "tax_group_id": group.id})
 
     def _invoice_code(self, code, add_info=None):
         move = self._invoice(invoice_line_ids=[(0, 0, {
@@ -119,10 +121,38 @@ class TestEfakturFase1(CoretaxTestCommon):
 
     def test_code_08_sends_keterangan(self):
         move = self._invoice_code("08", "TD.00510")
+        move.l10n_id_coretax_custom_doc = "SKB-001/2026"  # keterangan 10 kode 08 mewajibkan dokumen pendukung
         payload = move._coretax_payload(CP_ID)
         self.assertEqual(payload["idKeteranganTambahan"], "10")
         self.assertEqual(payload["kdJenisTransaksi"], "08")
         self.assertEqual(self._errors(move), [])
+
+    # ── dokumen pendukung (temuan A3) ─────────────────────────────────
+    def test_reference_is_never_sent_as_supporting_document(self):
+        """Referensi faktur (nomor PO, catatan pelanggan) bukan dokumen pendukung: DJP menolak "[ERR_CUSTOM_DOCUMENT_
+        NOT_ALLOWED] - RefDoc must be empty" untuk 07/08 yang tidak memerlukannya."""
+        for code, add_info in (("01", None), ("04", None), ("07", "TD.00505")):
+            with self.subTest(code=code):
+                move = self._invoice_code(code, add_info)
+                move.ref = "PO-778"
+                self.assertNotIn("nomorDokumenPendukung", move._coretax_payload(CP_ID))
+
+    def test_supporting_document_only_where_djp_requires_it(self):
+        """Dokumen pendukung (Custom Documentation Odoo) dikirim untuk 07/08 dengan keterangan yang mewajibkannya
+        (07: 1, 8, 9, 11, 12, 21, 25, 26; 08: 5, 8, 9, 10); kosong ditolak, terisi pada keterangan lain ditolak."""
+        move = self._invoice_code("07", "TD.00501")
+        self.assertTrue(any("dokumen pendukung" in e.lower() and "wajib" in e for e in self._errors(move)),
+                        self._errors(move))
+        move.l10n_id_coretax_custom_doc = "PIB-123"
+        self.assertEqual(self._errors(move), [])
+        self.assertEqual(move._coretax_payload(CP_ID)["nomorDokumenPendukung"], "PIB-123")
+        move = self._invoice_code("07", "TD.00505")
+        move.l10n_id_coretax_custom_doc = "PIB-123"
+        self.assertTrue(any("dokumen pendukung" in e.lower() and "kosong" in e for e in self._errors(move)),
+                        self._errors(move))
+        self.assertNotIn("nomorDokumenPendukung", move._coretax_payload(CP_ID))
+        move = self._invoice_code("08", "TD.00505")
+        self.assertTrue(any("wajib" in e for e in self._errors(move) if "dokumen pendukung" in e.lower()))
 
     def test_code_07_requires_keterangan(self):
         move = self._invoice_code("07")

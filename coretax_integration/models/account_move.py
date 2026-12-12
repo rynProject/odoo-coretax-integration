@@ -30,6 +30,18 @@ ID_TZ = "Asia/Jakarta"
 AUTO_SEND_MIN_TIME = 60
 
 
+# Galat konkurensi database yang diulang Odoo untuk seluruh permintaan (odoo.sql_db.PG_CONCURRENCY_EXCEPTIONS_TO_RETRY):
+# tidak boleh ditelan per faktur. Kunci idempotensi yang sama membuat PajakMu memutar ulang jawabannya, jadi tidak ganda.
+DB_CONCURRENCY_ERRORS = (psycopg2.errors.TransactionRollbackError, psycopg2.errors.LockNotAvailable)
+# Dokumen pendukung (refDoc) wajib untuk kode 07/08 dengan keterangan tambahan ini (KETERANGAN_WAJIB_DOKUMEN PajakMu);
+# keterangan lain menolak dokumen pendukung ("[ERR_CUSTOM_DOCUMENT_NOT_ALLOWED] - RefDoc must be empty").
+REF_DOC_REQUIRED = {"07": {1, 8, 9, 11, 12, 21, 25, 26}, "08": {5, 8, 9, 10}}
+
+
+class CoretaxBusy(UserError):
+    """Faktur atau e-Faktur-nya sedang dikunci transaksi lain: tidak dikirim sekarang (belum ada panggilan ke PajakMu)."""
+
+
 class CoretaxThrottled(Exception):
     """PajakMu membatasi permintaan saat kirim otomatis: kiriman dibatalkan dan faktur tetap antre."""
 
@@ -174,6 +186,14 @@ class AccountMove(models.Model):
             issues.append(("error", _("Kode transaksi %s belum didukung PajakMu. Buat e-Faktur ini langsung di PajakMu.", code)))
         elif code in ("07", "08") and not self._coretax_keterangan_tambahan():
             issues.append(("error", _("Pilih keterangan tambahan untuk kode transaksi %s (tab Info Lainnya).", code)))
+        elif code in REF_DOC_REQUIRED:
+            document = self._coretax_supporting_document()
+            if self._coretax_ref_doc_required() and not document:
+                issues.append(("error", _("Dokumen pendukung wajib untuk kode transaksi %s dengan keterangan tambahan ini: "
+                                          "isi Custom Documentation (tab Info Lainnya).", code)))
+            elif document and not self._coretax_ref_doc_required():
+                issues.append(("error", _("Dokumen pendukung harus kosong untuk kode transaksi %s dengan keterangan "
+                                          "tambahan ini (DJP menolaknya): kosongkan Custom Documentation.", code)))
         partner = self.commercial_partner_id
         if not partner._coretax_identity():
             issues.append(("error", _("Pelanggan %s belum punya NPWP atau NIK.", partner.display_name)))
@@ -349,9 +369,21 @@ class AccountMove(models.Model):
         idtku = self._coretax_buyer_idtku(connection)
         if idtku:
             payload["idtkuPembeli"] = idtku
-        if self.ref:
-            payload["nomorDokumenPendukung"] = self.ref[:100]
+        # Bukan dari Referensi faktur (nomor PO/catatan pelanggan): hanya dokumen pendukung kode 07/08 yang mewajibkannya
+        document = self._coretax_supporting_document()
+        if document and self._coretax_ref_doc_required():
+            payload["nomorDokumenPendukung"] = document[:100]
         return payload
+
+    def _coretax_supporting_document(self):
+        """Dokumen pendukung kode 07/08: Custom Documentation Odoo (l10n_id_coretax_custom_doc)."""
+        self.ensure_one()
+        return (self.l10n_id_coretax_custom_doc or "").strip() if self.l10n_id_kode_transaksi in REF_DOC_REQUIRED else ""
+
+    def _coretax_ref_doc_required(self):
+        self.ensure_one()
+        keterangan = self._coretax_keterangan_tambahan()
+        return bool(keterangan) and int(keterangan) in REF_DOC_REQUIRED.get(self.l10n_id_kode_transaksi, ())
 
     # ── pengiriman ────────────────────────────────────────────────────
     def _coretax_explain_error(self, exc):
@@ -396,6 +428,7 @@ class AccountMove(models.Model):
         errors = [msg for level, msg in self._coretax_check(connection) if level == "error"]
         if errors:
             raise UserError("\n".join(errors))
+        self._coretax_lock_for_send()
         if self.coretax_send_queued:
             self.coretax_send_queued = False  # dikirim sekarang: antrean kirim otomatis tidak mengirimnya lagi
             # tersimpan sebelum PajakMu dihubungi: cron antrean melewati faktur yang sedang dikirim di sini
@@ -618,6 +651,21 @@ class AccountMove(models.Model):
         self.invalidate_recordset(["coretax_send_queued"])
         return locked
 
+    def _coretax_lock_for_send(self):
+        """Kunci baris faktur dan e-Faktur-nya (SELECT ... FOR UPDATE NOWAIT) sebelum PajakMu dihubungi, seperti
+        coretax.spt.tahunan._isian_kunci: bentrok dengan transaksi lain (mis. cron sinkron menulis e-Faktur lama) terjadi
+        sebelum ada panggilan keluar. Kunci yang sedang dipegang transaksi lain: CoretaxBusy. Baris yang sudah diubah
+        transaksi lain sejak transaksi ini dimulai: SerializationFailure naik, Odoo mengulang seluruh permintaan."""
+        self.ensure_one()
+        self.env.flush_all()
+        try:
+            with self.env.cr.savepoint(flush=False):
+                self.env.cr.execute(SQL("SELECT id FROM account_move WHERE id = %s FOR UPDATE NOWAIT", self.id))
+                self.env.cr.execute(SQL("SELECT id FROM coretax_faktur WHERE move_id = %s FOR UPDATE NOWAIT", self.id))
+        except psycopg2.errors.LockNotAvailable as exc:
+            raise CoretaxBusy(_("Faktur %s sedang diproses proses lain (mis. sinkron status e-Faktur). Tunggu sebentar, "
+                                "lalu coba lagi.", self.name)) from exc
+
     def _coretax_send_from_queue(self):
         """Kirim e-Faktur satu faktur dari antrean (jalur yang sama dengan Kirim e-Faktur, termasuk pengganti dan draft
         PajakMu yang diperbarui). Faktur yang sudah tidak antre atau sedang dikunci transaksi lain dilewati. False bila
@@ -645,6 +693,10 @@ class AccountMove(models.Model):
                         return False
         except CoretaxThrottled:
             return False
+        except CoretaxBusy:
+            return True  # dikunci transaksi lain: tetap antre (savepoint dibatalkan), dicoba putaran berikutnya
+        except DB_CONCURRENCY_ERRORS:
+            raise  # Odoo mengulang; kunci idempotensi yang sama membuat PajakMu memutar ulang jawabannya
         except Exception as exc:  # noqa: BLE001 - satu faktur bermasalah tidak menghentikan antrean
             if isinstance(exc, UserError):  # data berubah setelah diposting
                 message = _("e-Faktur tidak dikirim otomatis: %s", exc.args[0] if exc.args else exc)
@@ -841,6 +893,8 @@ class AccountMove(models.Model):
         self._coretax_retur_guard(_("batalkan nota kredit"))
         result = super().button_cancel()
         self.filtered("coretax_send_queued").write({"coretax_send_queued": False})
+        # e-Faktur yang tidak pernah ada di PajakMu (gagal sebelum dibuat, atau tautannya dilepas) tidak perlu tindakan lagi
+        self.sudo().coretax_faktur_ids.filtered(lambda f: not f.aksatax_id).write({"active": False})
         return result
 
     def unlink(self):

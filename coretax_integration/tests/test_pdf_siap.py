@@ -133,12 +133,29 @@ class TestPdfSiap(CoretaxTestCommon):
         self.assertTrue(1750 <= self._seconds_from_now(faktur.pdf_next_try) <= 1850)
 
     def test_gives_up_after_max_attempts(self):
-        _move, faktur = self._pending(attempts=11)
+        move, faktur = self._pending(attempts=11)
         _fake, patcher = self._patch({("GET", PDF_PATH): NOT_AVAILABLE})
         with patcher:
             faktur._prepare_pdf()
         self.assertEqual(faktur.pdf_state, "failed")
         self.assertEqual(faktur.pdf_attempts, 12)
+        # percobaan habis: pengguna diberi tahu di faktur (catatan + aktivitas), bukan diam-diam Gagal
+        self.assertIn("belum bisa disiapkan", " ".join(move.message_ids.mapped("body")))
+        self.assertEqual(len(move.activity_ids), 1)
+
+    def test_temporary_pajakmu_errors_are_retried(self):
+        """Galat sementara dari PajakMu/DJP (mis. 422 PJAP_VALIDATION "error sending request for url (coretaxdjp…)"
+        sebelas detik setelah disetujui) dicoba lagi, bukan langsung Gagal."""
+        pjap = (422, {"error": {"code": "PJAP_VALIDATION",
+                                "message": "error sending request for url (coretaxdjp/DocumentExternalLink)"}})
+        for answer in (pjap, FakeResponse(200, raw=b"<html>proxy</html>", headers={"Content-Type": "text/html"})):
+            with self.subTest(answer=str(answer)[:40]):
+                move, faktur = self._pending()
+                _fake, patcher = self._patch({("GET", PDF_PATH): answer})
+                with patcher:
+                    faktur._prepare_pdf()
+                self.assertEqual((faktur.pdf_state, faktur.pdf_attempts), ("pending", 1))
+                self.assertFalse(move.activity_ids)
 
     def test_cron_skips_not_yet_due_and_does_not_retry_failed(self):
         _move, faktur = self._pending()
@@ -154,12 +171,6 @@ class TestPdfSiap(CoretaxTestCommon):
         self.assertEqual(other.pdf_state, "failed")
 
     def test_permanent_error_fails_immediately(self):
-        _move, faktur = self._pending()
-        _fake, patcher = self._patch(_pdf_ok(b"bukan pdf"))
-        with patcher:
-            faktur._prepare_pdf()
-        self.assertEqual(faktur.pdf_state, "failed")
-        self.assertIn("bukan PDF", faktur.pdf_error)
         _move2, faktur2 = self._pending()
         faktur2.write({"nomor_faktur": False})
         _fake, patcher = self._patch({("GET", f"/faktur/{faktur2.aksatax_id}/pdf"): (
@@ -167,6 +178,7 @@ class TestPdfSiap(CoretaxTestCommon):
         with patcher:
             faktur2._prepare_pdf()
         self.assertEqual(faktur2.pdf_state, "failed")
+        self.assertEqual(len(_move2.activity_ids), 1, "galat permanen juga diberitahukan")
 
     def test_download_uses_stored_attachment(self):
         _move, faktur = self._pending()
