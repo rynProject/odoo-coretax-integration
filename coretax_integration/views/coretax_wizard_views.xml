@@ -277,6 +277,7 @@
                         <!-- isian readonly hasil pencarian: force_save agar ikut tersimpan saat Kirim -->
                         <field name="faktur_masukan_id" invisible="1" force_save="1"/>
                         <field name="faktur_masukan_nomor" invisible="1" force_save="1"/>
+                        <field name="approval_missing" invisible="1" force_save="1"/>
                         <field name="currency_id" invisible="1"/>
                     </group>
                 </group>
@@ -309,7 +310,7 @@
                 </group>
                 <footer>
                     <button name="action_confirm" type="object" string="Kirim nota retur" class="btn-primary"
-                            invisible="not faktur_masukan_id"/>
+                            invisible="not faktur_masukan_id or approval_missing"/>
                     <button string="Tutup" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>
