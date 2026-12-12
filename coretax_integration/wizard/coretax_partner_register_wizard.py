@@ -69,6 +69,8 @@ class CoretaxPartnerRegisterWizard(models.TransientModel):
             raise UserError(_("API key PajakMu belum diisi. Buka Coretax › Pengaturan › Koneksi PajakMu."))
         ready = self.line_ids.filtered(lambda l: l.level == "ok")
         if not ready:
+            if self.line_ids and not self.line_ids.filtered(lambda l: l.level == "error"):
+                raise UserError(_("Semua kontak sudah tertaut ke PajakMu; tidak ada yang perlu didaftarkan."))
             raise UserError(_("Tidak ada kontak yang siap didaftarkan. Lengkapi dulu datanya."))
         labels = {"created": _("Lawan transaksi baru dibuat di PajakMu."),
                   "linked": _("NPWP sudah terdaftar; ditautkan ke lawan transaksi yang ada.")}

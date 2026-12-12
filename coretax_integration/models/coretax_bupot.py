@@ -37,6 +37,12 @@ SERTIFIKAT_PAJAKMU = {"NONE": "9", "DTP": "4", "PP23": "6", "SKD": "7", "LAINNYA
 SKB_PER_PASAL = {"22": "1", "23": "2"}
 EDITABLE_STATES = ("new", "error")
 INACTIVE_STATES = ("rejected", "cancelled")
+# Isi bukti potong (yang dikirim ke PajakMu atau menentukan isinya). Bupot yang sudah punya ID PajakMu tidak boleh diubah
+# isinya dari Odoo (PajakMu tidak menerima pembaruan bupot lewat API): status dan sinkron tetap boleh ditulis.
+CONTENT_FIELDS = frozenset({
+    "partner_id", "jenis", "tax_object_id", "tarif", "tanggal_pemotongan", "jumlah_bruto", "kurs_pajak", "kira_netto",
+    "fasilitas", "nomor_fasilitas", "tarif_fasilitas", "dok_jenis", "dok_nomor", "dok_tanggal", "ajukan",
+})
 # Journal item PPh tagihan dan nota kreditnya (tax_line_ids, pph_gl, pph_selisih dihitung dari sini).
 TAX_LINE_DEPENDS = (
     "origin", "move_id", "tax_object_id", "move_id.line_ids.balance", "move_id.line_ids.coretax_tax_object_id",
@@ -154,6 +160,12 @@ class CoretaxBupot(models.Model):
                                   "IDEMPOTENCY_CONFLICT: kiriman bentrok dengan kiriman sebelumnya; Administrator "
                                   "Coretax memeriksa PajakMu lalu melepasnya supaya bisa dikirim ulang.")
     version = fields.Integer(default=1, readonly=True, copy=False)
+    pembetulan_perlu = fields.Boolean(
+        string="Perlu pembetulan", readonly=True, copy=False,
+        help="DPP tagihan berbeda dengan bukti potong di PajakMu (sudah dicatat dan diberi aktivitas).")
+    pembetulan_dpp = fields.Monetary(
+        string="DPP tagihan yang terakhir diperingatkan", readonly=True, copy=False,
+        help="DPP tagihan yang terakhir dicatat sebagai perlu pembetulan (bisa 0 setelah nota kredit penuh).")
     last_sync = fields.Datetime(string="Diperbarui dari PajakMu", readonly=True, copy=False)
     last_event_seq = fields.Integer(string="Urutan event PajakMu terakhir", readonly=True, copy=False,
                                     help="Event PajakMu dengan urutan ini atau lebih lama sudah diterapkan dan diabaikan.")
@@ -220,6 +232,12 @@ class CoretaxBupot(models.Model):
             self.jumlah_bruto = self.move_id._coretax_bupot_dpp(self.source_line_ids, self.kurs_pajak)
 
     def write(self, vals):
+        if not self.env.context.get("coretax_bupot_sync") and CONTENT_FIELDS.intersection(vals):
+            sent = self.filtered("aksatax_id")
+            if sent:
+                raise UserError(_(
+                    "Bukti potong %s sudah ada di PajakMu, jadi isinya tidak bisa diubah dari Odoo. Ubah atau buat "
+                    "pembetulannya di PajakMu.", ", ".join(sent.mapped("display_name"))))
         manual_rate = "kurs_pajak" in vals and not self.env.context.get("coretax_bupot_sync")
         if manual_rate:
             # kurs yang diisi pengguna dianggap sudah dicek; DPP tagihan dihitung ulang dengan kurs itu
@@ -231,9 +249,23 @@ class CoretaxBupot(models.Model):
         return result
 
     def unlink(self):
-        if not self.env.context.get("coretax_bupot_sync") and self.filtered(lambda b: b.origin == "bill" and b.move_id):
-            raise UserError(_("Bukti potong dari tagihan vendor mengikuti tagihannya. "
-                              "Ubah, batalkan, atau hapus tagihannya."))
+        if not self.env.context.get("coretax_bupot_sync"):
+            if self.filtered(lambda b: b.origin == "bill" and b.move_id):
+                raise UserError(_("Bukti potong dari tagihan vendor mengikuti tagihannya. "
+                                  "Ubah, batalkan, atau hapus tagihannya."))
+            # Masih ada di PajakMu (PajakMu tidak menyediakan hapus bupot lewat API): menghapusnya di Odoo meninggalkan
+            # bupot PajakMu tanpa pasangan. Yang sudah dibatalkan atau ditolak boleh dihapus.
+            live = self.filtered(lambda b: b.aksatax_id and b.state not in INACTIVE_STATES)
+            drafts = live.filtered(lambda b: b.state == "draft")
+            if drafts:
+                raise UserError(_(
+                    "Bukti potong %s masih berupa draft di PajakMu. Hapus draft-nya di PajakMu, lalu klik Perbarui "
+                    "status supaya tautannya dilepas; setelah itu bukti potong ini bisa dihapus dari Odoo.",
+                    ", ".join(drafts.mapped("display_name"))))
+            if live:
+                raise UserError(_(
+                    "Bukti potong %s sudah ada di PajakMu atau DJP. Batalkan di PajakMu; bukti potong yang dibatalkan "
+                    "atau ditolak bisa dihapus dari Odoo.", ", ".join(live.mapped("display_name"))))
         return super().unlink()
 
     def _coretax_is_at_aksatax(self):
