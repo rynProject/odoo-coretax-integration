@@ -88,8 +88,8 @@
             <form string="Atur barang/jasa e-Faktur">
                 <field name="from_send" invisible="1"/>
                 <div class="alert alert-info" role="status">
-                    <i title="Info" class="fa fa-info-circle"/> Pilih jenis (Barang atau Jasa) dan kode barang/jasa Coretax tiap baris.
-                    Angka faktur tidak berubah. Kosongkan keduanya agar ikut produk.
+                    <i title="Info" class="fa fa-info-circle"/> Pilih jenis (Barang atau Jasa), kode barang/jasa, dan satuan Coretax tiap baris.
+                    Angka faktur tidak berubah. Kosongkan jenis dan kode agar ikut produk.
                 </div>
                 <field name="move_id" readonly="1"/>
                 <field name="line_ids" nolabel="1">
@@ -100,6 +100,8 @@
                         <field name="item_type"/>
                         <field name="product_code_id" options="{'no_create': True}"
                                domain="[('coretax_kind', '=', item_type)] if item_type else []"/>
+                        <field name="uom_code_id" options="{'no_create': True}"
+                               domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if item_type == 'service' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]"/>
                     </tree>
                 </field>
                 <footer>
@@ -237,7 +239,7 @@
                     di bawah; nilainya tidak boleh melebihi sisa faktur asal.
                 </div>
                 <div class="alert alert-warning" role="alert" attrs="{'invisible': [('lookup_message', '=', False)]}">
-                    <field name="lookup_message"/>
+                    <field name="lookup_message" force_save="1"/>
                 </div>
                 <group>
                     <group>
@@ -248,34 +250,36 @@
                             <button name="action_lookup" type="object" string="Cari ulang" icon="fa-search"
                                     class="btn-link"/>
                         </div>
-                        <field name="faktur_masukan_info" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" />
+                        <field name="faktur_masukan_info" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}" force_save="1"/>
                         <field name="is_creditable"/>
                     </group>
                     <group>
                         <field name="nomor_dokumen_retur" placeholder="Kosongkan agar diberi nomor oleh PajakMu"/>
                         <field name="tanggal_retur"/>
                         <field name="referensi"/>
-                        <field name="faktur_masukan_id" invisible="1"/>
+                        <!-- isian readonly hasil pencarian: force_save agar ikut tersimpan saat Kirim -->
+                        <field name="faktur_masukan_id" invisible="1" force_save="1"/>
+                        <field name="faktur_masukan_nomor" invisible="1" force_save="1"/>
                         <field name="currency_id" invisible="1"/>
                     </group>
                 </group>
                 <field name="line_ids" attrs="{'invisible': [('faktur_masukan_id', '=', False)]}">
                     <tree editable="bottom" create="0" delete="0">
                         <field name="index" invisible="1"/>
-                        <field name="nama"/>
-                        <field name="satuan" optional="hide"/>
-                        <field name="sisa_jumlah" optional="show"/>
+                        <field name="nama" force_save="1"/>
+                        <field name="satuan" optional="hide" force_save="1"/>
+                        <field name="sisa_jumlah" optional="show" force_save="1"/>
                         <field name="retur_jumlah"/>
-                        <field name="sisa_dpp" optional="show"/>
+                        <field name="sisa_dpp" optional="show" force_save="1"/>
                         <field name="retur_dpp"/>
                         <field name="retur_diskon" optional="hide"/>
                         <field name="retur_dpp_lain" optional="show"/>
                         <field name="retur_ppn"/>
                         <field name="retur_ppnbm" optional="hide"/>
-                        <field name="sisa_diskon" invisible="1"/>
-                        <field name="sisa_dpp_lain" invisible="1"/>
-                        <field name="sisa_ppn" invisible="1"/>
-                        <field name="sisa_ppnbm" invisible="1"/>
+                        <field name="sisa_diskon" invisible="1" force_save="1"/>
+                        <field name="sisa_dpp_lain" invisible="1" force_save="1"/>
+                        <field name="sisa_ppn" invisible="1" force_save="1"/>
+                        <field name="sisa_ppnbm" invisible="1" force_save="1"/>
                     </tree>
                 </field>
                 <group attrs="{'invisible': [('faktur_masukan_id', '=', False)]}">

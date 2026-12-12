@@ -97,9 +97,16 @@
                         <dl class="o_ctx_figures">
                             <div class="o_ctx_figure">
                                 <dt>PPN keluaran disetujui</dt>
-                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.keluaran_ppn)"/>
+                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.keluaran_total)"/>
                                 <dd class="o_ctx_figure_note">
-                                    <t t-out="this.period.keluaran_count"/> e-Faktur, DPP <t t-out="this.money(this.period.keluaran_dpp)"/>
+                                    <t t-out="this.period.keluaran_count"/> e-Faktur <t t-out="this.money(this.period.keluaran_ppn)"/>,
+                                    DPP <t t-out="this.money(this.period.keluaran_dpp)"/>
+                                </dd>
+                                <dd t-if="this.period.dl_keluaran_count" class="o_ctx_figure_note">
+                                    <t t-out="this.period.dl_keluaran_count"/> Dokumen Lain <t t-out="this.money(this.period.dl_keluaran_ppn)"/>
+                                </dd>
+                                <dd t-if="this.period.retur_keluaran_count" class="o_ctx_figure_note">
+                                    dikurangi <t t-out="this.period.retur_keluaran_count"/> Nota Retur <t t-out="this.money(this.period.retur_keluaran_ppn)"/>
                                 </dd>
                                 <dd t-if="this.notCollected" class="o_ctx_figure_note">
                                     <t t-out="this.money(this.notCollected)"/> tidak dipungut sendiri (kode 02, 03, 07, 08)
@@ -107,13 +114,21 @@
                             </div>
                             <div class="o_ctx_figure">
                                 <dt>PPN masukan dikreditkan</dt>
-                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.masukan_ppn)"/>
-                                <dd class="o_ctx_figure_note"><t t-out="this.period.masukan_count"/> faktur masukan, menurut masa kredit</dd>
+                                <dd class="o_ctx_figure_value" t-out="this.money(this.period.masukan_total)"/>
+                                <dd class="o_ctx_figure_note">
+                                    <t t-out="this.period.masukan_count"/> faktur masukan <t t-out="this.money(this.period.masukan_ppn)"/>, menurut masa kredit
+                                </dd>
+                                <dd t-if="this.period.dl_masukan_count" class="o_ctx_figure_note">
+                                    <t t-out="this.period.dl_masukan_count"/> Dokumen Lain <t t-out="this.money(this.period.dl_masukan_ppn)"/>
+                                </dd>
+                                <dd t-if="this.period.retur_masukan_count" class="o_ctx_figure_note">
+                                    dikurangi <t t-out="this.period.retur_masukan_count"/> Nota Retur <t t-out="this.money(this.period.retur_masukan_ppn)"/>
+                                </dd>
                             </div>
                             <div t-attf-class="o_ctx_figure o_ctx_net is-{{ this.net.tone }}">
                                 <dt t-out="this.net.label"/>
                                 <dd class="o_ctx_figure_value" t-out="this.money(this.net.amount)"/>
-                                <dd class="o_ctx_figure_note">PPN keluaran yang dipungut sendiri dikurangi PPN masukan. Angka resmi ada di SPT Masa PPN.</dd>
+                                <dd class="o_ctx_figure_note">PPN keluaran yang dipungut sendiri dikurangi PPN masukan, setelah Nota Retur. Angka resmi ada di SPT Masa PPN.</dd>
                             </div>
                             <div class="o_ctx_figure">
                                 <dt>SPT Masa PPN</dt>
@@ -153,8 +168,8 @@
                                                     t-on-click="() => this.selectPeriod(p.key)" t-att-aria-pressed="p.selected ? 'true' : 'false'"
                                                     t-att-aria-label="this.periodSummary(p)" t-att-title="this.periodSummary(p)">
                                                 <span class="o_ctx_bar_pair" aria-hidden="true">
-                                                    <span t-attf-class="o_ctx_bar_col is-out {{ p.keluaran_ppn ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.keluaran_ppn) }}%"/>
-                                                    <span t-attf-class="o_ctx_bar_col is-in {{ p.masukan_ppn ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.masukan_ppn) }}%"/>
+                                                    <span t-attf-class="o_ctx_bar_col is-out {{ p.keluaran_total > 0 ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.keluaran_total) }}%"/>
+                                                    <span t-attf-class="o_ctx_bar_col is-in {{ p.masukan_total > 0 ? '' : 'is-empty' }}" t-attf-style="height: {{ this.barHeight(p.masukan_total) }}%"/>
                                                 </span>
                                                 <span class="o_ctx_bar_label" aria-hidden="true" t-out="p.short"/>
                                             </button>
@@ -163,8 +178,8 @@
                                     <p class="o_ctx_muted o_ctx_chart_scale">Kolom tertinggi <t t-out="this.money(this.chartMax)"/>.</p>
                                 </t>
                                 <p t-else="" class="o_ctx_muted o_ctx_empty">
-                                    Belum ada e-Faktur disetujui atau faktur masukan dikreditkan dalam 12 masa terakhir. Grafik terisi
-                                    setelah e-Faktur pertama disetujui DJP atau faktur masukan dikreditkan.
+                                    Belum ada PPN keluaran disetujui atau PPN masukan dikreditkan dalam 12 masa terakhir. Grafik terisi
+                                    setelah e-Faktur atau Dokumen Lain pertama disetujui DJP, atau faktur masukan dikreditkan.
                                 </p>
                             </section>
 

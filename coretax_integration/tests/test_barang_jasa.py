@@ -72,40 +72,71 @@ class TestBarangJasa(CoretaxTestCommon):
         self.assertFalse(line._coretax_item_mismatch())
 
     def test_unit_must_fit_line_type(self):
-        """Satuan Coretax harus cocok dengan jenis baris, seperti satuanCocokJenis PajakMu: UM.0023-UM.0031
+        """Satuan (Coretax) harus cocok dengan jenis baris, seperti satuanCocokJenis PajakMu: UM.0023-UM.0031
         khusus jasa, UM.0033 (Lainnya) untuk barang dan jasa."""
         unit = self.env.ref("uom.product_uom_unit")
         self.assertEqual(unit.l10n_id_uom_code.code, "UM.0018")
+        jam = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        unit_0018 = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
 
         def unit_errors(move):
-            return [msg for level, msg in move._coretax_check() if level == "error" and "satuan" in msg]
+            return [msg for level, msg in move._coretax_check() if level == "error" and "Satuan (Coretax)" in msg]
 
         service_move, goods_move = self._service_invoice(), self._invoice()
+        self.assertFalse(unit_errors(service_move))
+        self.assertFalse(unit_errors(goods_move))
+        # pilihan pengguna yang tidak cocok tetap ditolak, dengan arahan ke kolom Satuan (Coretax)
+        self._line(service_move).coretax_uom_code_id = unit_0018
         [error] = unit_errors(service_move)
         for text in ("Jasa Konsultasi", "UM.0018", "Jam (UM.0027)", "Hari (UM.0026)", "Kegiatan (UM.0030)",
-                     "Lainnya (UM.0033)", "E-Faktur UoM code"):
+                     "Lainnya (UM.0033)", "pilih Satuan (Coretax) di baris faktur"):
             self.assertIn(text, error)
-        self.assertFalse(unit_errors(goods_move))
-        unit.l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")  # Jam
-        self.assertFalse(unit_errors(service_move))
-        self.assertEqual(service_move._coretax_line_vals()[0]["kodeSatuan"], "UM.0027")
+        self._line(goods_move).coretax_uom_code_id = jam
         [error] = unit_errors(goods_move)
         self.assertIn("UM.0027", error)
-        unit.l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")  # Lainnya
-        self.assertFalse(unit_errors(service_move))
-        self.assertFalse(unit_errors(goods_move))
-        unit.l10n_id_uom_code = False  # bawaan Odoo: Unit (UM.0018)
-        self.assertTrue(unit_errors(service_move))
-        # jenis pilihan pada baris yang dipakai, bukan jenis produk
-        self._line(goods_move).coretax_item_type = "service"
-        self.assertTrue(unit_errors(goods_move))
         # baris negatif (diskon global, sering produk jasa bersatuan Unit) dibagikan ke baris lain, tidak dikirim
         taxes = [(6, 0, self.tax_sale_a.ids)]
         discounted = self._invoice(invoice_line_ids=[
             (0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 100000, "tax_ids": taxes}),
             (0, 0, {"product_id": self.service.id, "quantity": 1, "price_unit": -10000, "tax_ids": taxes}),
         ])
+        self._line(discounted).filtered(lambda l: l.price_unit < 0).coretax_uom_code_id = unit_0018
         self.assertFalse(unit_errors(discounted))
+
+    def test_service_line_with_goods_unit_defaults_to_lainnya(self):
+        """Tanpa Manage Multiple Units of Measure semua baris bersatuan Units (UM.0018, khusus barang): baris jasa
+        otomatis memakai Lainnya (UM.0033), yang sah untuk barang dan jasa; baris barang tetap UM.0018."""
+        service_line = self._line(self._service_invoice())
+        self.assertEqual(service_line.product_uom_id, self.env.ref("uom.product_uom_unit"))
+        self.assertEqual(service_line.coretax_uom_code_id.code, "UM.0033")
+        vals = service_line.move_id._coretax_line_vals()[0]
+        self.assertEqual((vals["satuan"], vals["kodeSatuan"]), ("UM.0033", "UM.0033"))
+        goods_line = self._line(self._invoice())
+        self.assertEqual(goods_line.coretax_uom_code_id.code, "UM.0018")
+        self.assertEqual(goods_line.move_id._coretax_line_vals()[0]["kodeSatuan"], "UM.0018")
+        # baris barang yang dijadikan jasa ikut pindah ke Lainnya
+        goods_line.coretax_item_type = "service"
+        self.assertEqual(goods_line.coretax_uom_code_id.code, "UM.0033")
+
+    def test_manual_unit_choice_is_kept(self):
+        jam = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        move = self._invoice(invoice_line_ids=[(0, 0, {
+            "product_id": self.service.id, "quantity": 2, "price_unit": 50000, "coretax_uom_code_id": jam.id,
+            "tax_ids": [(6, 0, self.tax_sale_a.ids)]})])
+        line = self._line(move)
+        self.assertEqual(line.coretax_uom_code_id, jam)
+        line.sudo().write({"name": "Jasa konsultasi Desember"})
+        self.assertEqual(line.coretax_uom_code_id, jam)
+        self.assertEqual(move._coretax_line_vals()[0]["kodeSatuan"], "UM.0027")
+
+    def test_old_lines_without_unit_choice_use_default(self):
+        """Baris lama (kolom dibuat kosong saat upgrade) memakai satuan bawaan saat dikirim."""
+        line = self._line(self._service_invoice())
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE account_move_line SET coretax_uom_code_id = NULL WHERE id = %s", [line.id])
+        line.invalidate_recordset(["coretax_uom_code_id"])
+        self.assertFalse(line.coretax_uom_code_id)
+        self.assertEqual(line.move_id._coretax_line_vals()[0]["kodeSatuan"], "UM.0033")
 
     def test_no_code_warning_considers_line_code(self):
         self.product_a.l10n_id_product_code = False
@@ -176,6 +207,25 @@ class TestItemWizard(CoretaxTestCommon):
             wiz.action_save()
         self.assertIn("kode", str(caught.exception))
         self.assertEqual(wiz.line_ids.move_line_id.coretax_item_type, "goods")
+
+    def test_wizard_changes_unit_of_posted_invoice(self):
+        move = self._move()
+        jam = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        wiz = self._wizard(move)
+        self.assertEqual(wiz.line_ids.uom_code_id, wiz.line_ids.move_line_id.coretax_uom_code_id)
+        wiz.line_ids.write({"item_type": "service", "product_code_id": self.code_service.id, "uom_code_id": jam.id})
+        wiz.action_save()
+        line = wiz.line_ids.move_line_id
+        self.assertEqual((line.coretax_item_type, line.coretax_uom_code_id), ("service", jam))
+        self.assertEqual(move._coretax_line_vals()[0]["kodeSatuan"], "UM.0027")
+
+    def test_wizard_switching_to_service_moves_goods_unit_to_lainnya(self):
+        self.env.ref("uom.product_uom_unit").l10n_id_uom_code = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        wiz_line = self._wizard(self._move()).line_ids
+        self.assertEqual(wiz_line.uom_code_id.code, "UM.0018")
+        wiz_line.item_type = "service"
+        wiz_line._onchange_item_type()
+        self.assertEqual(wiz_line.uom_code_id.code, "UM.0033")
 
     def test_wizard_rejects_unit_that_does_not_fit(self):
         """Baris yang dijadikan jasa harus memakai satuan jasa: Unit (UM.0018) hanya untuk barang."""

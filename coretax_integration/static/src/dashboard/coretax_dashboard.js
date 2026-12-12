@@ -251,9 +251,12 @@ export class CoretaxDashboard extends Component {
         }
     }
 
-    /** PPN keluaran yang tidak disetor penjual (kode 02, 03, 07, 08); 0 bila tidak ada. */
+    /** PPN keluaran (e-Faktur dan Dokumen Lain, setelah Nota Retur) yang tidak disetor penjual (kode 02, 03, 07, 08);
+     *  0 bila tidak ada. */
     get notCollected() {
-        const amount = this.period.keluaran_ppn - this.period.keluaran_ppn_pungut;
+        const p = this.period;
+        const amount = (p.keluaran_ppn - p.keluaran_ppn_pungut) + (p.dl_keluaran_ppn - p.dl_keluaran_ppn_pungut)
+            - (p.retur_keluaran_ppn - p.retur_keluaran_ppn_pungut);
         return amount >= 1 ? amount : 0;
     }
 
@@ -270,19 +273,31 @@ export class CoretaxDashboard extends Component {
     }
 
     get chartMax() {
-        return Math.max(0, ...(this.d.periods || []).map((p) => Math.max(p.keluaran_ppn, p.masukan_ppn)));
+        return Math.max(0, ...(this.d.periods || []).map((p) => Math.max(p.keluaran_total, p.masukan_total)));
     }
 
     /** Tinggi kolom dalam persen dari kolom tertinggi; nilai kecil tetap terlihat (minimal 2%). */
     barHeight(value) {
-        if (!this.chartMax || !value) {
+        if (!this.chartMax || !(value > 0)) {
             return 0;
         }
         return Math.max(2, (value / this.chartMax) * 100);
     }
 
+    /** Judul kolom grafik: total keluaran dan masukan masa itu beserta sumbernya, dan perkiraan kurang/lebih bayar. */
     periodSummary(p) {
-        return `${p.label}: PPN keluaran ${this.money(p.keluaran_ppn)}, PPN masukan ${this.money(p.masukan_ppn)}`;
+        const part = (label, count, amount, minus) => (count ? `${minus ? "dikurangi " : ""}${count} ${label} ${this.money(amount)}` : "");
+        const parts = (...items) => items.filter(Boolean).join(", ") || "tidak ada";
+        const keluaran = parts(part("e-Faktur", p.keluaran_count, p.keluaran_ppn),
+            part("Dokumen Lain", p.dl_keluaran_count, p.dl_keluaran_ppn),
+            part("Nota Retur", p.retur_keluaran_count, p.retur_keluaran_ppn, true));
+        const masukan = parts(part("faktur masukan", p.masukan_count, p.masukan_ppn),
+            part("Dokumen Lain", p.dl_masukan_count, p.dl_masukan_ppn),
+            part("Nota Retur", p.retur_masukan_count, p.retur_masukan_ppn, true));
+        const net = p.ppn_net > 0 ? `perkiraan kurang bayar ${this.money(p.ppn_net)}`
+            : p.ppn_net < 0 ? `perkiraan lebih bayar ${this.money(-p.ppn_net)}` : "perkiraan nihil";
+        return `${p.label}\nPPN keluaran ${this.money(p.keluaran_total)} (${keluaran})`
+            + `\nPPN masukan ${this.money(p.masukan_total)} (${masukan})\n${net}`;
     }
 
     jenisShort(key) {
