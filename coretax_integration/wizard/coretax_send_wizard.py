@@ -3,7 +3,7 @@ import logging
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..models.account_move import DB_CONCURRENCY_ERRORS
+from ..tools.konkurensi import DB_CONCURRENCY_ERRORS
 from ..models.coretax_faktur import STATES
 
 _logger = logging.getLogger(__name__)
