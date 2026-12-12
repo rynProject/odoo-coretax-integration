@@ -109,7 +109,8 @@
                         <field name="product_code_id" options="{'no_create': True}"
                                domain="[('coretax_kind', '=', item_type)] if item_type else []"/>
                         <field name="uom_code_id" options="{'no_create': True}"
-                               domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if item_type == 'service' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]"/>
+                               domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if unit_kind == 'service' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]"/>
+                        <field name="unit_kind" column_invisible="1"/>
                     </tree>
                 </field>
                 <footer>

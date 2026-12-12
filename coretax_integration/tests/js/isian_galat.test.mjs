@@ -103,3 +103,23 @@ test("rekonsiliasi: perubahan lokal dipertahankan kecuali baris yang versinya be
                                                         ubah: { 8: { Name: "PT Y" } }, hapus: [] });
     assert.deepEqual(r.dibuang, [{ bagian: "L7FormData.List", baris: "7" }, { bagian: "L7FormData.List", baris: "9" }]);
 });
+
+test("rekonsiliasi: isian induk yang nilainya sama dengan nilai tersimpan lama dibuang, tidak menimpa isian orang lain", () => {
+    const defs = { "MainForm.Amount": isian("MainForm.Amount", "Jumlah", "angka"),
+                   "MainForm.TaxRate": isian("MainForm.TaxRate", "Tarif", "pilihan") };
+    const lama = { induk: { "MainForm.Amount": 1000, "MainForm.TaxRate": "A" }, tabel: {} };
+    const baru = { induk: { "MainForm.Amount": 2000, "MainForm.TaxRate": "C" }, tabel: {} };
+    // "1000" diketik ulang untuk 1.000: bukan perubahan
+    const r = rekonsiliasi(lama, baru, { "MainForm.Amount": "1000", "MainForm.TaxRate": "B" }, {}, defs);
+    assert.deepEqual(r.lokalInduk, { "MainForm.TaxRate": "B" });
+    assert.deepEqual(r.bentrok, { "MainForm.TaxRate": "C" });
+});
+
+test("kolomWajibKosong: baris tersimpan yang isiannya tidak benar-benar berubah tidak dikirim, jadi tidak diperiksa", () => {
+    // baris dari DJP dengan kolom wajib kosong; pengguna mengetik ulang jumlah yang sama
+    const tersimpan = [{ id: "7", versi: 1, nilai: { Name: "", Amount: 5 } }];
+    const lokal = { baru: [], ubah: { 7: { Amount: "5" } }, hapus: [] };
+    assert.deepEqual(kolomWajibKosong(L7, tersimpan, lokal), []);
+    lokal.ubah[7].Amount = 6;
+    assert.deepEqual(kolomWajibKosong(L7, tersimpan, lokal), [{ baris: "7", kolom: "Name" }]);
+});
