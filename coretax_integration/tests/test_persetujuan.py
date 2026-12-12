@@ -420,4 +420,7 @@ class TestPersetujuanPajakMu(CoretaxTestCommon):
             action = faktur.action_send_to_djp()
         self.assertEqual(self._routes_called(fake), [PUT, GET])
         self.assertEqual(faktur.state, "submitted", "status PajakMu yang sebenarnya diikuti")
-        self.assertIn("tidak dapat diubah", action["params"]["message"])
+        # sudah terkirim (mis. dari PajakMu atau percobaan sebelumnya): bukan kegagalan, statusnya dicatat di faktur
+        self.assertIs(action, True)
+        self.assertFalse(faktur.last_error)
+        self.assertIn("sudah dikirim ke PajakMu sebelumnya", " ".join(move.message_ids.mapped("body")))
