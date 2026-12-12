@@ -2,6 +2,7 @@
 import { Component } from "@odoo/owl";
 
 import { IsianField } from "./isian_field";
+import { opsiPilihan } from "./isian_lampiran";
 
 // Tab Induk: bagian B–H berurutan (butir: nomor, uraian, petunjuk, rumus, lalu isiannya), lalu kelompok "Isian lain".
 export class IsianInduk extends Component {
@@ -15,7 +16,7 @@ export class IsianInduk extends Component {
     }
 
     pilihan(def) {
-        return def.pilihan ? this.props.formulir.pilihan[def.pilihan] || [] : [];
+        return opsiPilihan(def, this.props.formulir.pilihan);
     }
 
     idKolom(kunci) {
