@@ -110,7 +110,9 @@
                     </group>
                     <group>
                         <group>
-                            <field name="kode_dokumen_ekspor" string="Kode dokumen" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'EXPORT')], 'required': ['&amp;', ('sisi', '=', 'keluaran'), ('kd_transaksi', '=', 'EXPORT')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <field name="kode_dokumen_ekspor" string="Kode dokumen" attrs="{'invisible': ['|', '|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'EXPORT'), ('detail_transaksi', '=', 'TD.00313')], 'required': [('sisi', '=', 'keluaran'), ('kd_transaksi', '=', 'EXPORT'), ('detail_transaksi', '!=', 'TD.00313')], 'readonly': [('state', '!=', 'draft')]}"/>
+                            <!-- TD.00313: kode dokumen tetap aturan DJP (OSD.00701), bukan pilihan ekspor -->
+                            <field name="kode_dokumen" string="Kode dokumen" readonly="1" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('detail_transaksi', '!=', 'TD.00313')]}"/>
                             <field name="kode_dokumen_penyerahan" string="Kode dokumen" placeholder="Tidak ada" attrs="{'invisible': ['|', ('sisi', '!=', 'keluaran'), ('kd_transaksi', '!=', 'DELIVERY')], 'readonly': [('state', '!=', 'draft')]}"/>
                         </group>
                         <group>
