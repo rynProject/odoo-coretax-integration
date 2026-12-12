@@ -255,10 +255,11 @@ export class CoretaxSptTahunanIsian extends Component {
         try {
             const lama = this.state.isian;
             const hasil = await this.orm.call(MODEL, "isian_buka", [[this.sptId]]);
-            const r = rekonsiliasi(lama, hasil.isian, this.state.lokalInduk, this.state.lokalTabel);
             this.indeks = indeksFormulir(hasil.formulir);
+            const r = rekonsiliasi(lama, hasil.isian, this.state.lokalInduk, this.state.lokalTabel, this.indeks.defs);
             this.state.formulir = hasil.formulir;
             this.terima(hasil);
+            this.state.lokalInduk = r.lokalInduk;
             this.state.lokalTabel = r.lokalTabel;
             const galat = galatKosong();
             for (const [kunci, nilai] of Object.entries(r.bentrok)) {

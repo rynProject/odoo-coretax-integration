@@ -1026,9 +1026,17 @@ class CoretaxFaktur(models.Model):
         # nomor yang sama dengan kode faktur (TD.00302/03 pemungut, 07 tidak dipungut, 08 dibebaskan).
         export = tuple(code for code, kd in DL_KD_BY_DETAIL.items() if kd == "EXPORT")
         DokumenLain = self.env["coretax.dokumen.lain"]
+        # Dokumen yang sudah diganti dokumen pengganti (TD.00401) yang disetujui tidak dihitung lagi: keduanya tetap
+        # berstatus disetujui di PajakMu.
+        replaced = {"keluaran": [], "masukan": []}
+        for row in DokumenLain.search_read(
+                [("company_id", "=", company.id), ("state", "=", "approved"), ("fg_pengganti", "=", "TD.00401"),
+                 ("nomor_dokumen_diganti", "!=", False)], ["sisi", "nomor_dokumen_diganti"]):
+            replaced[row["sisi"]].append(row["nomor_dokumen_diganti"])
         dl_keluaran = DokumenLain._read_group(
             [("company_id", "=", company.id), ("sisi", "=", "keluaran"), ("state", "=", "approved"),
-             ("detail_transaksi", "not in", export), ("tahun_pajak", "in", years)],
+             ("detail_transaksi", "not in", export), ("tahun_pajak", "in", years),
+             ("nomor_dokumen", "not in", replaced["keluaran"])],
             ["jumlah_ppn:sum"], ["tahun_pajak", "masa_pajak", "detail_transaksi"], lazy=False)
         for row in dl_keluaran:
             period = periods.get((row["tahun_pajak"], row["masa_pajak"]))
@@ -1045,6 +1053,7 @@ class CoretaxFaktur(models.Model):
             ["nilai_ppn:sum"], ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], lazy=False)
         dl_masukan = DokumenLain._read_group(
             [("company_id", "=", company.id), ("sisi", "=", "masukan"), ("status_kredit", "=", "CREDITED"),
+             ("state", "=", "approved"), ("nomor_dokumen", "not in", replaced["masukan"]),
              "|", ("tahun_kredit", "in", years), ("tahun_pajak", "in", years)],
             ["jumlah_ppn:sum"], ["tahun_kredit", "masa_kredit", "tahun_pajak", "masa_pajak"], lazy=False)
         for prefix, rows, amount in (("masukan", masukan, "nilai_ppn"), ("dl_masukan", dl_masukan, "jumlah_ppn")):
@@ -1055,12 +1064,13 @@ class CoretaxFaktur(models.Model):
                     period[f"{prefix}_count"] += row["__count"]
                     period[f"{prefix}_ppn"] += row[amount] or 0
 
-        # Nota Retur keluaran atas e-Faktur yang PPN-nya tidak dipungut sendiri tidak mengurangi kurang bayar.
+        # Nota Retur keluaran atas e-Faktur yang PPN-nya tidak dipungut sendiri tidak mengurangi kurang bayar; Nota Retur
+        # masukan atas faktur yang PPN-nya tidak dikreditkan (is_creditable kosong) tidak mengurangi PPN masukan.
         returs = self.env["coretax.retur"].search(
             [("company_id", "=", company.id), ("state", "=", "approved"), ("tahun", "in", years)])
         for retur in returs:
             period = periods.get((retur.tahun, retur.masa))
-            if not period:
+            if not period or (retur.sisi == "masukan" and not retur.is_creditable):
                 continue
             period[f"retur_{retur.sisi}_count"] += 1
             period[f"retur_{retur.sisi}_ppn"] += retur.nilai_ppn

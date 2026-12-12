@@ -405,11 +405,12 @@ export function kolomWajibKosong(tabel, barisTersimpan, lokal) {
             }
         }
     }
-    const dihapus = new Set((lokal.hapus || []).map(String));
+    // hanya baris tersimpan yang benar-benar dikirim (isiannya berubah); baris DJP yang tidak berubah tidak diperiksa
+    const dikirim = new Set(bodyTabel(tabel, barisTersimpan, lokal).kunci.map(String));
     for (const row of barisTersimpan) {
         const id = String(row.id);
         const ubah = (lokal.ubah || {})[id];
-        if (!ubah || dihapus.has(id)) {
+        if (!ubah || !dikirim.has(id)) {
             continue;
         }
         const nilai = { ...(row.nilai || {}), ...ubah };
@@ -432,11 +433,19 @@ const samaPersis = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON
 
 /** Isian terbaru dari PajakMu sesudah VERSI_BERUBAH, tanpa membuang perubahan lokal. Perubahan di baris tabel yang
  * versinya berubah (atau sudah dihapus) di tempat lain dibuang (`dibuang`); kunci induk yang diubah lokal dan juga
- * berubah di PajakMu ditandai (`bentrok`: nilai PajakMu sekarang). */
-export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel) {
+ * berubah di PajakMu ditandai (`bentrok`: nilai PajakMu sekarang). Isian induk yang nilainya sama dengan nilai tersimpan
+ * lama (mis. diketik ulang) bukan perubahan dan dibuang dari `lokalInduk` (`defs`: definisi per kunci). */
+export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel, defs = {}) {
     const bentrok = {};
-    for (const kunci of Object.keys(lokalInduk || {})) {
-        if (!samaPersis((lama.induk || {})[kunci], (baru.induk || {})[kunci])) {
+    const induk = {};
+    for (const [kunci, nilai] of Object.entries(lokalInduk || {})) {
+        const def = defs[kunci];
+        const tersimpan = (lama.induk || {})[kunci];
+        if (def ? samaNilai(def, tersimpan, nilai) : samaPersis(tersimpan, nilai)) {
+            continue; // sama dengan nilai tersimpan lama: bukan perubahan, jangan menimpa isian terbaru
+        }
+        induk[kunci] = nilai;
+        if (!samaPersis(tersimpan, (baru.induk || {})[kunci])) {
             bentrok[kunci] = (baru.induk || {})[kunci] ?? null;
         }
     }
@@ -466,5 +475,5 @@ export function rekonsiliasi(lama, baru, lokalInduk, lokalTabel) {
         }
         hasilTabel[bagian] = { baru: lokal.baru || [], ubah, hapus };
     }
-    return { lokalTabel: hasilTabel, dibuang, bentrok };
+    return { lokalInduk: induk, lokalTabel: hasilTabel, dibuang, bentrok };
 }

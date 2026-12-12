@@ -88,6 +88,10 @@ class CoretaxSptTahunan(models.Model):
     stage = fields.Selection(TAHUNAN_STAGES, string="Tahap", default="KONSEP_PROSES", required=True, index=True)
     status_spt = fields.Char(string="Status DJP")
     versi_spt = fields.Integer(string="Versi isian", group_operator=None)
+    # Bagian kunci idempotensi impor isian dan unggah dokumen: naik hanya sesudah tindakannya berhasil, jadi percobaan
+    # ulang sesudah waktu habis memakai kunci yang sama apa pun yang terbaca sesudahnya (versi isian, daftar berkas).
+    impor_seq = fields.Integer(string="Urutan impor isian", default=0, readonly=True, copy=False, group_operator=None)
+    dokumen_seq = fields.Integer(string="Urutan perubahan dokumen", default=0, readonly=True, copy=False, group_operator=None)
     boleh_edit = fields.Boolean(string="Isian bisa diubah")
     alasan_baca_saja = fields.Char(string="Alasan baca saja")
     perlu_keputusan_dasar = fields.Boolean(string="Perlu keputusan data DJP")
@@ -433,6 +437,8 @@ class CoretaxSptTahunan(models.Model):
         """Kunci baris SPT sebelum memanggil PajakMu. Bila baris ini bentrok dengan tulisan lain, Odoo mengulang seluruh
         permintaan; dengan kunci di awal, pengulangan itu terjadi sebelum isian terkirim, bukan sesudahnya (terkirim dua
         kali)."""
+        # tulisan tertunda (mis. cache definisi form) ke database dulu: bentroknya juga terjadi sebelum PajakMu dipanggil
+        self.env.flush_all()
         try:
             with self.env.cr.savepoint(flush=False):
                 self.env.cr.execute(f'SELECT id FROM "{self._table}" WHERE id = %s FOR UPDATE NOWAIT', [self.id])
@@ -540,6 +546,8 @@ class CoretaxSptTahunan(models.Model):
             if timeout_message and (exc.code == "TIMEOUT" or exc.status in ISIAN_TAK_PASTI_STATUS):
                 raise UserError(timeout_message) from exc
             raise UserError(self._friendly(exc)) from exc
+        # perubahan slot terkonfirmasi: unggahan berikutnya (berkas yang sama sekalipun) memakai kunci baru
+        self.sudo().write({"dokumen_seq": self.dokumen_seq + 1})
         return self.isian_dokumen()
 
     def isian_dokumen(self):
@@ -574,11 +582,12 @@ class CoretaxSptTahunan(models.Model):
             raise UserError(_("Berkas %s kosong.", nama))
         if len(content) > DOKUMEN_MAX_BYTES:
             raise UserError(_("Berkas %s lebih dari 10 MB. Perkecil berkasnya lalu unggah lagi.", nama))
-        # Kunci dari SPT, slot, isi berkas, dan berkas yang sudah ada di slot: unggah ulang sesudah waktu habis tidak
-        # menggandakan berkas; berkas yang sama sesudah isi slotnya berubah menjadi unggahan baru.
+        # Kunci dari SPT, slot, isi berkas, dan urutan perubahan dokumen dari Odoo: unggah ulang sesudah waktu habis tidak
+        # menggandakan berkas (urutan baru naik sesudah unggah/kosongkan yang berhasil); berkas yang sama sesudah slotnya
+        # diubah dari Odoo menjadi unggahan baru. Isi berkas ikut kunci karena PajakMu tidak memasukkannya ke sidik jari.
         self._isian_kunci()
-        existing = sorted((self._call("spt_tahunan_dokumen_pendukung", self.aksatax_id) or {}).get(jns) or [])
-        key = f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{ringkas(jns, content, existing)}"
+        key = (f"odoo-{db_uuid(self.env)}-spt-tahunan-{self.aksatax_id}-dokumen-{jns}-{self.dokumen_seq}-"
+               f"{ringkas(content)}")
         return self._isian_dokumen_galat(
             "upload_spt_tahunan_dokumen", self.aksatax_id, jns, nama, content,
             DOKUMEN_MIME.get(ext, "application/octet-stream"), key,

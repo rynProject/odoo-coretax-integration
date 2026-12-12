@@ -224,6 +224,19 @@ class TestSptTahunanIsian(IsianCommon):
         self.assertEqual(connection_writes, [])
         self.assertFalse([vals for vals in attachment_writes if {"raw", "datas"} & vals.keys()])
 
+    def test_version_match_keeps_the_day_check_fresh(self):
+        """Buka layar dengan versi yang cocok memperbarui tanda periksa cache: unggah/hapus (tanpa versi) sesudah sehari
+        tidak mengambil ulang definisi form yang besar."""
+        spt = self._spt()
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            with freeze_time("2026-12-12 08:00:00"):
+                spt.isian_buka()
+            with freeze_time("2026-12-14 08:00:00"):
+                spt.isian_buka()
+                spt._isian_formulir()
+        self.assertEqual(sum(1 for c in fake.calls if c["path"] == "/spt-tahunan/formulir"), 1)
+
     def test_old_pajakmu_shows_upgrade_message(self):
         spt = self._spt()
         with self.assertRaisesRegex(UserError, "PajakMu versi terbaru"):
@@ -578,6 +591,30 @@ class TestSptTahunanIsianPenjagaan(IsianCommon):
         with patcher, patch("base64.b64decode") as decode, self.assertRaisesRegex(UserError, "10 MB"):
             spt.isian_unggah_dokumen("IA1", "lk.pdf", big)
         decode.assert_not_called()
+
+    def test_pending_writes_reach_database_before_pajakmu_is_called(self):
+        """Tulisan tertunda (mis. tanda periksa cache definisi form) dikirim ke database sebelum PajakMu dipanggil:
+        bentrok dengan tulisan lain gagal sebelum unggahan, bukan sesudahnya (Odoo lalu mengulang seluruh permintaan
+        dan berkas terunggah lagi)."""
+        spt = self._spt()
+        seen = []
+
+        def upload(_params, _body):
+            self.env.cr.execute("SELECT description FROM ir_attachment WHERE name = %s",
+                                ["coretax_spt_tahunan_formulir.json"])
+            seen.append(self.env.cr.fetchone()[0])
+            return 200, {"kolom": "IA1", "nama": "lk.pdf"}
+
+        routes = self._routes()
+        routes.update({("POST", f"{BASE}/dokumen-pendukung/IA1"): upload,
+                       ("GET", f"{BASE}/dokumen-pendukung"): (200, {"berkas": {"IA1": ["lk.pdf"]}})})
+        fake, patcher = self._patch(routes)
+        with patcher:
+            with freeze_time("2026-12-12 08:00:00"):
+                spt._isian_formulir()
+            with freeze_time("2026-12-14 08:00:00"):
+                spt.isian_unggah_dokumen("IA1", "lk.pdf", base64.b64encode(b"%PDF-1.4 isi").decode())
+        self.assertIn("2026-12-14", seen[0])
 
     def test_save_answer_without_isian_reloads_isian(self):
         spt = self._spt()
