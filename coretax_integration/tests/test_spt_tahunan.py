@@ -125,6 +125,18 @@ class TestSptTahunan(CoretaxTestCommon):
         target = result["params"]["next"]
         self.assertEqual((target["res_model"], target["res_id"]), ("coretax.spt.tahunan", rec.id))
 
+    def test_create_wizard_existing_spt_unreadable_is_a_readable_error(self):
+        """SPT yang sudah ada di PajakMu tetapi bacaannya tidak membawa SPT: pesan yang bisa dibaca, bukan galat 500."""
+        wizard = self.env["coretax.spt.tahunan.create.wizard"].create({})
+        exists = (409, {"error": {"code": "SPT_TAHUNAN_SUDAH_ADA", "message": "SPT Tahunan Badan tahun pajak 2025 sudah "
+                                  "dibuat. Buka SPT itu untuk melanjutkan.", "details": {"id": SPT_ID}}})
+        for answer in ({}, {"spt": None}, {"spt": {"tahunPajak": 2025}}):
+            with self.subTest(answer=answer):
+                _fake, patcher = self._patch({("POST", "/spt-tahunan"): exists,
+                                              ("GET", f"/spt-tahunan/{SPT_ID}"): (200, answer)})
+                with patcher, self.assertRaisesRegex(UserError, "Baca dari PajakMu"):
+                    wizard.action_create()
+
     def test_create_wizard_shows_pajakmu_refusal(self):
         wizard = self.env["coretax.spt.tahunan.create.wizard"].create({})
         refusal = (422, {"error": {"code": "SPT_TAHUNAN_BELUM_BERAKHIR", "message": "Tahun buku Januari–Desember 2026 belum berakhir."}})
