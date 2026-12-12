@@ -182,11 +182,14 @@ class TestCoretaxFlow(CoretaxTestCommon):
 
     # ── DPP nilai lain & total PajakMu (A3) ───────────────────────────
     def test_payload_sends_dpp_nilai_lain_only_when_it_differs(self):
-        """Seperti XML Coretax Odoo: baris non-mewah DPP nilai lain 11/12; baris mewah DPP nilai lain = DPP."""
+        """Seperti XML Coretax Odoo: baris non-mewah DPP nilai lain 11/12; baris mewah DPP nilai lain = DPP. Kode 01
+        tidak pernah membawa DPP nilai lain: DJP menolak "[ERR_GOODS_SERVICES_OTHER_TAX_BASE_CHECK_NOT_ALLOWED]
+        ObjekFaktur:CekDppLain should be False" (sandbox, 12 Des 2026)."""
         move = self._invoice()
         move.l10n_id_kode_transaksi = "01"
         [item] = move._coretax_payload(CP_ID)["items"]
-        self.assertEqual((item["cekDppLain"], item["dppNilaiLain"]), (True, 82500.0))
+        self.assertNotIn("cekDppLain", item)
+        self.assertNotIn("dppNilaiLain", item)
         luxury = self.env["account.chart.template"].with_company(move.company_id).ref("tax_ST3")
         move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1,
                                                        "price_unit": 100000, "tax_ids": [(6, 0, luxury.ids)]})])
@@ -198,6 +201,22 @@ class TestCoretaxFlow(CoretaxTestCommon):
         move.l10n_id_kode_transaksi = "04"
         [item] = move._coretax_payload(CP_ID)["items"]
         self.assertEqual((item["cekDppLain"], item["dppNilaiLain"]), (True, 100000.0))
+
+    def test_code_01_with_non_luxury_tax_is_not_sendable(self):
+        """Kode 01 = DPP penuh (PPN 12% x harga jual); pajak non-mewah Odoo memakai DPP nilai lain 11/12 (PPN 11%).
+        DJP menolak DPP nilai lain pada kode 01, dan tanpa itu PPN e-Faktur berbeda dengan Odoo: ditahan di
+        pemeriksaan dengan saran kode 04."""
+        move = self._invoice()
+        move.l10n_id_kode_transaksi = "01"
+        errors = [message for level, message in move._coretax_check() if level == "error"]
+        self.assertTrue(any("kode transaksi 01" in message.lower() and "04" in message for message in errors), errors)
+        move.l10n_id_kode_transaksi = "04"
+        self.assertFalse([m for level, m in move._coretax_check() if level == "error" and "kode transaksi 01" in m.lower()])
+        luxury = self.env["account.chart.template"].with_company(move.company_id).ref("tax_ST3")
+        move = self._invoice(invoice_line_ids=[(0, 0, {"product_id": self.product_a.id, "quantity": 1,
+                                                       "price_unit": 100000, "tax_ids": [(6, 0, luxury.ids)]})])
+        move.l10n_id_kode_transaksi = "01"
+        self.assertFalse([m for level, m in move._coretax_check() if level == "error" and "kode transaksi 01" in m.lower()])
 
     def test_send_when_pajakmu_totals_match_odoo(self):
         move = self._invoice()  # DPP 90.000, DPP nilai lain 82.500, PPN 9.900
