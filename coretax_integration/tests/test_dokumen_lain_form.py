@@ -51,6 +51,15 @@ class TestDokumenLainForm(DokumenLainCommon):
         self.assertEqual(form.detail_ekspor, "TD.00311")
         self.assertEqual(form.kode_dokumen_ekspor, "OSD.00704")
 
+    def test_export_jkp_picks_djp_codes(self):
+        """Ekspor JKP (TD.00313): DJP hanya menerima dokumen transaksi OSD.00605 dan kode dokumen OSD.00701."""
+        form = self._form()
+        form.detail_ekspor = "TD.00313"
+        self.assertEqual(form.kode_dokumen_ekspor, "OSD.00701")
+        self.assertEqual(form.dokumen_transaksi, "OSD.00605")
+        form.detail_ekspor = "TD.00311"
+        self.assertEqual(form.kode_dokumen_ekspor, "OSD.00704")
+
     def test_switching_side_picks_import_defaults(self):
         form = self._form()
         form.sisi = "masukan"

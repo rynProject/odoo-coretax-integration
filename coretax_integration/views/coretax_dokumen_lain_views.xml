@@ -132,7 +132,9 @@
                     </group>
                     <group>
                         <group>
-                            <field name="referensi" string="Referensi (opsional)" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
+                            <!-- DJP menolak referensi pada penyerahan dan impor ("Referensi harus kosong.") -->
+                            <field name="referensi" string="Referensi (opsional)"
+                                   attrs="{'readonly': [('state', '!=', 'draft')], 'invisible': [('kd_transaksi', '!=', 'EXPORT')]}"/>
                         </group>
                         <group>
                             <field name="pengganti" widget="boolean_toggle" options="{'autosave': false}" attrs="{'readonly': [('state', '!=', 'draft')]}"/>
