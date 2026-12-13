@@ -51,6 +51,9 @@ class CoretaxReturWizard(models.TransientModel):
     total_dpp = fields.Monetary(string="Total DPP retur", compute="_compute_totals")
     total_ppn = fields.Monetary(string="Total PPN retur", compute="_compute_totals")
     total_ppnbm = fields.Monetary(string="Total PPnBM retur", compute="_compute_totals")
+    credit_dpp = fields.Monetary(string="DPP nota kredit", compute="_compute_selisih")
+    credit_ppn = fields.Monetary(string="PPN nota kredit", compute="_compute_selisih")
+    selisih_message = fields.Text(string="Selisih dengan nota kredit", compute="_compute_selisih")
 
     @api.depends("move_id.move_type")
     def _compute_sisi(self):
@@ -63,6 +66,44 @@ class CoretaxReturWizard(models.TransientModel):
             wiz.total_dpp = sum(wiz.line_ids.mapped("retur_dpp"))
             wiz.total_ppn = sum(wiz.line_ids.mapped("retur_ppn"))
             wiz.total_ppnbm = sum(wiz.line_ids.mapped("retur_ppnbm"))
+
+    @api.depends("move_id", "faktur_masukan_id", "line_ids.retur_dpp", "line_ids.retur_ppn", "line_ids.sisa_dpp")
+    def _compute_selisih(self):
+        """Keterangan bila total DPP/PPN retur berbeda dari nota kredit, beserta alasannya (isian DJP per barang/jasa
+        tidak selalu bisa sama persis dengan nota kredit)."""
+        idr = self.env.ref("base.IDR")
+        for wiz in self:
+            move = wiz.move_id
+            amounts = move._coretax_retur_amounts() if move.move_type == "in_refund" else {"dpp": 0, "ppn": 0}
+            wiz.credit_dpp, wiz.credit_ppn = amounts["dpp"], amounts["ppn"]
+            wiz.selisih_message = False
+            lines = wiz.line_ids.filtered(lambda l: l.retur_dpp or l.retur_ppn)
+            if not (wiz.faktur_masukan_id and wiz.line_ids and amounts["dpp"] > 0):
+                continue
+            dpp_diff = amounts["dpp"] - wiz.total_dpp
+            # PPN nota kredit dibulatkan ke bawah per baris, PPN DJP per barang/jasa: selisih Rp1 per baris bukan selisih
+            ppn_diff = amounts["ppn"] - wiz.total_ppn if amounts["ppn"] > 0 else 0
+            if abs(dpp_diff) < 0.01 and abs(ppn_diff) <= len(lines) + NOISE:
+                continue
+            sisa = sum(wiz.line_ids.mapped("sisa_dpp"))
+            if move.currency_id != idr:
+                reason = _("Nota kredit bermata uang asing: nilai DJP memakai kurs KMK, bukan kurs pembukuan.")
+            elif dpp_diff >= 0.01 and sisa + NOISE < amounts["dpp"]:
+                reason = _("Nota kredit melebihi sisa faktur asal yang belum diretur (DPP %s): retur dibatasi sisa itu.",
+                           idr.format(sisa))
+            elif dpp_diff >= 0.01:
+                reason = _("DJP mensyaratkan harga satuan × jumlah − diskon = DPP pada tiap barang/jasa. Harga satuan "
+                           "mengikuti faktur asal dan jumlah dibulatkan ke bawah per 0,01, jadi DPP retur bisa sedikit "
+                           "di bawah nota kredit; PPN retur mengikuti DPP itu. Nilai ini sah dan boleh diubah per baris.")
+            elif dpp_diff <= -0.01:
+                reason = _("Nilai retur di atas nota kredit: kurangi per baris, atau sesuaikan nota kreditnya.")
+            else:
+                reason = _("PPN retur dihitung sebanding PPN faktur asal di DJP, bukan dari pajak nota kredit di Odoo.")
+            wiz.selisih_message = _(
+                "Total retur berbeda dari nota kredit %(move)s: DPP %(dpp)s (nota kredit %(credit_dpp)s), PPN %(ppn)s "
+                "(nota kredit %(credit_ppn)s).\n%(reason)s",
+                move=move.name, dpp=idr.format(wiz.total_dpp), credit_dpp=idr.format(amounts["dpp"]),
+                ppn=idr.format(wiz.total_ppn), credit_ppn=idr.format(amounts["ppn"]), reason=reason)
 
     @api.model
     def default_get(self, fields_list):

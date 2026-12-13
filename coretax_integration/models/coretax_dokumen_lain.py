@@ -7,6 +7,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..tools.client import TRANSIENT_CODES, AksaTaxError
+from .account_move_line import UNIT_DEFAULT_XMLID, UNIT_FOR_BOTH_XMLID, _unit_fits
 from ..tools.konkurensi import DB_CONCURRENCY_ERRORS
 from ..tools.counts import SyncCount
 
@@ -192,6 +193,11 @@ class CoretaxDokumenLain(models.Model):
     submitted_at = fields.Datetime(string="Dikirim ke DJP", readonly=True, copy=False)
     kode_approval = fields.Char(string="Kode persetujuan", readonly=True, copy=False)
     alasan_batal = fields.Char(string="Alasan batal", readonly=True, copy=False)
+    asal_dokumen = fields.Selection(
+        [("rekam", "Rekaman sendiri"), ("prepopulated", "Hasil tarik prepopulated DJP")], string="Asal dokumen",
+        readonly=True, copy=False,
+        help="Hanya dokumen masukan hasil tarik prepopulated DJP yang pengkreditannya dikonfirmasi lewat API. Kosong: "
+             "belum diketahui (PajakMu lama), PajakMu yang memutuskan saat Pengkreditan.")
     status_kredit = fields.Selection([("CREDITED", "Dikreditkan"), ("UNCREDITED", "Tidak dikreditkan"),
                                       ("INVALID", "Invalid")], string="Pengkreditan", readonly=True, copy=False)
     kredit_proses = fields.Selection([("PROSES", "Dikonfirmasi ke DJP"), ("GAGAL", "Gagal dikonfirmasi")],
@@ -478,7 +484,8 @@ class CoretaxDokumenLain(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        return super().create([self._vals_with_detail_codes(vals) for vals in vals_list])
+        # Dokumen yang dibuat di Odoo (formulir, impor) direkam sendiri; dokumen tarikan PajakMu membawa asalnya sendiri.
+        return super().create([{"asal_dokumen": "rekam", **self._vals_with_detail_codes(vals)} for vals in vals_list])
 
     def write(self, vals):
         if CONTENT_FIELDS & vals.keys():
@@ -915,6 +922,8 @@ class CoretaxDokumenLain(models.Model):
         if data.get("id"):
             vals["aksatax_id"] = data["id"]
             vals["error_code"] = False  # ditemukan lagi di PajakMu
+        if "prepopulated" in data:
+            vals["asal_dokumen"] = self._asal_dari(data)
         for key, name in (("kodeApproval", "kode_approval"), ("alasanBatal", "alasan_batal"),
                           ("statusKredit", "status_kredit"), ("masaKredit", "masa_kredit"),
                           ("tahunKredit", "tahun_kredit"), ("kreditProses", "kredit_proses"),
@@ -970,6 +979,13 @@ class CoretaxDokumenLain(models.Model):
 
     # ── tarik masukan dan kredit ──────────────────────────────────────
     @api.model
+    def _asal_dari(self, data):
+        """Asal dokumen dari kunci `prepopulated` PajakMu; PajakMu lama tanpa kunci itu: belum diketahui (False)."""
+        if "prepopulated" not in data or data["prepopulated"] is None:
+            return False
+        return "prepopulated" if data["prepopulated"] else "rekam"
+
+    @api.model
     def _masukan_vals(self, row, company):
         """Isian dokumen lain masukan (sudah disetujui) dari bentuk `publicDokumenLain` PajakMu."""
         def date(key):
@@ -987,7 +1003,7 @@ class CoretaxDokumenLain(models.Model):
             "kode_approval": row.get("kodeApproval"), "status_kredit": row.get("statusKredit") or False,
             "masa_kredit": row.get("masaKredit") or 0, "tahun_kredit": row.get("tahunKredit") or 0,
             "kredit_proses": row.get("kreditProses") or False, "alasan_kredit": row.get("alasanKredit"),
-            "last_sync": fields.Datetime.now(),
+            "asal_dokumen": self._asal_dari(row), "last_sync": fields.Datetime.now(),
         }
 
     @api.model
@@ -1024,10 +1040,17 @@ class CoretaxDokumenLain(models.Model):
             return SyncCount(count, truncated=True)  # halaman terakhir masih penuh: daftarnya mungkin lebih panjang
         return SyncCount(count)
 
+    def _kredit_rekam_message(self):
+        return _("Dokumen lain masukan %s direkam sendiri, bukan hasil tarik prepopulated DJP, jadi pengkreditannya tidak "
+                 "perlu dikonfirmasi lewat API: PajakMu menghitungnya di SPT Masa PPN masa pajak dokumen ini.",
+                 self.nomor_dokumen)
+
     def action_open_credit_wizard(self):
         self.ensure_one()
         if self.sisi != "masukan" or self.state != "approved":
             raise UserError(_("Pengkreditan hanya untuk dokumen lain masukan yang sudah disetujui DJP."))
+        if self.asal_dokumen == "rekam":
+            raise UserError(self._kredit_rekam_message())
         return {
             "type": "ir.actions.act_window", "name": _("Pengkreditan dokumen lain"),
             "res_model": "coretax.dokumen.lain.credit.wizard", "view_mode": "form", "target": "new",
@@ -1171,12 +1194,19 @@ class CoretaxDokumenLainObjek(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         self.env["coretax.dokumen.lain"].browse([v["dokumen_id"] for v in vals_list if v.get("dokumen_id")])._assert_editable()
+        for vals in vals_list:
+            # Tanpa satuan (mis. impor dengan kolom Satuan kosong): satuan bawaan jenisnya, bukan Unit untuk semua.
+            if "satuan_id" not in vals:
+                vals["satuan_id"] = self._satuan_bawaan(vals.get("brg_jasa") or self._fields["brg_jasa"].default(self)).id
         return super().create(vals_list)
 
     def write(self, vals):
         if vals.keys() - {"sequence"}:
             self.dokumen_id._assert_editable()
-        return super().write(vals)
+        result = super().write(vals)
+        if "brg_jasa" in vals and "satuan_id" not in vals:
+            self._fit_satuan_to_type()
+        return result
 
     def unlink(self):
         self.dokumen_id._assert_editable()
@@ -1194,13 +1224,26 @@ class CoretaxDokumenLainObjek(models.Model):
         return self.env.ref(f"l10n_id_efaktur_coretax.{xmlid}", raise_if_not_found=False)
 
     @api.model
+    def _satuan_bawaan(self, brg_jasa):
+        """Satuan baris baru menurut jenisnya, sama dengan baris faktur: barang Unit (UM.0018), jasa Lainnya (UM.0033)."""
+        xmlid = UNIT_FOR_BOTH_XMLID if brg_jasa == "services" else UNIT_DEFAULT_XMLID
+        return self.env.ref(xmlid, raise_if_not_found=False) or self.env["l10n_id_efaktur_coretax.uom.code"]
+
+    def _fit_satuan_to_type(self):
+        """Sesudah jenis berganti: satuan yang tidak cocok dengan jenis baru diganti satuan bawaannya; yang masih cocok
+        (mis. Lainnya, UM.0033) tetap. Sama dengan baris faktur (account.move.line._coretax_fit_unit_to_type)."""
+        for line in self:
+            if line.satuan_id and not _unit_fits(line.satuan_id.code, line.brg_jasa == "services"):
+                line.satuan_id = line._satuan_bawaan(line.brg_jasa)
+
+    @api.model
     def default_get(self, fields_list):
         values = super().default_get(fields_list)
         brg_jasa = values.get("brg_jasa") or "goods"
         if "kd_brg_jasa_id" in fields_list and not values.get("kd_brg_jasa_id"):
             values["kd_brg_jasa_id"] = self._kode_umum(brg_jasa).id or False
         if "satuan_id" in fields_list and not values.get("satuan_id"):
-            values["satuan_id"] = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018", raise_if_not_found=False).id or False
+            values["satuan_id"] = self._satuan_bawaan(brg_jasa).id or False
         return values
 
     @api.onchange("brg_jasa")
@@ -1209,6 +1252,7 @@ class CoretaxDokumenLainObjek(models.Model):
             # Kode umum 000000 ikut jenisnya; kode lain dibiarkan (pengguna memilihnya sendiri).
             if line.kd_brg_jasa_id.code == "000000":
                 line.kd_brg_jasa_id = line._kode_umum(line.brg_jasa)
+        self._fit_satuan_to_type()
 
     @api.onchange("kd_brg_jasa_id")
     def _onchange_kode(self):
@@ -1217,6 +1261,7 @@ class CoretaxDokumenLainObjek(models.Model):
             if kind:
                 # kode produk memakai "service", baris dokumen lain "services"
                 line.brg_jasa = "services" if kind == "service" else "goods"
+        self._fit_satuan_to_type()
 
     def _check(self):
         """Pesan masalah satu baris (kalimat Indonesia)."""
@@ -1228,6 +1273,16 @@ class CoretaxDokumenLainObjek(models.Model):
             problems.append(_("Nama barang/jasa wajib diisi."))
         if not self.satuan_id:
             problems.append(_("Satuan wajib dipilih."))
+        elif not _unit_fits(self.satuan_id.code, self.brg_jasa == "services"):
+            values = {"nama": self.satuan_id.name, "kode": self.satuan_id.code}
+            if self.brg_jasa == "services":
+                problems.append(_("Barang/Jasa berjenis jasa, tetapi satuannya %(nama)s (%(kode)s) hanya untuk barang: "
+                                  "DJP menolaknya. Pilih satuan jasa, mis. Jam (UM.0027), Hari (UM.0026), Kegiatan "
+                                  "(UM.0030) atau Lainnya (UM.0033).", **values))
+            else:
+                problems.append(_("Barang/Jasa berjenis barang, tetapi satuannya %(nama)s (%(kode)s) khusus jasa: DJP "
+                                  "menolaknya. Pilih satuan barang, mis. Unit (UM.0018) atau Lainnya (UM.0033), atau "
+                                  "ubah jenisnya bila ini memang jasa.", **values))
         if self.jumlah <= 0:
             problems.append(_("Jumlah harus lebih dari 0."))
         if min(self.harga_satuan, self.diskon, self.tarif_ppn, self.ppn, self.tarif_ppnbm, self.ppnbm) < 0:
