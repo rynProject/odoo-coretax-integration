@@ -63,7 +63,7 @@
                 <header>
                     <button name="action_send" type="object" string="Kirim ke DJP" class="btn-primary" icon="fa-paper-plane" attrs="{'invisible': [('state', '!=', 'draft')]}"/>
                     <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download" attrs="{'invisible': [('state', '!=', 'approved')]}"/>
-                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o" attrs="{'invisible': ['|', ('state', '!=', 'approved'), ('sisi', '!=', 'masukan')]}"/>
+                    <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o" attrs="{'invisible': ['|', '|', ('state', '!=', 'approved'), ('sisi', '!=', 'masukan'), ('asal_dokumen', '=', 'rekam')]}"/>
                     <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban" attrs="{'invisible': [('state', '!=', 'approved')]}"/>
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh" attrs="{'invisible': [('aksatax_id', '=', False)]}"/>
                     <button name="action_coretax_release_link" type="object" string="Lepas tautan PajakMu" icon="fa-chain-broken"
@@ -78,8 +78,14 @@
                     <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('send_queued', '=', False), ('state', '!=', 'draft')]}">
                         Dijadwalkan dikirim ke DJP di latar belakang (impor dengan Langsung kirim ke DJP).
                     </div>
+                    <div class="alert alert-info" role="status"
+                         attrs="{'invisible': ['|', '|', ('sisi', '!=', 'masukan'), ('state', '!=', 'approved'), ('asal_dokumen', '!=', 'rekam')]}">
+                        Dokumen masukan ini direkam sendiri, bukan hasil tarik prepopulated DJP, jadi pengkreditannya tidak
+                        perlu dikonfirmasi lewat API: PajakMu menghitungnya di SPT Masa PPN masa pajak dokumen ini.
+                    </div>
                     <field name="error_code" invisible="1"/>
                     <field name="send_queued" invisible="1"/>
+                    <field name="asal_dokumen" invisible="1"/>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
                     <!-- Urutan dan isian mengikuti dialog "Buat dokumen lain" di PajakMu. Kolom hidden ikut disimpan
                          (diisi onchange); pilihan detail dan kode dokumen tampil bergantian menurut jenis transaksi. -->
@@ -184,7 +190,9 @@
                                     <field name="brg_jasa"/>
                                     <field name="kd_brg_jasa_id"/>
                                     <field name="nama"/>
-                                    <field name="satuan_id"/>
+                                    <!-- satuan khusus jasa UM.0023-UM.0031, Lainnya UM.0033 untuk keduanya (sama dengan baris faktur) -->
+                                    <field name="satuan_id" options="{'no_create': True}"
+                                           domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if brg_jasa == 'services' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]"/>
                                     <field name="harga_satuan"/>
                                     <field name="jumlah"/>
                                     <field name="diskon" optional="show"/>
@@ -202,6 +210,7 @@
                                 <field name="kode_approval" attrs="{'invisible': [('kode_approval', '=', False)]}"/>
                                 <field name="last_sync"/>
                                 <field name="alasan_batal" attrs="{'invisible': [('alasan_batal', '=', False)]}"/>
+                                <field name="asal_dokumen" string="Asal dokumen" readonly="1" attrs="{'invisible': ['|', ('sisi', '!=', 'masukan'), ('asal_dokumen', '=', False)]}"/>
                                 <field name="status_kredit" attrs="{'invisible': [('status_kredit', '=', False)]}"/>
                                 <field name="kredit_proses" attrs="{'invisible': [('kredit_proses', '=', False)]}"/>
                                 <field name="alasan_kredit" attrs="{'invisible': [('alasan_kredit', '=', False)]}"/>

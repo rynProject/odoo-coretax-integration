@@ -203,6 +203,46 @@ class TestDokumenLain(DokumenLainCommon):
         for fragment in ("Kode barang/jasa", "Nama barang/jasa", "Satuan", "Jumlah"):
             self.assertIn(fragment, text)
 
+    def test_check_object_unit_must_fit_type(self):
+        """DJP menolak satuan barang pada jasa ("ObjekFaktur(1) SatuanBrgJasa should be unit of SERVICES") dan
+        sebaliknya; aturannya sama dengan baris faktur (UM.0023-UM.0031 khusus jasa, UM.0033 untuk keduanya)."""
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        hour = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        doc = self._doc(objek_ids=[self._objek(satuan_id=unit.id)])
+        text = " ".join(self._errors(doc))
+        self.assertIn("Barang/jasa 1", text)
+        self.assertIn("UM.0018", text)
+        self.assertIn("jasa", text)
+        goods = self._doc(nomor_dokumen="PEB-2", detail_transaksi="TD.00312", objek_ids=[
+            self._objek(brg_jasa="goods", kd_brg_jasa_id=self.env.ref("l10n_id_efaktur_coretax.product_code_000000_goods").id,
+                        satuan_id=hour.id)])
+        self.assertIn("UM.0027", " ".join(self._errors(goods)))
+        self.assertFalse(self._errors(self._doc(nomor_dokumen="PEB-3", objek_ids=[self._objek(satuan_id=hour.id)])))
+
+    def test_object_unit_defaults_and_follows_type_outside_the_form(self):
+        """Baris dibuat tanpa satuan (mis. impor, kode) mendapat satuan bawaan jenisnya; jenis yang diganti lewat write
+        mengganti satuan yang tidak cocok, satuan yang diberikan bersama jenisnya tidak diubah."""
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        other = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")
+        hour = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        def tanpa_satuan(**vals):
+            values = self._objek(**vals)[2]
+            del values["satuan_id"]
+            return (0, 0, values)
+
+        doc = self._doc(objek_ids=[tanpa_satuan()])
+        line = doc.objek_ids
+        self.assertEqual(line.satuan_id, other)
+        goods_doc = self._doc(nomor_dokumen="PEB-2", objek_ids=[tanpa_satuan(brg_jasa="goods")])
+        self.assertEqual(goods_doc.objek_ids.satuan_id, unit)
+        line.satuan_id = hour
+        line.brg_jasa = "goods"
+        self.assertEqual(line.satuan_id, unit)
+        line.write({"brg_jasa": "services", "satuan_id": hour.id})
+        self.assertEqual(line.satuan_id, hour)
+        line.write({"brg_jasa": "goods", "satuan_id": hour.id})
+        self.assertEqual(line.satuan_id, hour, "satuan yang dipilih bersama jenisnya dibiarkan; pemeriksaan menolaknya")
+
     def test_partner_fills_counterparty_fields(self):
         doc = self._masukan(partner_id=self.partner_a.id, npwp_lawan=False, nama_lawan=False)
         doc._onchange_partner_id()
@@ -704,6 +744,8 @@ class TestDokumenLainAksi(DokumenLainCommon):
         self.assertEqual(invisible("action_open_cancel_wizard"), [["state", "!=", "approved"]])
         self.assertEqual(invisible("action_download_pdf"), [["state", "!=", "approved"]])
         self.assertIn("action_refresh", buttons)
+        self.assertEqual(invisible("action_open_credit_wizard"),
+                         ["|", "|", ["state", "!=", "approved"], ["sisi", "!=", "masukan"], ["asal_dokumen", "=", "rekam"]])
 
 
 @tagged("post_install", "-at_install")

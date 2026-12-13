@@ -302,6 +302,39 @@ class TestDokumenLainForm(DokumenLainCommon):
             line.nama = "Jasa"
             line.harga_satuan = 100
 
+    def test_object_unit_follows_type_like_invoice_lines(self):
+        """Satuan baris ikut jenisnya seperti baris faktur: jasa baru bersatuan Lainnya (UM.0033); saat jenis berganti,
+        satuan yang tidak cocok diganti satuan bawaan jenis barunya, yang masih cocok tetap (DJP: "SatuanBrgJasa should
+        be unit of SERVICES")."""
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        other = self.env.ref("l10n_id_efaktur_coretax.uom_code_0033")
+        hour = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        goods = self.env.ref("l10n_id_efaktur_coretax.product_code_000000_goods")
+        form = self._form()
+        form.detail_ekspor = "TD.00313"
+        with form.objek_ids.new() as line:
+            self.assertEqual((line.brg_jasa, line.satuan_id), ("services", other))
+            line.satuan_id = hour
+            line.brg_jasa = "goods"
+            self.assertEqual(line.satuan_id, unit)
+            line.brg_jasa = "services"
+            self.assertEqual(line.satuan_id, other)
+            line.satuan_id = hour
+            line.kd_brg_jasa_id = goods
+            self.assertEqual((line.brg_jasa, line.satuan_id), ("goods", unit))
+            line.satuan_id = other
+            line.brg_jasa = "services"
+            self.assertEqual(line.satuan_id, other)
+            line.nama = "Jasa"
+            line.harga_satuan = 100
+        form.nomor_dokumen = "PEB-SATUAN"
+        form.tanggal_dokumen = "2026-10-05"
+        form.nama_lawan = "Google Inc"
+        form.alamat_lawan = "Mountain View"
+        doc = form.save()
+        self.assertEqual(doc.objek_ids.satuan_id, other)
+        self.assertEqual(self._errors(doc), [])
+
     def test_amounts_are_rupiah_whatever_the_company_currency(self):
         idr = self.env.ref("base.IDR")
         self.assertEqual(self._doc().currency_id, idr)

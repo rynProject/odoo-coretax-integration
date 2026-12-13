@@ -289,6 +289,9 @@
                         <field name="sisa_ppnbm" invisible="1" force_save="1"/>
                     </tree>
                 </field>
+                <div class="alert alert-info" role="status" attrs="{'invisible': [('selisih_message', '=', False)]}">
+                    <field name="selisih_message"/>
+                </div>
                 <group attrs="{'invisible': [('faktur_masukan_id', '=', False)]}">
                     <group/>
                     <group>
