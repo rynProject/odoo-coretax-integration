@@ -243,6 +243,36 @@ class TestDokumenLain(DokumenLainCommon):
         line.write({"brg_jasa": "goods", "satuan_id": hour.id})
         self.assertEqual(line.satuan_id, hour, "satuan yang dipilih bersama jenisnya dibiarkan; pemeriksaan menolaknya")
 
+    def test_copy_fits_object_unit_to_type(self):
+        """Duplikat dokumen (mis. yang ditolak DJP karena satuan) memakai satuan yang cocok dengan jenis tiap baris."""
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        doc = self._doc(objek_ids=[self._objek(satuan_id=unit.id)])
+        self.assertEqual(doc.copy({"nomor_dokumen": "PEB-COPY"}).objek_ids.satuan_id.code, "UM.0033")
+
+    def test_upgrade_fits_units_of_draft_object_lines(self):
+        """Migrasi 1.22.0: baris barang/jasa dokumen draft yang satuannya tidak cocok dengan jenisnya diganti satuan
+        bawaan jenisnya; dokumen yang sudah dikirim tidak diubah."""
+        import glob
+        import importlib.util
+        import os
+
+        unit = self.env.ref("l10n_id_efaktur_coretax.uom_code_0018")
+        hour = self.env.ref("l10n_id_efaktur_coretax.uom_code_0027")
+        goods_code = self.env.ref("l10n_id_efaktur_coretax.product_code_000000_goods").id
+        draft = self._doc(objek_ids=[self._objek(satuan_id=unit.id), self._objek(satuan_id=hour.id),
+                                     self._objek(brg_jasa="goods", kd_brg_jasa_id=goods_code, satuan_id=hour.id)])
+        sent = self._doc(nomor_dokumen="PEB-SENT", objek_ids=[self._objek(satuan_id=unit.id)])
+        sent.write({"state": "submitted", "aksatax_id": DL_ID})
+        [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.22.0", "post-migration.py"))
+        spec = importlib.util.spec_from_file_location("coretax_integration_migration_1220c", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.env.flush_all()
+        module.migrate(self.env.cr, "20.0.1.21.0")
+        self.env.invalidate_all()
+        self.assertEqual([line.satuan_id.code for line in draft.objek_ids.sorted("id")], ["UM.0033", "UM.0027", "UM.0018"])
+        self.assertEqual(sent.objek_ids.satuan_id.code, "UM.0018")
+
     def test_partner_fills_counterparty_fields(self):
         doc = self._masukan(partner_id=self.partner_a.id, npwp_lawan=False, nama_lawan=False)
         doc._onchange_partner_id()
@@ -376,6 +406,19 @@ class TestDokumenLainKirim(DokumenLainCommon):
 
     def _paths(self, fake):
         return [(c["method"], c["path"]) for c in fake.calls]
+
+    def test_document_created_in_pajakmu_from_odoo_is_self_recorded(self):
+        """Dokumen tarikan yang tautannya dilepas lalu dikirim dari Odoo menjadi rekaman sendiri di PajakMu."""
+        doc = self._doc()
+        doc.asal_dokumen = "prepopulated"
+        fake, patcher = self._patch({
+            ("POST", "/dokumen-lain"): (201, dl_body()),
+            ("PUT", f"/dokumen-lain/{DL_ID}"): (200, dl_body()),
+            ("POST", f"/dokumen-lain/{DL_ID}/kirim"): (202, {"id": DL_ID, "status": "SUBMITTED"}),
+        })
+        with patcher:
+            doc.action_send()
+        self.assertEqual((doc.aksatax_id, doc.asal_dokumen), (DL_ID, "rekam"))
 
     def test_send_creates_then_submits(self):
         doc = self._doc()
