@@ -37,6 +37,8 @@ class CoretaxDokumenLainCreditWizard(models.TransientModel):
             raise UserError(_("Pengkreditan hanya untuk dokumen lain masukan."))
         if doc.state != "approved" or not doc.aksatax_id:
             raise UserError(_("Dokumen lain masukan harus sudah disetujui DJP sebelum dikreditkan."))
+        if doc.asal_dokumen == "rekam":
+            raise UserError(doc._kredit_rekam_message())
         if not self.masa_kredit:
             raise UserError(_("Pilih masa kredit."))
         if not 2020 <= (self.tahun_kredit or 0) <= 2100:
@@ -54,6 +56,15 @@ class CoretaxDokumenLainCreditWizard(models.TransientModel):
             result = client.credit_dokumen_lain(doc.aksatax_id, payload,
                                                 f"{doc._idempotency_base()}-kredit-{self.id}-{ringkas(payload)}")
         except AksaTaxError as exc:
+            if exc.code == "DL_KREDIT_HANYA_PREPOPULATED":
+                # Asal dokumen baru diketahui dari penolakan ini (PajakMu lama tidak memberi tahu): dicatat, jadi tombol
+                # Pengkreditan hilang. Bukan galat, supaya catatannya tidak ikut dibatalkan.
+                message = doc._kredit_rekam_message()
+                doc.asal_dokumen = "rekam"
+                doc.message_post(body=message)
+                return {"type": "ir.actions.client", "tag": "display_notification",
+                        "params": {"title": _("Pengkreditan"), "type": "info", "sticky": True, "message": message,
+                                   "next": {"type": "ir.actions.act_window_close"}}}
             message = exc.full_message()
             if exc.code == "TIMEOUT" or exc.status in (502, 503, 504):
                 message += " " + _("Keputusan mungkin sudah diterima PajakMu. Ulangi dengan tombol yang sama dari "
