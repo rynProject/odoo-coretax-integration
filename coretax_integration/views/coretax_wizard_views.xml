@@ -300,6 +300,9 @@
                         <field name="sisa_ppnbm" column_invisible="1" force_save="1"/>
                     </tree>
                 </field>
+                <div class="alert alert-info" role="status" invisible="not selisih_message">
+                    <field name="selisih_message"/>
+                </div>
                 <group invisible="not faktur_masukan_id">
                     <group/>
                     <group>

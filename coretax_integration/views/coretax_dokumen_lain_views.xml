@@ -66,7 +66,7 @@
                     <button name="action_download_pdf" type="object" string="Unduh PDF" icon="fa-download"
                             invisible="state != 'approved'"/>
                     <button name="action_open_credit_wizard" type="object" string="Pengkreditan" icon="fa-check-square-o"
-                            invisible="state != 'approved' or sisi != 'masukan'"/>
+                            invisible="state != 'approved' or sisi != 'masukan' or asal_dokumen == 'rekam'"/>
                     <button name="action_open_cancel_wizard" type="object" string="Batalkan dokumen" icon="fa-ban"
                             invisible="state != 'approved'"/>
                     <button name="action_refresh" type="object" string="Perbarui status" icon="fa-refresh"
@@ -84,8 +84,14 @@
                     <div class="alert alert-info" role="status" invisible="not send_queued or state != 'draft'">
                         Dijadwalkan dikirim ke DJP di latar belakang (impor dengan Langsung kirim ke DJP).
                     </div>
+                    <div class="alert alert-info" role="status"
+                         invisible="sisi != 'masukan' or state != 'approved' or asal_dokumen != 'rekam'">
+                        Dokumen masukan ini direkam sendiri, bukan hasil tarik prepopulated DJP, jadi pengkreditannya tidak
+                        perlu dikonfirmasi lewat API: PajakMu menghitungnya di SPT Masa PPN masa pajak dokumen ini.
+                    </div>
                     <field name="error_code" invisible="1"/>
                     <field name="send_queued" invisible="1"/>
+                    <field name="asal_dokumen" invisible="1"/>
                     <div class="oe_title"><h1><field name="name"/></h1></div>
                     <!-- Urutan dan isian mengikuti dialog "Buat dokumen lain" di PajakMu. Kolom hidden ikut disimpan
                          (diisi onchange); pilihan detail dan kode dokumen tampil bergantian menurut jenis transaksi. -->
@@ -219,7 +225,9 @@
                                     <field name="brg_jasa"/>
                                     <field name="kd_brg_jasa_id"/>
                                     <field name="nama"/>
-                                    <field name="satuan_id"/>
+                                    <!-- satuan khusus jasa UM.0023-UM.0031, Lainnya UM.0033 untuk keduanya (sama dengan baris faktur) -->
+                                    <field name="satuan_id" options="{'no_create': True}"
+                                           domain="[('code', 'in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031', 'UM.0033'])] if brg_jasa == 'services' else [('code', 'not in', ['UM.0023', 'UM.0024', 'UM.0025', 'UM.0026', 'UM.0027', 'UM.0028', 'UM.0029', 'UM.0030', 'UM.0031'])]"/>
                                     <field name="harga_satuan"/>
                                     <field name="jumlah"/>
                                     <field name="diskon" optional="show"/>
@@ -237,6 +245,8 @@
                                 <field name="kode_approval" invisible="not kode_approval"/>
                                 <field name="last_sync"/>
                                 <field name="alasan_batal" invisible="not alasan_batal"/>
+                                <field name="asal_dokumen" string="Asal dokumen" invisible="sisi != 'masukan' or not asal_dokumen"
+                                       readonly="1"/>
                                 <field name="status_kredit" invisible="not status_kredit"/>
                                 <field name="kredit_proses" invisible="not kredit_proses"/>
                                 <field name="alasan_kredit" invisible="not alasan_kredit"/>

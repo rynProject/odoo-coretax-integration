@@ -43,30 +43,20 @@ Modul ini mengikuti Public API PajakMu terbaru (retur faktur masukan per
 barang/jasa, API key grup, webhook ``X-PajakMu-*``). Perbarui PajakMu lebih dulu,
 baru upgrade modul ini.
 
-Versi 17.0.1.21.0: perbaikan hasil uji end-to-end di staging. e-Faktur: galat
-bentrok database tidak lagi ditelan (Odoo mengulang permintaan dengan kunci yang
-sama), faktur dan e-Faktur dikunci sebelum PajakMu dipanggil; dokumen pendukung
-kode 07/08 diambil dari Custom Documentation hanya untuk keterangan yang
-mewajibkannya; PDF dicoba ulang untuk galat sementara dan pengguna diberi tahu
-bila tetap gagal; e-Faktur tanpa ID PajakMu dari faktur yang dibatalkan
-diarsipkan; Satuan (Coretax) baris lama diisi saat upgrade dan pilihan satuan
-yang masih cocok dipertahankan saat jenis diganti. Dokumen Lain: referensi hanya
-untuk ekspor, kode dokumen dan dokumen transaksi mengikuti aturan DJP per detail
-(TD.00301, TD.00313), dan jumlah harus rupiah bulat. Bukti potong yang sudah di
-PajakMu tidak bisa diubah atau dihapus dari Odoo, dan peringatan pembetulan
-selalu memakai angka terbaru. Nota retur: Kirim ditahan bila dokumen faktur asal
-belum tersedia dari DJP, pencarian faktur masukan hanya sekali, isi awal
-sebanding konsisten, dan alasan galat batal tersimpan. SPT: kiriman SPT Tahunan
-yang ditolak memperbarui statusnya, kunci Pilih dasar dan Pakai cadangan tetap
-untuk percobaan ulang, unggahan yang diputar ulang setelah berkas dihapus di
-PajakMu diunggah lagi, SPT Tahunan yang sudah ada dibuka dari PajakMu, SPT Masa
-untuk masa yang belum berakhir ditolak lebih awal, dan Unduh SPT baru tampil
-setelah konsep dikirim. Riwayat Sinkronisasi mencatat Idempotency-Key. Draft
-e-Faktur di PajakMu dari faktur yang punya Referensi diperbarui sekali saat
-dikirim lagi (Referensi tidak lagi dikirim sebagai dokumen pendukung), jadi
-persetujuan internalnya di PajakMu diulang. Perbarui PajakMu lebih dulu (aturan
-Dokumen Lain, isCreditable nota retur, approvalSign barang/jasa faktur masukan),
-baru upgrade modul ini.
+Versi 17.0.1.22.0: perbaikan hasil uji ulang 1.21.0 di staging. Dokumen Lain:
+satuan barang/jasa mengikuti jenisnya seperti baris faktur (jasa baru bersatuan
+Lainnya, UM.0033; satuan yang tidak cocok diganti saat jenis berganti; pilihan
+Satuan disaring per jenis), dan satuan yang tidak cocok dengan jenisnya ditolak
+di pemeriksaan sebelum kirim dan di impor CSV/XLSX (DJP: "SatuanBrgJasa should
+be unit of SERVICES"). Dokumen lain masukan mencatat asalnya, rekaman sendiri
+atau hasil tarik prepopulated DJP: Pengkreditan hanya tampil untuk hasil tarik,
+dan dokumen rekaman sendiri diberi keterangan bahwa pengkreditannya tidak perlu
+dikonfirmasi lewat API. Saat upgrade, dokumen yang dibuat di Odoo ditandai
+rekaman sendiri; asal dokumen hasil tarik diisi saat ditarik lagi dari PajakMu
+yang mengirim kunci prepopulated (dengan PajakMu lama Pengkreditan tetap tampil,
+dan penolakan PajakMu untuk dokumen rekaman sendiri dicatat di dokumennya). Nota
+retur: wizard menjelaskan bila total DPP/PPN retur berbeda dari nota kredit,
+beserta alasannya.
 
 Riwayat perubahan per versi ada di CHANGELOG.md di folder modul (terbaru di
 atas).
@@ -74,7 +64,7 @@ atas).
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "17.0.1.21.0",
+    "version": "17.0.1.22.0",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
