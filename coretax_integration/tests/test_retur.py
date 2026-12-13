@@ -506,6 +506,43 @@ class TestRetur(CoretaxTestCommon):
         self.assertAlmostEqual(line.retur_dpp_lain, round(274958.75 * line.retur_dpp / 299955, 2), places=2)
         self.assertAlmostEqual(line.retur_ppn, round(32995.05 * line.retur_dpp / 299955, 2), places=2)
 
+    def test_wizard_explains_total_that_differs_from_credit_note(self):
+        """Total retur di bawah nota kredit karena jumlah dibulatkan ke bawah per 0,01 (harga x jumlah - diskon = DPP):
+        wizard menampilkan kedua nilai beserta alasannya. Total yang sama dengan nota kredit tidak diberi keterangan."""
+        credit = self._in_credit()  # DPP nota kredit 100.000
+        item = {"brgJasa": "A", "kdBrgJasa": "000000", "namaBrgJasa": "Barang DJP", "satuanBrgJasa": "UM.0018",
+                "hargaSatuan": 104100, "jmlBrgJasa": 3, "totalHarga": 312300, "diskon": 12345, "dpp": 299955,
+                "dppLain": 274958.75, "tarifPpn": 12, "ppn": 32995.05, "tarifPpnbm": 0, "ppnbm": 0, "cekDppLain": True}
+        zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}
+        _fake, patcher = self._patch(lookup_routes(items={"approvalSign": "sig", "items": [item], "sudahDiretur": [zero]}))
+        with patcher:
+            wizard = self._wizard(credit)
+        self.assertEqual(wizard.credit_dpp, 100000)
+        self.assertLess(wizard.total_dpp, 100000)
+        idr = self.env.ref("base.IDR")
+        message = wizard.selisih_message or ""
+        for fragment in (idr.format(wizard.total_dpp), idr.format(100000), "harga satuan × jumlah − diskon = DPP",
+                         "0,01"):
+            self.assertIn(fragment, message)
+
+        _fake, patcher = self._patch(lookup_routes())
+        with patcher:
+            same = self._wizard(credit)
+        self.assertEqual(same.total_dpp, 100000)
+        self.assertFalse(same.selisih_message)
+
+    def test_wizard_explains_credit_note_above_remainder(self):
+        """Nota kredit melebihi sisa faktur asal: retur dibatasi sisa, dan wizard menyebutnya."""
+        credit = self._in_credit()
+        full = {"returJmlBrgJasa": 1, "returDiskon": 0, "returDpp": 100000, "returDppLain": 91666.67,
+                "returPpn": 11000, "returPpnbm": 0}
+        part = dict(full, returJmlBrgJasa=0, returDpp=20000, returDppLain=18333.33, returPpn=2200)
+        _fake, patcher = self._patch(lookup_routes(items=fm_items(first_name="Barang lain", done=[full, part])))
+        with patcher:
+            wizard = self._wizard(credit)
+        self.assertEqual(wizard.total_dpp, 30000)
+        self.assertIn("sisa", wizard.selisih_message)
+
     def test_wizard_rereads_remainder_on_send(self):
         """Sisa dibaca ulang dari PajakMu saat Kirim: retur lain yang terkirim sejak wizard dibuka ikut dihitung."""
         credit = self._in_credit()

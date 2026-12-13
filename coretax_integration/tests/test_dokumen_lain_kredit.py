@@ -77,6 +77,46 @@ class TestDokumenLainTarikMasukan(DokumenLainCommon):
         self.assertIn("tidak bisa ditarik kembali", arch)
         self.assertIn("tidak valid bersifat final", arch)
 
+    def test_pull_marks_where_the_document_comes_from(self):
+        """PajakMu memberi tahu dokumen hasil tarik prepopulated DJP (`prepopulated`); PajakMu lama tanpa kunci itu:
+        asalnya tidak diketahui (Pengkreditan tetap tampil, PajakMu yang memutuskan)."""
+        self._pull({LIST: listing([masukan_body(DL2, prepopulated=True), masukan_body(DL3, prepopulated=False),
+                                   masukan_body("dddddddd-dddd-4ddd-8ddd-dddddddddddd")])})
+        asal = {doc.aksatax_id[:2]: doc.asal_dokumen for doc in self.env["coretax.dokumen.lain"].search(
+            [("aksatax_id", "in", [DL2, DL3, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"])])}
+        self.assertEqual(asal, {"bb": "prepopulated", "cc": "rekam", "dd": False})
+        self._pull({LIST: listing([masukan_body("dddddddd-dddd-4ddd-8ddd-dddddddddddd", prepopulated=True)])})
+        known = self.env["coretax.dokumen.lain"].search([("aksatax_id", "=", "dddddddd-dddd-4ddd-8ddd-dddddddddddd")])
+        self.assertEqual(known.asal_dokumen, "prepopulated")
+
+    def test_documents_recorded_in_odoo_are_self_recorded(self):
+        self.assertEqual(self._masukan().asal_dokumen, "rekam")
+        self.assertEqual(self._doc().asal_dokumen, "rekam")
+
+    def test_upgrade_marks_documents_recorded_in_odoo(self):
+        """Migrasi 1.22.0: dokumen yang dibuat/dikirim dari Odoo = rekaman sendiri; masukan hasil tarik tetap kosong
+        (asalnya diisi saat ditarik lagi dari PajakMu)."""
+        import glob
+        import importlib.util
+        import os
+
+        self._pull({LIST: listing([masukan_body(DL2)])})
+        pulled = self.env["coretax.dokumen.lain"].search([("aksatax_id", "=", DL2)])
+        sent = self._masukan(nomor_dokumen="PIB-ODOO")
+        sent.write({"state": "approved", "aksatax_id": DL3, "submitted_at": "2026-10-06 08:00:00"})
+        draft = self._masukan(nomor_dokumen="PIB-DRAF")
+        keluaran = self._doc()
+        docs = pulled | sent | draft | keluaran
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE coretax_dokumen_lain SET asal_dokumen = NULL WHERE id IN %s", [tuple(docs.ids)])
+        [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.22.0", "post-migration.py"))
+        spec = importlib.util.spec_from_file_location("coretax_integration_migration_1220", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, "20.0.1.21.0")
+        self.env.invalidate_all()
+        self.assertEqual([d.asal_dokumen for d in docs], [False, "rekam", "rekam", "rekam"])
+
     def test_pull_skips_keluaran_rows(self):
         _fake, count = self._pull({LIST: listing([masukan_body(DL2, sisi="KELUARAN")])})
         self.assertEqual(count, 0)
@@ -102,8 +142,9 @@ class TestDokumenLainKredit(DokumenLainCommon):
     """Keputusan pengkreditan dokumen lain masukan dari Odoo."""
 
     def _approved(self, **vals):
+        """Dokumen masukan hasil tarik prepopulated DJP yang sudah disetujui (yang bisa dikreditkan lewat API)."""
         doc = self._masukan(**vals)
-        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        doc.write({"state": "approved", "aksatax_id": DL_ID, "asal_dokumen": "prepopulated"})
         return doc
 
     def _wizard(self, doc, **vals):
@@ -156,6 +197,33 @@ class TestDokumenLainKredit(DokumenLainCommon):
         _fake, patcher = self._patch({KREDIT: refusal})
         with patcher, self.assertRaisesRegex(UserError, "hasil tarikan DJP"):
             self._wizard(doc).action_confirm()
+
+    def test_self_recorded_document_needs_no_credit_confirmation(self):
+        """Dokumen masukan rekaman sendiri tidak dikonfirmasi lewat API (PajakMu menolaknya): Odoo menjelaskannya tanpa
+        memanggil PajakMu; asal yang belum diketahui tetap dicoba."""
+        doc = self._approved()
+        doc.asal_dokumen = "rekam"
+        with self.assertRaisesRegex(UserError, "tidak perlu dikonfirmasi"):
+            doc.action_open_credit_wizard()
+        fake, patcher = self._patch({KREDIT: (202, masukan_body(DL_ID, statusKredit="CREDITED"))})
+        with patcher, self.assertRaisesRegex(UserError, "tidak perlu dikonfirmasi"):
+            self._wizard(doc).action_confirm()
+        self.assertFalse(fake.calls)
+        doc.asal_dokumen = False
+        self.assertEqual(doc.action_open_credit_wizard()["res_model"], "coretax.dokumen.lain.credit.wizard")
+
+    def test_refusal_for_self_recorded_document_marks_it(self):
+        """PajakMu menolak karena dokumennya rekaman sendiri: asalnya dicatat (tombol Pengkreditan hilang) dan
+        penjelasannya tampil, bukan galat."""
+        doc = self._approved()
+        doc.asal_dokumen = False
+        refusal = dl_error(409, "DL_KREDIT_HANYA_PREPOPULATED",
+                           "Konfirmasi pengkreditan lewat API hanya untuk dokumen masukan hasil tarik prepopulated DJP.")
+        _fake, result = self._confirm(self._wizard(doc), refusal)
+        self.assertEqual(doc.asal_dokumen, "rekam")
+        self.assertEqual(result["tag"], "display_notification")
+        self.assertIn("tidak perlu dikonfirmasi", result["params"]["message"])
+        self.assertIn("tidak perlu dikonfirmasi", doc.message_ids[0].body)
 
     def test_open_wizard_button_only_for_approved_masukan(self):
         doc = self._approved()

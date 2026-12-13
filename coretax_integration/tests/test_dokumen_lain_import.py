@@ -158,6 +158,18 @@ class TestDokumenLainImport(DokumenLainCommon):
         self.assertIn("Barang/jasa wajib diisi", messages["PEB-NO"])
         self.assertTrue(messages["PEB-X"])
 
+    def test_import_object_unit_follows_type(self):
+        """Satuan kosong diisi satuan bawaan jenisnya (jasa: Lainnya, UM.0033); satuan yang tidak cocok dengan jenisnya
+        ditolak per baris seperti di pemeriksaan sebelum kirim (DJP: "SatuanBrgJasa should be unit of SERVICES")."""
+        wiz = self._run(csv_bytes([{**EKSPOR, "Nomor Dokumen": "PEB-KOSONG", "Satuan": ""},
+                                   {**EKSPOR, "Nomor Dokumen": "PEB-UNIT", "Satuan": "UM.0018"}]))
+        levels = dict(self._levels(wiz))
+        self.assertEqual((levels["PEB-KOSONG"], levels["PEB-UNIT"]), ("ok", "error"))
+        self.assertEqual(self._find("PEB-KOSONG").objek_ids.satuan_id.code, "UM.0033")
+        self.assertFalse(self._find("PEB-UNIT"))
+        message = wiz.line_ids.filtered(lambda line: line.nomor_dokumen == "PEB-UNIT").message
+        self.assertIn("UM.0018", message)
+
     def test_unparseable_values_are_reported_per_row(self):
         wiz = self._run(csv_bytes([{**EKSPOR, "Harga Satuan": "banyak"}, {**EKSPOR, "Nomor Dokumen": "PEB-2", "Tanggal Dokumen": "31/02/2026"},
                                    {**EKSPOR, "Nomor Dokumen": "PEB-3", "Kode Barang/Jasa": "999999"},
