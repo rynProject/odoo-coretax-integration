@@ -94,14 +94,14 @@ class TestKunciDokumenLainKredit(DokumenLainCommon):
 
     def test_timeout_says_to_retry_from_this_window(self):
         doc = self._masukan()
-        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        doc.write({"state": "approved", "aksatax_id": DL_ID, "asal_dokumen": "prepopulated"})
         fake, patcher = self._patch({DL_KREDIT: _timeout})
         with patcher, self.assertRaisesRegex(UserError, "dari jendela ini"):
             self._wizard(doc).action_confirm()
 
     def test_changed_decision_in_same_wizard_gets_new_key(self):
         doc = self._masukan()
-        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        doc.write({"state": "approved", "aksatax_id": DL_ID, "asal_dokumen": "prepopulated"})
         wizard = self._wizard(doc)
         first = self._send(wizard, _timeout)
         wizard.masa_kredit = "12"
@@ -109,7 +109,7 @@ class TestKunciDokumenLainKredit(DokumenLainCommon):
 
     def test_retry_in_same_wizard_reuses_key_new_wizard_gets_new_key(self):
         doc = self._masukan()
-        doc.write({"state": "approved", "aksatax_id": DL_ID})
+        doc.write({"state": "approved", "aksatax_id": DL_ID, "asal_dokumen": "prepopulated"})
         credited = (202, masukan_body(DL_ID, statusKredit="CREDITED", masaKredit=11, tahunKredit=2026))
         wizard = self._wizard(doc)
         first = self._send(wizard, _timeout)
