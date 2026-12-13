@@ -531,6 +531,41 @@ class TestRetur(CoretaxTestCommon):
         self.assertEqual(same.total_dpp, 100000)
         self.assertFalse(same.selisih_message)
 
+    def test_wizard_ignores_sen_rounding_of_credit_note(self):
+        """DPP nota kredit dibulatkan ke rupiah, DPP DJP bersen: selisih di bawah Rp1 per baris bukan selisih."""
+        bill = self.env["account.move"].create({
+            "move_type": "in_invoice", "partner_id": self.partner_a.id, "invoice_date": "2026-10-01",
+            "coretax_vendor_tax_number": "040.002-26.00000099",
+            "invoice_line_ids": [(0, 0, {"product_id": self.product_a.id, "quantity": 1, "price_unit": 10000.5,
+                                         "tax_ids": [(6, 0, self.tax_purchase_a.ids)]})],
+        })
+        bill.action_post()
+        credit = self._credit_note(bill)
+        item = {"brgJasa": "A", "kdBrgJasa": "000000", "namaBrgJasa": "product_a", "satuanBrgJasa": "UM.0018",
+                "hargaSatuan": 10000.5, "jmlBrgJasa": 1, "totalHarga": 10000.5, "diskon": 0, "dpp": 10000.5,
+                "dppLain": 9167.13, "tarifPpn": 12, "ppn": 1100.06, "tarifPpnbm": 0, "ppnbm": 0, "cekDppLain": True}
+        zero = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 0, "returDppLain": 0, "returPpn": 0, "returPpnbm": 0}
+        _fake, patcher = self._patch(lookup_routes(items={"approvalSign": "sig", "items": [item], "sudahDiretur": [zero]}))
+        with patcher:
+            wizard = self._wizard(credit)
+        self.assertEqual(wizard.total_dpp, 10000.5)
+        self.assertFalse(wizard.selisih_message)
+
+    def test_wizard_does_not_blame_rounding_for_a_large_shortfall(self):
+        """Selisih yang lebih besar dari pembulatan jumlah (mis. barang/jasa yang cocok namanya sisanya lebih kecil dari
+        baris nota kredit, atau nilai diubah) tidak disebut akibat pembulatan."""
+        credit = self._in_credit()  # 1 x 100.000, nama product_a
+        part = {"returJmlBrgJasa": 0, "returDiskon": 0, "returDpp": 20000, "returDppLain": 18333.33,
+                "returPpn": 2200, "returPpnbm": 0}
+        zero = dict(part, returDpp=0, returDppLain=0, returPpn=0)
+        _fake, patcher = self._patch(lookup_routes(items=fm_items(done=[part, zero])))
+        with patcher:
+            wizard = self._wizard(credit)
+        self.assertEqual(wizard.total_dpp, 80000)
+        message = wizard.selisih_message or ""
+        self.assertNotIn("dibulatkan", message)
+        self.assertIn("per barang/jasa", message)
+
     def test_wizard_explains_credit_note_above_remainder(self):
         """Nota kredit melebihi sisa faktur asal: retur dibatasi sisa, dan wizard menyebutnya."""
         credit = self._in_credit()
