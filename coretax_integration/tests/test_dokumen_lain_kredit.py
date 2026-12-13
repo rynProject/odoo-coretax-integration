@@ -117,6 +117,26 @@ class TestDokumenLainTarikMasukan(DokumenLainCommon):
         self.env.invalidate_all()
         self.assertEqual([d.asal_dokumen for d in docs], [False, "rekam", "rekam", "rekam"])
 
+    def test_upgrade_keeps_pulled_document_in_cancellation_unknown(self):
+        """Dokumen tarikan yang sedang/ sudah dibatalkan tetap hasil tarik (asal belum diketahui), bukan rekaman sendiri."""
+        import glob
+        import importlib.util
+        import os
+
+        self._pull({LIST: listing([masukan_body(DL2), masukan_body(DL3)])})
+        docs = self.env["coretax.dokumen.lain"].search([("aksatax_id", "in", [DL2, DL3])], order="aksatax_id")
+        docs[0].state = "cancel_requested"
+        docs[1].state = "cancelled"
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE coretax_dokumen_lain SET asal_dokumen = NULL WHERE id IN %s", [tuple(docs.ids)])
+        [path] = glob.glob(os.path.join(os.path.dirname(__file__), "..", "migrations", "*.1.22.0", "post-migration.py"))
+        spec = importlib.util.spec_from_file_location("coretax_integration_migration_1220b", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, "20.0.1.21.0")
+        self.env.invalidate_all()
+        self.assertEqual(docs.mapped("asal_dokumen"), [False, False])
+
     def test_pull_skips_keluaran_rows(self):
         _fake, count = self._pull({LIST: listing([masukan_body(DL2, sisi="KELUARAN")])})
         self.assertEqual(count, 0)

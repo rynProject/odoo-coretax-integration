@@ -740,9 +740,10 @@ class CoretaxDokumenLain(models.Model):
             orphan = self._find_orphan(client) if exc.code in ORPHAN_CODES else None
             if not orphan:
                 raise
-            self.write({"aksatax_id": orphan})
+            self.write({"aksatax_id": orphan, "asal_dokumen": "rekam"})
             return True
-        self.write({"aksatax_id": data.get("id")})
+        # dibuat dari Odoo = rekaman sendiri di PajakMu (juga dokumen tarikan yang tautannya dilepas lalu dikirim ulang)
+        self.write({"aksatax_id": data.get("id"), "asal_dokumen": "rekam"})
         return False
 
     def _find_orphan(self, client):
@@ -1199,6 +1200,14 @@ class CoretaxDokumenLainObjek(models.Model):
             if "satuan_id" not in vals:
                 vals["satuan_id"] = self._satuan_bawaan(vals.get("brg_jasa") or self._fields["brg_jasa"].default(self)).id
         return super().create(vals_list)
+
+    def copy_data(self, default=None):
+        # duplikat (mis. dokumen yang ditolak DJP karena satuan): satuan yang tidak cocok dengan jenisnya diganti
+        vals_list = super().copy_data(default)
+        for line, vals in zip(self, vals_list):
+            if line.satuan_id and not _unit_fits(line.satuan_id.code, line.brg_jasa == "services"):
+                vals["satuan_id"] = line._satuan_bawaan(line.brg_jasa).id
+        return vals_list
 
     def write(self, vals):
         if vals.keys() - {"sequence"}:
