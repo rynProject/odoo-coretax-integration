@@ -2,6 +2,10 @@
 
 Terbaru di atas. Versi sebelum 18.0.1.8.0 tidak dicatat di sini.
 
+## 18.0.1.22.1
+
+Dokumen Lain: Perbarui status pada dokumen yang Ditolak meminta PajakMu memeriksa ulang ke Coretax, tidak hanya membaca ulang statusnya. Penolakan kiriman ulang bisa tercatat Ditolak padahal DJP sudah menyetujui kiriman pertama (uji staging 14 Des 2026); dokumen itu kini menjadi Disetujui. Perlu PajakMu yang memeriksa ulang dokumen Ditolak (pembaruan 14 Des 2026); dengan PajakMu lama statusnya tetap.
+
 ## 18.0.1.22.0
 
 Perbaikan hasil uji ulang 1.21.0 di staging. Dokumen Lain: satuan barang/jasa mengikuti jenisnya seperti baris faktur (jasa baru bersatuan Lainnya, UM.0033; satuan yang tidak cocok diganti saat jenis berganti; pilihan Satuan disaring per jenis), dan satuan yang tidak cocok dengan jenisnya ditolak di pemeriksaan sebelum kirim dan di impor CSV/XLSX (DJP: "SatuanBrgJasa should be unit of SERVICES"). Dokumen lain masukan mencatat asalnya, rekaman sendiri atau hasil tarik prepopulated DJP: Pengkreditan hanya tampil untuk hasil tarik, dan dokumen rekaman sendiri diberi keterangan bahwa pengkreditannya tidak perlu dikonfirmasi lewat API. Saat upgrade, dokumen yang dibuat di Odoo ditandai rekaman sendiri; asal dokumen hasil tarik diisi saat ditarik lagi dari PajakMu yang mengirim kunci prepopulated (dengan PajakMu lama Pengkreditan tetap tampil, dan penolakan PajakMu untuk dokumen rekaman sendiri dicatat di dokumennya). Nota retur: wizard menjelaskan bila total DPP/PPN retur berbeda dari nota kredit, beserta alasannya.
