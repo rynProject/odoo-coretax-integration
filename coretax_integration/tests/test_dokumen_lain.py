@@ -554,6 +554,19 @@ class TestDokumenLainKirim(DokumenLainCommon):
             draft.action_refresh()
         self.assertEqual(self._paths(fake2), [("GET", f"/dokumen-lain/{DL_ID}")])
 
+    def test_refresh_rejected_asks_pajakmu_to_recheck_djp(self):
+        # Uji staging 14 Des 2026 (INV.001): Ditolak di PajakMu padahal DJP menyetujui kiriman pertama. "Perbarui status"
+        # meminta PajakMu memeriksa ulang ke Coretax (segarkan), bukan hanya membaca ulang statusnya.
+        doc = self._doc()
+        doc.write({"state": "rejected", "aksatax_id": DL_ID, "last_error": "Dokumen sedang diproses"})
+        fake, patcher = self._patch(self._routes())
+        with patcher:
+            doc.action_refresh()
+        self.assertEqual(self._paths(fake), [("POST", f"/dokumen-lain/{DL_ID}/segarkan")])
+        self.assertEqual(doc.state, "approved")
+        self.assertFalse(doc.last_error)
+        self.assertTrue(any("disetujui DJP" in (m.body or "") for m in doc.message_ids))
+
     def test_refresh_not_found_keeps_sent_document_and_flags_it(self):
         # 404 untuk dokumen yang sudah dikirim = beda entitas/NPWP/lingkungan PajakMu; dokumennya masih ada di DJP
         not_found = dl_error(404, "NOT_FOUND", "Dokumen lain tidak ditemukan")
