@@ -1105,12 +1105,14 @@ class CoretaxDokumenLain(models.Model):
         return {"type": "ir.actions.act_url", "url": f"/web/content/{attachment.id}?download=true", "target": "self"}
 
     def action_refresh(self):
-        """Perbarui status dari PajakMu. Dokumen yang menunggu DJP "disenggol" (periksa ke DJP sekarang)."""
+        """Perbarui status dari PajakMu. Dokumen yang menunggu DJP "disenggol" (periksa ke DJP sekarang); dokumen Ditolak juga,
+        karena PajakMu memeriksa ulang ke Coretax: penolakan kiriman ulang bisa tercatat Ditolak padahal DJP menyetujui
+        kiriman pertama (uji staging 14 Des 2026, INV.001)."""
         not_found = []
         for rec in self.filtered("aksatax_id"):
             client = self.env["coretax.connection"]._for_company(rec.company_id)._client(rec)
             try:
-                if rec.state in ("submitted", "cancel_requested"):
+                if rec.state in ("submitted", "cancel_requested", "rejected"):
                     data = client.refresh_dokumen_lain(rec.aksatax_id)
                 else:
                     data = rec._remote_get(client)
