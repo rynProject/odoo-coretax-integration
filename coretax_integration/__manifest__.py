@@ -43,6 +43,9 @@ Modul ini mengikuti Public API PajakMu terbaru (retur faktur masukan per
 barang/jasa, API key grup, webhook ``X-PajakMu-*``). Perbarui PajakMu lebih dulu,
 baru upgrade modul ini.
 
+Versi 17.0.1.22.1: Perbarui status pada Dokumen Lain yang Ditolak meminta PajakMu
+memeriksa ulang ke Coretax; dokumen yang ternyata disetujui DJP menjadi Disetujui.
+
 Versi 17.0.1.22.0: perbaikan hasil uji ulang 1.21.0 di staging. Dokumen Lain:
 satuan barang/jasa mengikuti jenisnya seperti baris faktur (jasa baru bersatuan
 Lainnya, UM.0033; satuan yang tidak cocok diganti saat jenis berganti; pilihan
@@ -64,7 +67,7 @@ atas).
 Data baris e-Faktur memakai penyusun data bawaan Odoo
 (l10n_id_efaktur_coretax), jadi angkanya sama dengan XML Coretax resmi.
 """,
-    "version": "17.0.1.22.0",
+    "version": "17.0.1.22.1",
     "category": "Accounting/Localizations/EDI",
     "author": "Aksa",
     "website": "https://www.pajak.mu",
